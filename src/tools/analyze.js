@@ -92,13 +92,9 @@ function registerAnalyzeTools(server, client) {
       return {
         content: [{
           type: 'text',
-          text: JSON.stringify({
-            analysis: result.analysis,
-            audio: result.audio,
-            model: result.model,
-            usage: result.usage,
-            credits_used: result.credits_used,
-          }, null, 2),
+          // /v1/analyze/audio returns the sections (summary, answer, music, transcript...) at the
+          // top level, not under `analysis`/`audio`: picking those two fields returned only usage.
+          text: JSON.stringify((({ success, ...rest }) => rest)(result || {}), null, 2),
         }],
       };
     }
