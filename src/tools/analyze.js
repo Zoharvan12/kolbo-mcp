@@ -6,10 +6,30 @@
 const { z } = require('zod');
 const { projectIdField } = require('./_shared');
 
+// The server answers 202 {status:'processing'} after ~85 s (Cloudflare cuts a request at 100 s) and
+// keeps the run going; the SAME call again is free and returns the result once it is saved. Until
+// 2026-11-29 this tool dropped that status, so the agent saw an empty result, gave up on a YouTube
+// analysis that finished minutes later, or re-asked with a new prompt and paid twice.
+const POLL_DEADLINE_MS = 12 * 60 * 1000;
+async function postUntilReady(client, reqPath, body, { sleep = (ms) => new Promise((r) => setTimeout(r, ms)), now = Date.now } = {}) {
+  const started = now();
+  for (;;) {
+    const result = await client.post(reqPath, body, { timeoutMs: 10 * 60 * 1000 });
+    if (result?.status !== 'processing') return result;
+    if (now() - started > POLL_DEADLINE_MS) return result;
+    const wait = Math.min(Math.max(Number(result.retry_after_seconds) || 30, 10), 60) * 1000;
+    await sleep(wait);
+  }
+}
+
+// Still running after the deadline: hand the agent the server's own instruction, never an empty result.
+function processingText(result) {
+  return JSON.stringify({ status: 'processing', retry_after_seconds: result.retry_after_seconds, message: result.message }, null, 2);
+}
+
 function registerAnalyzeTools(server, client) {
   // ─── analyze_video ──────────────────────────────────────────
-  // Kolbo's official video understanding. Sync — the server holds the socket for
-  // long videos, so there is nothing to poll.
+  // Kolbo's official video understanding. A long run answers 202 "processing"; postUntilReady repeats the call.
   server.tool(
     'analyze_video',
     'Understand a video with Kolbo\'s official video-understanding model (agentic Gemini: it navigates the timeline itself — frames, audio and transcript on demand — instead of sampling fixed frames, so long videos are cheap and timestamp / "when does X happen" / counting questions are answered directly). Pass a public https video URL or a YouTube URL plus an optional question in `prompt`; with no prompt you get an exhaustive description + verbatim transcript. Billed by the analyzer\'s real token usage. Local file → upload it first (create_upload_ticket / upload_media / media_upload_widget) and pass the returned URL. For subtitle files use transcribe_audio instead.',
@@ -24,15 +44,14 @@ function registerAnalyzeTools(server, client) {
       if (!video_url && !youtube_url) {
         return { content: [{ type: 'text', text: 'Provide video_url or youtube_url. Local file? Upload it first (create_upload_ticket / upload_media / media_upload_widget) and pass the returned URL.' }], isError: true };
       }
-      const result = await client.post('/v1/analyze/video', {
+      const result = await postUntilReady(client, '/v1/analyze/video', {
         ...(video_url ? { video_url } : {}),
         ...(youtube_url ? { youtube_url } : {}),
         ...(prompt ? { prompt } : {}),
         ...(quality ? { quality } : {}),
         ...(project_id ? { project_id } : {}),
-        // The server holds this request for the whole analysis (up to 10 min, sdkLongRunning).
-        // The 120 s default cut a 2.5 min analysis off after the server had charged for it.
-      }, { timeoutMs: 10 * 60 * 1000 });
+      });
+      if (result?.status === 'processing') return { content: [{ type: 'text', text: processingText(result) }] };
       return {
         content: [{
           type: 'text',
@@ -63,12 +82,13 @@ function registerAnalyzeTools(server, client) {
       if (!audio_url && !video_url) {
         return { content: [{ type: 'text', text: 'Provide audio_url or video_url. Local file? Upload it first (create_upload_ticket / upload_media / media_upload_widget) and pass the returned URL.' }], isError: true };
       }
-      const result = await client.post('/v1/analyze/audio', {
+      const result = await postUntilReady(client, '/v1/analyze/audio', {
         ...(audio_url ? { audio_url } : {}),
         ...(video_url ? { video_url } : {}),
         ...(prompt ? { prompt } : {}),
         ...(project_id ? { project_id } : {}),
-      }, { timeoutMs: 10 * 60 * 1000 });
+      });
+      if (result?.status === 'processing') return { content: [{ type: 'text', text: processingText(result) }] };
       return {
         content: [{
           type: 'text',
@@ -85,4 +105,4 @@ function registerAnalyzeTools(server, client) {
   );
 }
 
-module.exports = { registerAnalyzeTools };
+module.exports = { registerAnalyzeTools, postUntilReady };
