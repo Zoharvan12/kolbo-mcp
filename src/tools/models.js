@@ -111,6 +111,7 @@ const identifierRow = (m) => ({
   types: m.types,
   credit: m.credit,
   ...(m.video_input_credit != null ? { video_input_credit: m.video_input_credit } : {}),
+  ...(m.per_reference_credit != null ? { per_reference_credit: m.per_reference_credit, free_references: m.free_references ?? 0 } : {}),
   ...(m.recommended ? { recommended: true } : {}),
   ...(m.new_model ? { new_model: true } : {}),
 });
@@ -131,7 +132,7 @@ function registerModelTools(server, client, options = {}) {
   // ─── list_models ───────────────────────────────────────────
   server.tool(
     'list_models',
-    'List available AI models on Kolbo. Filter by `type` to narrow to a generation type: the default text list then shows EVERY model of that type with its exact identifier and cost. Before generating, pass `model` for the full specs of the chosen model (caps, durations, resolutions, reference limits). `format: "json"` + `type` returns the full raw documents of every model in the type, often 40k+ tokens: use it only to compare many models field by field, never to find an identifier or to check one model. `format: "json"` alone returns a compact index of every model and its identifier. NEVER guess a model identifier: call this tool. ⚠️ COST: video / firstlast / elements / motion_graphic / cast rates are normally per output second. If a model publishes `video_input_credit` and the request includes one or more input videos, use that alternate rate and bill nominal input seconds + nominal output seconds. Encoder padding within 0.15s of an integer snaps to it; larger fractions round up. A `flat_credit_by_resolution` model instead charges the flat tier regardless of duration. Every other model type (image, audio, 3D, per-token text) bills as its catalog fields state.',
+    'List available AI models on Kolbo. Filter by `type` to narrow to a generation type: the default text list then shows EVERY model of that type with its exact identifier and cost. Before generating, pass `model` for the full specs of the chosen model (caps, durations, resolutions, reference limits). `format: "json"` + `type` returns the full raw documents of every model in the type, often 40k+ tokens: use it only to compare many models field by field, never to find an identifier or to check one model. `format: "json"` alone returns a compact index of every model and its identifier. NEVER guess a model identifier: call this tool. ⚠️ COST: video / firstlast / elements / motion_graphic / cast rates are normally per output second. If a model publishes `video_input_credit` and the request includes one or more input videos, use that alternate rate and bill nominal input seconds + nominal output seconds. Encoder padding within 0.15s of an integer snaps to it; larger fractions round up. A `flat_credit_by_resolution` model instead charges the flat tier regardless of duration. A model with `per_reference_credit` (image edits) adds per output image: per_reference_credit × max(0, min(references, max_reference_images) − free_references), where references = every image sent (source/reference images + Visual DNA images). Every other model type (image, audio, 3D, per-token text) bills as its catalog fields state.',
     {
       type: z.string().optional().describe('Filter by DB type name. Generation: "text_to_img", "image_editing", "text_to_video", "img_to_video", "draw_to_video", "video_to_video", "elements", "firstlastgenerations", "lipsync-image", "lipsync-video", "music_gen", "text_to_speech", "text_to_sound", "stt", "text". Image-edit engines: "image_upscale", "image_reframe", "image_zoom_out", "inpaint", "erase", "face_swap", "background_remove", "background_replace", "skin_enhancer", "graphics_enhance". Video-edit engines: "video_upscale", "video_reframe", "video_background_removal", "video_to_sound", "video_face_swap", "video_watermark_removal", "video_extend", "video_inpaint", "video_retake". For image_tools/video_tools, query the operation-specific type and pass a CONCRETE returned identifier; never submit a kolbo_gateway_* row, because those are web-navigation aliases rather than AI engines. Legacy aliases also accepted: "image", "image_edit", "video", "video_from_image", "video_from_video", "music", "speech", "sound", "chat", "lipsync", "three_d", "first_last_frame", "transcription". Omit for all models.'),
       format: z.enum(['text', 'json']).optional().describe('Output format. "text" (default) returns a human-readable summary with the most-used caps. "json" is large: with `type` it returns the raw model documents from the API (identifier, credit, supported_durations, supported_resolutions, supported_aspect_ratios, max_reference_images, max_visual_dna, max_video_duration, …) for EVERY model of that type; without `type` it returns a compact index of every model in the catalog and its exact identifier. To check the caps of one model, pass `model` instead (works in text format); to find an identifier, the text list with `type` already shows every one. Use json only to compare many models field by field.'),
@@ -340,6 +341,11 @@ function registerModelTools(server, client, options = {}) {
         if (m.max_file_size != null) {
           const mb = Math.round(m.max_file_size / (1024 * 1024));
           parts.push(`max_file_size: ${mb}MB`);
+        }
+
+        // Per-reference image price (image edits): every output image pays it for each reference past the free ones.
+        if (m.per_reference_credit != null) {
+          parts.push(`per_reference_price: +${m.per_reference_credit} credits per reference image per output image (first ${m.free_references ?? 0} free)`);
         }
 
         // Images-per-request (Midjourney-style fixed-N output)
