@@ -590,6 +590,11 @@ async function main() {
       else process.env.KOLBO_API_KEY = previousKey;
     }
     console.log('[smoke] local-file routing hints attached OK');
+    // Hosts with no open Social Planner platform build the server without the social tools; every
+    // social tool must count as profile-optional or the annotation contract throws (1.152.0: list_pinterest_boards).
+    process.env.KOLBO_API_KEY = 'kolbo_smoke_dummy';
+    try { createServer({ socialPlanner: false }); } finally { if (previousKey === undefined) delete process.env.KOLBO_API_KEY; else process.env.KOLBO_API_KEY = previousKey; }
+    console.log('[smoke] server builds without the Social Planner tools OK');
   }
 
   // 0e. A long wait must never go silent on the wire. Without a keepalive the

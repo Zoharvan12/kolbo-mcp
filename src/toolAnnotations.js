@@ -191,7 +191,7 @@ const OPEN_WORLD_DESTRUCTIVE = [
 ];
 
 const SOCIAL_TOOLS = [READ_ONLY, OPEN_WORLD_READ_ONLY, PRIVATE_WRITE, OPEN_WORLD_WRITE, OPEN_WORLD_DESTRUCTIVE]
-  .flat().filter((name) => /social|tiktok_creator/.test(name));
+  .flat().filter((name) => /social|tiktok_creator|pinterest/.test(name));
 
 const CONTRACT_GROUPS = [
   [READ_ONLY, { readOnlyHint: true, openWorldHint: false, destructiveHint: false }],
