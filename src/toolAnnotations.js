@@ -56,7 +56,7 @@ const OPEN_WORLD_READ_ONLY = [
   'davinci_list_sessions', 'davinci_get_project', 'davinci_get_timeline', 'davinci_get_command_status',
   // Social Planner reads that call the platform (account health, comments, inbox, metrics).
   'check_social_account', 'get_tiktok_creator_info', 'list_social_comments', 'list_social_conversations',
-  'get_social_conversation', 'get_social_post_metrics', 'get_social_account_metrics',
+  'get_social_conversation', 'get_social_post_metrics', 'get_social_account_metrics', 'list_pinterest_boards',
   // Call third-party AI models or external catalogs (Pexels, Pixabay, Sketchfab, SYNCI).
   'analyze_color_palette', 'quote_avatar_video', 'analyze_script_for_music', 'analyze_script_for_stock',
   'search_stock_media', 'get_stock_sources', 'get_stock_categories', 'get_stock_collections',
@@ -172,7 +172,7 @@ const OPEN_WORLD_DESTRUCTIVE = [
   'davinci_edit_timeline', 'davinci_run_script',
   // Social Planner: removes posts, comments, connections or automations.
   'revoke_social_calendar_feed', 'disconnect_social_account', 'delete_published_social_post',
-  'moderate_social_comment', 'delete_social_automation', 'cancel_social_post', 'cancel_social_broadcast',
+  'moderate_social_comment', 'delete_social_automation', 'cancel_social_post', 'cancel_social_broadcast', 'stop_social_post_repeat',
   // Spend credits on third-party AI model providers (OpenAI, Google, Kling, Suno, ElevenLabs...).
   'generate_image', 'generate_image_edit', 'generate_creative_director', 'generate_video',
   'generate_video_from_image', 'generate_music', 'generate_speech', 'generate_sound',

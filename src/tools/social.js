@@ -14,7 +14,12 @@ const qs = (o) => {
   const p = new URLSearchParams(Object.entries(o).filter(([, v]) => v !== undefined && v !== null && v !== '').map(([k, v]) => [k, String(v)]));
   return p.toString() ? `?${p}` : '';
 };
-const PLATFORMS = ['instagram', 'facebook', 'threads', 'tiktok', 'youtube', 'linkedin', 'x'];
+const PLATFORMS = ['instagram', 'facebook', 'threads', 'tiktok', 'youtube', 'linkedin', 'x', 'bluesky', 'pinterest'];
+// A recurring post: every run is its own post; the next one is queued when a run goes out or is skipped.
+const repeat = z.object({
+  every: z.enum(['week', '2weeks', 'month']),
+  vary_caption: z.boolean().optional().describe('Write a fresh caption from the original for every run (Instagram and X can flag identical reposts as spam)'),
+}).optional().describe('Repeat this post every week, every 2 weeks or every month until stopped with stop_social_post_repeat');
 const ANN = {
   read: { readOnlyHint: true, destructiveHint: false, openWorldHint: false },
   readRemote: { readOnlyHint: true, destructiveHint: false, openWorldHint: true },
@@ -83,9 +88,18 @@ function registerSocialTools(server, client) {
     {}, async () => result(await client.delete('/v1/social/calendar-feed')));
 
   tool('connect_social_account', ANN.write,
-    'Social Planner (beta): connect or reconnect a social account. Returns connect_page_url (the Kolbo Connectors page with that platform ready: one click for a signed-in user, works any time) and connect_url (a raw one-time platform login, 10 minutes). Give the user connect_page_url as a markdown link named "Connect <Platform>"; use connect_url only when they cannot open the Kolbo app. You cannot complete the sign-in yourself. Instagram connects with its own login (Business or Creator account, no Facebook Page needed); Facebook connects Pages. Offer this whenever the user wants to post somewhere that is not connected yet, then call list_social_accounts.',
-    { platform: z.enum(PLATFORMS) },
-    async ({ platform }) => result(await client.post('/v1/social/accounts/connect', { platform })));
+    'Social Planner (beta): connect or reconnect a social account. Returns connect_page_url (the Kolbo Connectors page with that platform ready: one click for a signed-in user, works any time) and connect_url (a raw one-time platform login, 10 minutes). Give the user connect_page_url as a markdown link named "Connect <Platform>"; use connect_url only when they cannot open the Kolbo app. You cannot complete the sign-in yourself. Instagram connects with its own login (Business or Creator account, no Facebook Page needed); Facebook connects Pages. Bluesky has no platform login: connect_url is null; the user enters their handle and an app password on connect_page_url. Pass identifier + app_password only if the user handed you both; never ask for their main Bluesky password. Pinterest posts need a board: list_pinterest_boards. Offer this whenever the user wants to post somewhere that is not connected yet, then call list_social_accounts.',
+    {
+      platform: z.enum(PLATFORMS),
+      identifier: z.string().max(253).optional().describe('Bluesky only: handle, e.g. name.bsky.social'),
+      app_password: z.string().max(40).optional().describe('Bluesky only: an app password (xxxx-xxxx-xxxx-xxxx) the user created in Bluesky settings'),
+    },
+    async (args) => result(await client.post('/v1/social/accounts/connect', args)));
+
+  tool('list_pinterest_boards', ANN.readRemote,
+    'Social Planner (beta): the boards of a connected Pinterest account. Every Pinterest post needs settings.board_id from this list; ask the user which board when there is more than one.',
+    { account_id: id },
+    async ({ account_id }) => result(await client.get(`/v1/social/accounts/${account_id}/boards`)));
 
   tool('disconnect_social_account', ANN.destroy,
     'Social Planner (beta): disconnect a social account and delete its stored tokens. Only when the user explicitly asks. Posts already published stay on the platform.',
@@ -115,6 +129,7 @@ function registerSocialTools(server, client) {
       title: z.string().max(200).optional().describe('YouTube title, TikTok photo title, LinkedIn document/article title'),
       settings: z.record(z.any()).optional().describe('Platform options from get_social_capabilities, e.g. {"trial":"SS_PERFORMANCE"} for an Instagram trial reel, {"privacy_level":"PUBLIC_TO_EVERYONE"} for TikTok'),
       scheduled_at: z.string().optional().describe('ISO 8601 with timezone offset, up to 180 days ahead, or "next_slot" for the account\'s next free queue slot (set_social_queue). Omit to post now'),
+      repeat,
     },
     async (args) => result(await client.post('/v1/social/posts', args)));
 
@@ -136,6 +151,7 @@ function registerSocialTools(server, client) {
       title: z.string().max(200).optional(),
       settings: z.record(z.any()).optional().describe('Shared settings, merged under each target\'s own (e.g. first_comment)'),
       scheduled_at: z.string().optional().describe('ISO 8601, or "next_slot" per account; omit to post now'),
+      repeat: repeat.describe('Repeat on every account; one stop_social_post_repeat on any of the posts stops them all'),
     },
     async (args) => result(await client.post('/v1/social/posts/batch', args)));
 
@@ -339,6 +355,11 @@ function registerSocialTools(server, client) {
       settings: z.record(z.any()).optional(),
     },
     async ({ post_id, ...body }) => result(await client.patch(`/v1/social/posts/${post_id}`, body)));
+
+  tool('stop_social_post_repeat', ANN.destroy,
+    'Social Planner (beta): stop a recurring post (one that has repeat). Every upcoming run on every account of the series is cancelled; posts already published stay. To skip only the next run, use cancel_social_post on it instead.',
+    { post_id: id },
+    async ({ post_id }) => result(await client.post(`/v1/social/posts/${post_id}/stop-repeat`, {})));
 
   tool('cancel_social_post', ANN.destroy,
     'Social Planner (beta): cancel a QUEUED post so it is never sent. Cannot remove a post that is already published.',
