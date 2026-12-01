@@ -1482,7 +1482,7 @@ function registerGenerateTools(server, client, options = {}) {
       seed_reference_audio_urls: z.array(z.string()).max(6).optional().describe('Seed Audio reference audio URLs that condition the sound or clone a timbre. Seed Audio 1.5: up to 6 clips; Seed Audio 1.0: up to 3.'),
       seed_reference_image_url: z.string().optional().describe('Seed Audio: a reference image URL to condition the sound.'),
       // ── Output format (models whose list_models entry has output_audio_formats) ──
-      audio_format: z.enum(['wav', 'mp3', 'aac', 'flac']).optional().describe('Output audio container/codec, for models that advertise output_audio_formats in list_models (Sonilo, Mirelo SFX 2.0).'),
+      audio_format: z.enum(['wav', 'mp3', 'aac', 'flac']).optional().describe('Output audio container/codec, for models that advertise output_audio_formats in list_models (Sonilo, Mirelo SFX 2.0, Seed Audio 1.5: mp3 or wav).'),
       // ── Mirelo SFX 2.0 (list_models: max_samples / supports_negative_prompt / supports_seed / supports_audio_bitrate) ──
       negative_prompt: z.string().max(1000).optional().describe('Mirelo SFX 2.0: sounds to keep OUT of the result, e.g. "music, speech".'),
       num_samples: z.number().int().min(1).max(4).optional().describe('Mirelo SFX 2.0: number of variations (1-4, default 1). Each variation is billed; all URLs are returned.'),
@@ -2243,6 +2243,7 @@ function registerGenerateTools(server, client, options = {}) {
       }).optional().describe('Sync-3 only: choose which speaker gets synced in a multi-person video. Use auto_detect:true for automatic, or coordinates + frame_number to pin a specific face.'),
       // Seed Audio 1.5 dubbing (additive; ignored by every other model)
       script: z.string().max(2048).optional().describe('seed-audio-1.5-dub only: what the new voice says (up to 2048 chars). Speaker lines for multi-speaker scenes; emotion directions in [brackets] work.'),
+      output_format: z.enum(['mp3', 'wav']).optional().describe('seed-audio-1.5-dub only: format of the generated voice track before it is mixed into the video (default mp3; the delivered file is the video).'),
       voice_reference_urls: z.array(z.string()).max(6).optional().describe('seed-audio-1.5-dub only: up to 6 URLs of your own audio clips the new voice should sound like.'),
       target_language: z.string().optional().describe('seed-audio-1.5-translate only: language code to dub into (e.g. es-MX, pt-BR, fr, hi, zh); the 30 supported codes are in supported_languages on the model in list_models.'),
       source_language: z.enum(['en', 'zh']).optional().describe('seed-audio-1.5-translate only: language spoken in the video (en or zh).'),
@@ -2252,14 +2253,14 @@ function registerGenerateTools(server, client, options = {}) {
       project_id: projectIdField,
       session_id: sessionIdField
     },
-    async ({ source, audio, text_prompt, model, reference_image_url, stock_avatar, resolution, aspect_ratio, bounding_box_target, sync_mode, model_mode, emotion, temperature, occlusion_detection_enabled, active_speaker_detection, script, voice_reference_urls, target_language, source_language, glossary, subtitle_url, dialogue_enhancement, project_id, session_id }) => {
+    async ({ source, audio, text_prompt, model, reference_image_url, stock_avatar, resolution, aspect_ratio, bounding_box_target, sync_mode, model_mode, emotion, temperature, occlusion_detection_enabled, active_speaker_detection, script, output_format, voice_reference_urls, target_language, source_language, glossary, subtitle_url, dialogue_enhancement, project_id, session_id }) => {
       const stockMode = /^heygen\/avatar-6\/(?:turbo\/)?identity-to-video$/.test(model || '');
       if (!stockMode) model = await canonicalModelId(client, model, ['lipsync-image', 'lipsync-video']);
       const avatar6Video = /^heygen\/avatar-6\/(?:turbo\/)?ref-video-to-video$/.test(model || '');
       if (stockMode ? (source || !stock_avatar) : !source) throw new Error(stockMode ? 'Choose a stock avatar instead of providing reference media.' : 'source is required (URL or absolute local path to image/video)');
       const seedDubbing = /^seed-audio-1\.5-(dub|translate)$/.test(model || '');
       if (!audio && !seedDubbing) throw new Error('audio is required (URL or absolute local path to audio file)');
-      const seedFields = seedDubbing ? { script, voice_reference_urls, target_language, source_language, glossary, subtitle_url, dialogue_enhancement } : {};
+      const seedFields = seedDubbing ? { script, output_format, voice_reference_urls, target_language, source_language, glossary, subtitle_url, dialogue_enhancement } : {};
 
       // Upload local files first so the card can show the face source and the
       // audio from the same CDN URLs the API receives (multipart left the card
