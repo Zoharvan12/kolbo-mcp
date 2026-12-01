@@ -60,7 +60,9 @@ function registerAudioStemTools(server, client) {
     + 'remove/isolate speech, strip narration, mute the music, get a clean instrumental bed, '
     + 'or hand an editor stems. Speech, music and ambience are pulled out one after another, '
     + 'each from what the previous pass left, so the layers do not overlap. Pass '
-    + 'mode="dialogue" when only the voice/background split is needed. Costs 5 credits. Runs inline and '
+    + 'mode="dialogue" when only the voice/background split is needed. Costs 5 credits. For a finer instrument split pass '
+    + 'engine="seed-audio-1.5" with stems (1-6 of vocals, drums, bass, guitar, piano, strings, synth, sfx, other): Seed Audio 1.5 '
+    + 'costs 20 credits per started input minute (default engine: 20 credits per started 30 s). Runs inline and '
     + 'returns the finished layer URLs (usually 20–90 seconds); there is nothing to poll. '
     + 'Sources up to 15 minutes long — trim longer files first. NOTE: there is no cache on the '
     + 'URL form, so calling it twice on the same file separates twice and bills twice.',
@@ -70,12 +72,18 @@ function registerAudioStemTools(server, client) {
       generation_id: z.string().optional()
         .describe('ID of a Kolbo video generation to separate instead of a URL. Layers are also saved onto that generation, so a repeat call is free.'),
       project_id: projectIdField,
+      engine: z.enum(['sam', 'seed-audio-1.5']).optional()
+        .describe('Separation engine. Default (omit) or "sam": the standard Dialogue/Music/Ambience/Effects split. "seed-audio-1.5": Seed Audio 1.5 splits into the instrument stems named in `stems`; layer types/labels may use Seed Audio naming (speaker, bgm, sfx). Billed 20 credits per started input minute.'),
+      stems: z.array(z.enum(['vocals', 'drums', 'bass', 'guitar', 'piano', 'strings', 'synth', 'sfx', 'other'])).min(1).max(6).optional()
+        .describe('seed-audio-1.5 engine only: which 1-6 stems to extract, e.g. ["vocals","drums","bass"].'),
       mode: z.enum(['full', 'dialogue']).optional()
         .describe('"full" (default): Dialogue, Music, Ambience, Effects and M&E. "dialogue": one speech pass returning only Dialogue and the without-dialogue (M&E) track.'),
     },
-    async ({ audio_url, generation_id, project_id, mode }) => {
+    async ({ audio_url, generation_id, project_id, mode, engine, stems }) => {
       const body = buildBody({ audio_url, generation_id, project_id }, 'separate_audio_stems');
       if (mode) body.mode = mode;
+      if (engine) body.engine = engine;
+      if (stems) body.stems = stems;
       const result = await client.post('/v1/audio/separate', body, { timeoutMs: STEMS_TIMEOUT_MS });
       return textResult({
         ...summarize(result),

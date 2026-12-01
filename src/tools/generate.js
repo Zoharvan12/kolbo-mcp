@@ -1462,7 +1462,7 @@ function registerGenerateTools(server, client, options = {}) {
   // ─── generate_sound ────────────────────────────────────────
   server.tool(
     'generate_sound',
-    'Generate sound effects (not music, not speech) from a text description using Kolbo AI. Use this for ambient sounds, foley, impacts, atmospheres, UI sounds, etc. For music use generate_music; for voice use generate_speech. Beyond the core prompt/duration, per-provider controls are available (Stable Audio guidance, Kie loop/tempo/key, Seed-Audio voice/speed/volume/pitch + reference audio/image, output audio_format, and Mirelo SFX 2.0 negative_prompt / num_samples / seed / audio_bitrate_kbps); the engine ignores controls that do not apply to the chosen model. Mirelo SFX 2.0 (model "mirelo-ai/sfx2.0/text-to-audio") makes up to 10 minutes of layered sound design and up to 4 variations per call (each variation is billed). Returns the final audio URL(s) when complete.',
+    'Generate sound effects (not music, not speech) from a text description using Kolbo AI. Use this for ambient sounds, foley, impacts, atmospheres, UI sounds, etc. For music use generate_music; for voice use generate_speech. Beyond the core prompt/duration, per-provider controls are available (Stable Audio guidance, Kie loop/tempo/key, Seed Audio (1.0 and 1.5; 1.5 is 1 credit per output second, prompt up to 2048 chars) voice/speed/volume/pitch + reference audio/image, output audio_format, and Mirelo SFX 2.0 negative_prompt / num_samples / seed / audio_bitrate_kbps); the engine ignores controls that do not apply to the chosen model. Mirelo SFX 2.0 (model "mirelo-ai/sfx2.0/text-to-audio") makes up to 10 minutes of layered sound design and up to 4 variations per call (each variation is billed). Returns the final audio URL(s) when complete.',
     {
       prompt: z.string().describe('Text description of the sound effect (e.g., "thunder clap with rain", "door creaking open", "futuristic UI beep")'),
       model: z.string().optional().describe('Model identifier. Use list_models type="text_to_sound" to see options. Default: elevenlabs-sound-effects-v1'),
@@ -1475,12 +1475,12 @@ function registerGenerateTools(server, client, options = {}) {
       sound_tempo: z.number().optional().describe('Kie: tempo control.'),
       sound_key: z.string().optional().describe('Kie: musical key / scale.'),
       // ── FAL Seed Audio ──
-      seed_voice: z.string().optional().describe('FAL Seed-Audio: voice to use.'),
-      seed_speed: z.number().optional().describe('FAL Seed-Audio: speed multiplier, 0.5–2.0.'),
-      seed_volume: z.number().optional().describe('FAL Seed-Audio: volume, 0–1.'),
-      seed_pitch: z.number().optional().describe('FAL Seed-Audio: pitch shift in semitones.'),
-      seed_reference_audio_urls: z.array(z.string()).optional().describe('FAL Seed-Audio: up to 3 reference audio URLs to condition the sound.'),
-      seed_reference_image_url: z.string().optional().describe('FAL Seed-Audio: a reference image URL to condition the sound.'),
+      seed_voice: z.string().optional().describe('Seed Audio 1.0: voice to use. Ignored by Seed Audio 1.5 (its voice comes from reference clips).'),
+      seed_speed: z.number().optional().describe('Seed Audio: speed multiplier, 0.5–2.0.'),
+      seed_volume: z.number().optional().describe('Seed Audio: volume, 0–1.'),
+      seed_pitch: z.number().optional().describe('Seed Audio: pitch shift in semitones.'),
+      seed_reference_audio_urls: z.array(z.string()).max(6).optional().describe('Seed Audio reference audio URLs that condition the sound or clone a timbre. Seed Audio 1.5: up to 6 clips; Seed Audio 1.0: up to 3.'),
+      seed_reference_image_url: z.string().optional().describe('Seed Audio: a reference image URL to condition the sound.'),
       // ── Output format (models whose list_models entry has output_audio_formats) ──
       audio_format: z.enum(['wav', 'mp3', 'aac', 'flac']).optional().describe('Output audio container/codec, for models that advertise output_audio_formats in list_models (Sonilo, Mirelo SFX 2.0).'),
       // ── Mirelo SFX 2.0 (list_models: max_samples / supports_negative_prompt / supports_seed / supports_audio_bitrate) ──
@@ -2215,10 +2215,10 @@ function registerGenerateTools(server, client, options = {}) {
   // ─── generate_lipsync ──────────────────────────────────────
   server.tool(
     'generate_lipsync',
-    'Lipsync an audio track to a source image or video. SCOPE: it syncs an EXISTING audio waveform to a face in footage you already have (dubbing, translation, fixing a delivered take). It is NOT how you get characters to speak in a film you are generating — Seedance 2/2.5 perform quoted dialogue natively with synced lip movement, so a scene generated there needs no lipsync pass. Both `source` (image or video) and `audio` can be provided as URLs or as absolute local file paths. Pass a text_prompt only if the model supports it (some lipsync models do character performance from a prompt). **Validate before submitting: for `lipsync-video` sources, the input video duration must fall within `min_video_duration`-`max_video_duration` from list_models; audio duration must fall within `min_audio_duration`-`max_audio_duration` (and if `audio_max_follows_video_duration: true`, audio is also capped at the video duration); audio format must be in `supported_audio_formats` when specified.** Returns a lipsynced video URL.',
+    'Lipsync an audio track to a source image or video. SCOPE: it syncs an EXISTING audio waveform to a face in footage you already have (dubbing, translation, fixing a delivered take). It is NOT how you get characters to speak in a film you are generating — Seedance 2/2.5 perform quoted dialogue natively with synced lip movement, so a scene generated there needs no lipsync pass. Both `source` (image or video) and `audio` can be provided as URLs or as absolute local file paths. Pass a text_prompt only if the model supports it (some lipsync models do character performance from a prompt). **Validate before submitting: for `lipsync-video` sources, the input video duration must fall within `min_video_duration`-`max_video_duration` from list_models; audio duration must fall within `min_audio_duration`-`max_audio_duration` (and if `audio_max_follows_video_duration: true`, audio is also capped at the video duration); audio format must be in `supported_audio_formats` when specified.** Returns a lipsynced video URL. **Seed Audio 1.5 dubbing models (list_models type="lipsync-video"):** `seed-audio-1.5-dub` re-voices a video from a `script` (what the voice says, up to 2048 chars; optional `voice_reference_urls`, up to 6 own audio clips for the timbre; multi-speaker scenes via speaker lines, emotion directions in [brackets]) and `seed-audio-1.5-translate` dubs the speech into `target_language` (e.g. es-MX, pt-BR, fr, hi, zh; see supported_languages in list_models) and also returns `subtitles_url` / `source_subtitles_url` SRT links. These two models need only `source` (a video); `audio` is optional and ignored. Priced per second of output video (see list_models).',
     {
       source: z.string().optional().describe('URL or absolute local path to the source image or video. Required except for Avatar 6 stock presenters.'),
-      audio: z.string().describe('URL or absolute local path to the audio track (the voice to sync to). Duration must fall within `min_audio_duration`-`max_audio_duration` from list_models; format must be in `supported_audio_formats` (when set).'),
+      audio: z.string().optional().describe('Required for every model EXCEPT the Seed Audio 1.5 dubbing models (seed-audio-1.5-dub / seed-audio-1.5-translate), which take no audio. URL or absolute local path to the audio track (the voice to sync to). Duration must fall within `min_audio_duration`-`max_audio_duration` from list_models; format must be in `supported_audio_formats` (when set).'),
       reference_image_url: z.string().url().optional().describe('Avatar 6 reference-video mode only: optional still of the same animated or illustrated character.'),
       stock_avatar: z.string().max(150).optional().describe('Avatar 6 identity-to-video only: the exact name of a stock presenter look marked lipsync_tool in list_avatar_stock_presenters, for example Abigail Sofa Front.'),
       resolution: z.enum(['1080p', '2k']).optional().describe('Avatar 6 output resolution. Defaults to 1080p.'),
@@ -2241,15 +2241,25 @@ function registerGenerateTools(server, client, options = {}) {
         bounding_boxes_url: z.string().optional().describe('URL to a JSON file with per-frame boxes.'),
         face_image: z.string().optional().describe('Base64-encoded reference face image.')
       }).optional().describe('Sync-3 only: choose which speaker gets synced in a multi-person video. Use auto_detect:true for automatic, or coordinates + frame_number to pin a specific face.'),
+      // Seed Audio 1.5 dubbing (additive; ignored by every other model)
+      script: z.string().max(2048).optional().describe('seed-audio-1.5-dub only: what the new voice says (up to 2048 chars). Speaker lines for multi-speaker scenes; emotion directions in [brackets] work.'),
+      voice_reference_urls: z.array(z.string()).max(6).optional().describe('seed-audio-1.5-dub only: up to 6 URLs of your own audio clips the new voice should sound like.'),
+      target_language: z.string().optional().describe('seed-audio-1.5-translate only: language code to dub into (e.g. es-MX, pt-BR, fr, hi, zh); the 30 supported codes are in supported_languages on the model in list_models.'),
+      source_language: z.enum(['en', 'zh']).optional().describe('seed-audio-1.5-translate only: language spoken in the video (en or zh).'),
+      glossary: z.array(z.object({ source: z.string(), target: z.string() })).max(50).optional().describe('seed-audio-1.5-translate only: up to 50 {source, target} term pairs to keep fixed (brand names etc.). Cannot be combined with subtitle_url.'),
+      subtitle_url: z.string().optional().describe('seed-audio-1.5-translate only: URL of your own SRT file to translate from. Exclusive with glossary.'),
+      dialogue_enhancement: z.enum(['off', 'low', 'medium', 'high']).optional().describe('seed-audio-1.5-translate only: clean up the dialogue track. Default off.'),
       project_id: projectIdField,
       session_id: sessionIdField
     },
-    async ({ source, audio, text_prompt, model, reference_image_url, stock_avatar, resolution, aspect_ratio, bounding_box_target, sync_mode, model_mode, emotion, temperature, occlusion_detection_enabled, active_speaker_detection, project_id, session_id }) => {
+    async ({ source, audio, text_prompt, model, reference_image_url, stock_avatar, resolution, aspect_ratio, bounding_box_target, sync_mode, model_mode, emotion, temperature, occlusion_detection_enabled, active_speaker_detection, script, voice_reference_urls, target_language, source_language, glossary, subtitle_url, dialogue_enhancement, project_id, session_id }) => {
       const stockMode = /^heygen\/avatar-6\/(?:turbo\/)?identity-to-video$/.test(model || '');
       if (!stockMode) model = await canonicalModelId(client, model, ['lipsync-image', 'lipsync-video']);
       const avatar6Video = /^heygen\/avatar-6\/(?:turbo\/)?ref-video-to-video$/.test(model || '');
       if (stockMode ? (source || !stock_avatar) : !source) throw new Error(stockMode ? 'Choose a stock avatar instead of providing reference media.' : 'source is required (URL or absolute local path to image/video)');
-      if (!audio) throw new Error('audio is required (URL or absolute local path to audio file)');
+      const seedDubbing = /^seed-audio-1\.5-(dub|translate)$/.test(model || '');
+      if (!audio && !seedDubbing) throw new Error('audio is required (URL or absolute local path to audio file)');
+      const seedFields = seedDubbing ? { script, voice_reference_urls, target_language, source_language, glossary, subtitle_url, dialogue_enhancement } : {};
 
       // Upload local files first so the card can show the face source and the
       // audio from the same CDN URLs the API receives (multipart left the card
@@ -2267,11 +2277,12 @@ function registerGenerateTools(server, client, options = {}) {
       const audioIsUrl = typeof audio === 'string' && /^https?:\/\//i.test(audio);
 
       let startResponse;
-      if ((sourceIsUrl || stockMode) && audioIsUrl) {
+      if ((sourceIsUrl || stockMode) && (audioIsUrl || (seedDubbing && !audio))) {
         // URL mode
         startResponse = await client.post('/v1/generate/lipsync', {
           source_url: source,
           audio_url: audio,
+          ...seedFields,
           prompt: text_prompt,
           model,
           reference_image_url, stock_avatar, resolution, aspect_ratio,
@@ -2296,7 +2307,9 @@ function registerGenerateTools(server, client, options = {}) {
         } else if (source) {
           form.append('source_url', source);
         }
-        if (!audioIsUrl) {
+        if (!audio) {
+          // Seed Audio 1.5 dubbing: no audio track
+        } else if (!audioIsUrl) {
           const resolved = await resolveInput(audio, 'audio');
           form.append('audio', resolved.buffer, { filename: resolved.filename, contentType: resolved.contentType });
         } else {
@@ -2316,6 +2329,9 @@ function registerGenerateTools(server, client, options = {}) {
         if (temperature !== undefined) form.append('temperature', String(temperature));
         if (occlusion_detection_enabled !== undefined) form.append('occlusion_detection_enabled', String(occlusion_detection_enabled));
         if (active_speaker_detection) form.append('active_speaker_detection', JSON.stringify(active_speaker_detection));
+        for (const [k, v] of Object.entries(seedFields)) {
+          if (v !== undefined) form.append(k, typeof v === 'string' ? v : JSON.stringify(v));
+        }
         if (project_id) form.append('project_id', project_id);
         if (session_id) form.append('session_id', session_id);
         startResponse = await client.postMultipart('/v1/generate/lipsync', form);
@@ -2346,7 +2362,9 @@ function registerGenerateTools(server, client, options = {}) {
         urls: result.result?.urls || [],
         thumbnail_url: result.result?.thumbnail_url || null,
         duration: result.result?.duration || null,
-        model: result.result?.model || null
+        model: result.result?.model || null,
+        ...(result.result?.subtitles_url && { subtitles_url: result.result.subtitles_url }),
+        ...(result.result?.source_subtitles_url && { source_subtitles_url: result.result.source_subtitles_url })
       }, null, 2));
     }
   );
