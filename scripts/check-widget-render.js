@@ -523,7 +523,7 @@ async function chatgptHostSeedsAndRenders() {
 // stale guess. Regression guard for the v1.58 speech-card audit.
 async function completedCardNamesWhatActuallyRan() {
   const MP3 = 'https://media.kolbo.ai/speech-1.mp3';
-  const ICON = 'https://kolbo-general-media.fra1.cdn.digitaloceanspaces.com/models_icons/google-gemini-icon.svg';
+  const ICON = 'https://cdn.kolbo.ai/models_icons/google-gemini-icon.svg';
   const PORTRAIT = 'https://media.kolbo.ai/voice-portrait.webp';
   const RAW_MODEL = 'google_tts';
   const RAW_VOICE = 'he-IL-Chirp3-HD-Rasalgethi';
@@ -828,7 +828,7 @@ function generatingCardShowsNamedChipsAndPeek() {
     phase: 'generating', widget: 'generation', kind: 'image',
     tool: 'generate_image', generation_id: 'gen-chips',
     model: 'gpt-image-2', model_name: 'GPT Image 2',
-    model_icon: 'https://kolbo-general-media.fra1.cdn.digitaloceanspaces.com/models_icons/chatgpt-icon.svg',
+    model_icon: 'https://cdn.kolbo.ai/models_icons/chatgpt-icon.svg',
     settings: { preset_id: 'bible-1', preset_name: 'Character Bible', preset_thumbnail: thumb, visual_dna_ids: ['dna_rock'] },
     visual_dnas: [{ id: 'dna_rock', name: 'Rock Lead', thumbnail: thumb }],
     reference_images: [ref],
