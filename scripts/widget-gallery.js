@@ -28,11 +28,11 @@ const OUT = path.join(OUT_DIR, 'index.html');
 
 // ── sample media (allowlisted hosts only, or the CSP blanks them — by design) ─
 const SAMPLE = {
-  image: 'https://kolbo-general-media.fra1.cdn.digitaloceanspaces.com/presets/multi-shot/multi-shot-preset-thumb-v1.jpg',
+  image: 'https://cdn.kolbo.ai/presets/multi-shot/multi-shot-preset-thumb-v1.jpg',
   image2: 'https://media-dev.kolbo.ai/presets/image/thumbs/69864d1509aa97d30dd3605d-5a2409a29c4c.webp',
   video: null,
   audio: null,
-  icon: 'https://kolbo-general-media.fra1.cdn.digitaloceanspaces.com/models_icons/nano-banana.png',
+  icon: 'https://cdn.kolbo.ai/models_icons/nano-banana.png',
 };
 
 async function loadLiveSamples() {
@@ -46,7 +46,7 @@ async function loadLiveSamples() {
     }
     const models = await c.get('/v1/models?type=text_to_img&page_size=3');
     const mm = (models.models || []).find((x) => x.avatar);
-    if (mm) SAMPLE.icon = /^https?:/.test(mm.avatar) ? mm.avatar : `https://kolbo-general-media.fra1.cdn.digitaloceanspaces.com/models_icons/${mm.avatar}`;
+    if (mm) SAMPLE.icon = /^https?:/.test(mm.avatar) ? mm.avatar : `https://cdn.kolbo.ai/models_icons/${mm.avatar}`;
   } catch (e) {
     console.warn('[gallery] live samples unavailable:', e.message);
   }

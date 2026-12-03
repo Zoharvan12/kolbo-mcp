@@ -303,7 +303,7 @@ const infoCache = new Map(); // apiBase → { at, byKey: Map<lowername, info>, a
  * sandbox image requests; app.kolbo.ai is the SPA whose catch-all returns
  * 200 text/html for missing files).
  */
-const ICON_CDN_BASE = 'https://kolbo-general-media.fra1.cdn.digitaloceanspaces.com/models_icons';
+const ICON_CDN_BASE = 'https://cdn.kolbo.ai/models_icons';
 
 function resolveAvatarUrl(avatar) {
   if (!avatar) return null;
