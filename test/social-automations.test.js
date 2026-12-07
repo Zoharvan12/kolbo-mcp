@@ -91,3 +91,26 @@ test('v2 trigger, step and automation fields', () => {
   assert.ok(!valid('get_social_automation_logs', { automation_id: ID, days: 31 }));
   assert.ok(!valid('create_social_broadcast', { account_id: ID, text: 'x', tags: Array(11).fill('t') }));
 });
+
+test('get_social_capabilities for one closed platform says coming soon instead of an empty entry', async () => {
+  const reg = {};
+  const server = { _registeredTools: reg, tool(name, _d, shape, fn) { reg[name] = { shape, fn }; } };
+  const caps = {
+    success: true,
+    platforms: { instagram: { formats: ['reel'] } },
+    coming_soon: { platforms: [{ platform: 'tiktok', name: 'TikTok' }, { platform: 'linkedin', surface: 'company_pages', name: 'LinkedIn Company Pages' }], engage: null },
+  };
+  registerSocialTools(server, { get: async () => caps });
+  const read = async (args) => JSON.stringify(await reg.get_social_capabilities.fn(args));
+  const closed = await read({ platform: 'tiktok' });
+  assert.match(closed, /TikTok is coming soon to the Social Planner\./);
+  assert.match(closed, /LinkedIn Company Pages/, 'the full coming-soon list rides along');
+  const open = await read({ platform: 'instagram' });
+  assert.match(open, /reel/);
+  assert.doesNotMatch(open, /is coming soon to the Social Planner/);
+  assert.doesNotMatch(await read({ platform: 'linkedin' }), /is coming soon to the Social Planner/, 'LinkedIn itself is open; only Company Pages wait');
+  assert.match(await read({}), /TikTok/, 'the unfiltered answer is passed through whole');
+  // An older API without coming_soon answers as before.
+  registerSocialTools(server, { get: async () => ({ success: true, platforms: {} }) });
+  assert.doesNotMatch(await read({ platform: 'tiktok' }), /coming_soon|coming soon/);
+});

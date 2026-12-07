@@ -111,7 +111,14 @@ function registerSocialTools(server, client) {
     { platform: z.enum(PLATFORMS).optional() },
     async ({ platform }) => {
       const r = await client.get('/v1/social/capabilities');
-      return result(platform ? { success: true, platforms: { [platform]: r.platforms?.[platform] } } : r);
+      if (!platform) return result(r);
+      // A platform this account cannot connect yet has no entry: say so instead of returning nothing.
+      const soon = r.coming_soon?.platforms?.find(x => x.platform === platform && !x.surface);
+      return result({
+        success: true, platforms: { [platform]: r.platforms?.[platform] },
+        ...(soon ? { message: `${soon.name} is coming soon to the Social Planner.` } : {}),
+        ...(r.coming_soon ? { coming_soon: r.coming_soon } : {}),
+      });
     });
 
   tool('get_tiktok_creator_info', ANN.readRemote,
