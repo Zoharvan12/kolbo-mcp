@@ -686,6 +686,7 @@ function sibling(models, hit, types) {
 const NATIVE_WORKFLOW_MODEL_IDS = new Set([
   'kolbo-morphious-motion', 'kolbo-morphious-swap', 'kolbo-morphious-reframe',
   'kolbo-morphious-lite-motion', 'kolbo-morphious-lite-swap',
+  'kolbo-morphious-happy-wan-motion', 'kolbo-morphious-happy-wan-swap',
   'higgsfield-genjutsu-motion-transfer', 'higgsfield-genjutsu-object-swap',
 ]);
 async function canonicalModelId(client, input, type) {
