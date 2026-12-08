@@ -14,6 +14,17 @@ const qs = (o) => {
   const p = new URLSearchParams(Object.entries(o).filter(([, v]) => v !== undefined && v !== null && v !== '').map(([k, v]) => [k, String(v)]));
   return p.toString() ? `?${p}` : '';
 };
+// Comments work on a Planner post (post_id) or on any recent post of the account, also one made outside Kolbo.
+const commentTarget = {
+  post_id: id.optional().describe('A Social Planner post id; or pass account_id + platform_post_id instead'),
+  account_id: id.optional(),
+  platform_post_id: z.string().min(1).max(300).optional().describe("With account_id: the platform's own post id from list_social_account_posts"),
+};
+const commentsPath = ({ post_id, account_id, platform_post_id }) => {
+  if (post_id) return `/v1/social/posts/${post_id}/comments`;
+  if (account_id && platform_post_id) return `/v1/social/accounts/${account_id}/posts/${encodeURIComponent(platform_post_id)}/comments`;
+  throw new Error('Pass post_id, or account_id with platform_post_id.');
+};
 const PLATFORMS = ['instagram', 'facebook', 'threads', 'tiktok', 'youtube', 'linkedin', 'x', 'bluesky', 'pinterest'];
 // A recurring post: every run is its own post; the next one is queued when a run goes out or is skipped.
 const repeat = z.object({
@@ -37,7 +48,7 @@ const trigger = z.object({
   match: z.enum(['contains', 'exact', 'word']).optional().describe('word = whole words (default for new keyword rules); contains = anywhere in the text; exact = the whole comment'),
   exclude_keywords: keywords.optional().describe('Any of these blocks the trigger, also when keywords is empty. Not allowed on story_mention'),
   typo_tolerance: z.boolean().optional().describe('Accept one wrong, missing, extra or swapped letter in words of 5+ letters. Not allowed on story_mention'),
-  post_ids: postIds.optional().describe('comment_keyword only: platform post ids (platform_post_id); omit = any post'),
+  post_ids: postIds.optional().describe('comment_keyword only: platform post ids (platform_post_id, also from list_social_account_posts), or the Planner post id of a scheduled post (it starts working when that post goes live); omit = any post'),
   include_replies: z.boolean().optional().describe('comment_keyword only: also answer replies to comments'),
   first_message_only: z.boolean().optional().describe("dm_keyword only: answer only a person's first message to the account"),
 });
@@ -172,20 +183,25 @@ function registerSocialTools(server, client) {
     { post_id: id },
     async ({ post_id }) => result(await client.delete(`/v1/social/posts/${post_id}/published`)));
 
+  tool('list_social_account_posts', ANN.readRemote,
+    "Social Planner (beta): an account's latest posts straight from the platform, including posts made outside Kolbo (Instagram, Facebook, Threads, LinkedIn). Use platform_post_id to bind an automation to one (trigger.post_ids) or to read and answer its comments.",
+    { account_id: id, limit: z.number().int().min(1).max(50).optional() },
+    async ({ account_id, limit }) => result(await client.get(`/v1/social/accounts/${account_id}/recent-posts` + qs({ limit }))));
+
   tool('list_social_comments', ANN.readRemote,
     'Social Planner (beta): comments and replies on a published post (Instagram, Facebook, Threads, YouTube, LinkedIn), newest first, with parent_id for replies and hidden state. Pass next as after for more. TikTok does not expose comments.',
-    { post_id: id, after: z.string().max(500).optional() },
-    async ({ post_id, after }) => result(await client.get(`/v1/social/posts/${post_id}/comments` + qs({ after }))));
+    { ...commentTarget, after: z.string().max(500).optional() },
+    async ({ after, ...target }) => result(await client.get(commentsPath(target) + qs({ after }))));
 
   tool('reply_social_comment', ANN.write,
     'Social Planner (beta): reply to a comment (reply_to = comment id) or add a new top-level comment on the post (omit reply_to). Posts publicly as the account: show the user the exact text and get approval first.',
-    { post_id: id, text: z.string().min(1).max(2200), reply_to: z.string().max(300).optional() },
-    async ({ post_id, ...body }) => result(await client.post(`/v1/social/posts/${post_id}/comments`, body)));
+    { ...commentTarget, text: z.string().min(1).max(2200), reply_to: z.string().max(300).optional() },
+    async ({ post_id, account_id, platform_post_id, ...body }) => result(await client.post(commentsPath({ post_id, account_id, platform_post_id }), body)));
 
   tool('moderate_social_comment', ANN.destroy,
     'Social Planner (beta): hide, unhide or delete a comment on the account\'s post. Instagram/Facebook/Threads/YouTube can hide; LinkedIn only delete; Threads and YouTube delete only the account\'s own comments (YouTube removes others from view instead). Only on the user\'s request.',
-    { post_id: id, comment_id: z.string().min(1).max(300), action: z.enum(['hide', 'unhide', 'delete']) },
-    async ({ post_id, ...body }) => result(await client.post(`/v1/social/posts/${post_id}/comments/moderate`, body)));
+    { ...commentTarget, comment_id: z.string().min(1).max(300), action: z.enum(['hide', 'unhide', 'delete']) },
+    async ({ post_id, account_id, platform_post_id, ...body }) => result(await client.post(commentsPath({ post_id, account_id, platform_post_id }) + '/moderate', body)));
 
   tool('get_social_queue', ANN.read,
     'Social Planner (beta): the account\'s weekly posting slots (day 0 = Sunday, time HH:MM, timezone). scheduled_at "next_slot" fills the next free one.',

@@ -114,3 +114,20 @@ test('get_social_capabilities for one closed platform says coming soon instead o
   registerSocialTools(server, { get: async () => ({ success: true, platforms: {} }) });
   assert.doesNotMatch(await read({ platform: 'tiktok' }), /coming_soon|coming soon/);
 });
+
+test('comment tools reach a Planner post or any account post, and refuse without a target', async () => {
+  const { calls, call } = setup();
+  await call('list_social_account_posts', { account_id: ID, limit: 5 });
+  await call('list_social_comments', { post_id: ID });
+  await call('reply_social_comment', { account_id: ID, platform_post_id: 'urn:li:share:1', text: 'hi' });
+  await call('moderate_social_comment', { account_id: ID, platform_post_id: '178', comment_id: 'c', action: 'hide' });
+  assert.deepEqual(calls.map((c) => c[0] + ' ' + c[1]), [
+    `GET /v1/social/accounts/${ID}/recent-posts?limit=5`,
+    `GET /v1/social/posts/${ID}/comments`,
+    `POST /v1/social/accounts/${ID}/posts/urn%3Ali%3Ashare%3A1/comments`,
+    `POST /v1/social/accounts/${ID}/posts/178/comments/moderate`,
+  ]);
+  assert.deepEqual(calls[2][2], { text: 'hi' });
+  await assert.rejects(call('list_social_comments', { account_id: ID }), /platform_post_id/);
+  assert.equal(calls.length, 4);
+});

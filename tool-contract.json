@@ -253,6 +253,7 @@
     "list_session_generations",
     "list_sessions",
     "list_skills",
+    "list_social_account_posts",
     "list_social_accounts",
     "list_social_automation_templates",
     "list_social_automations",
