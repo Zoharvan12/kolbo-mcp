@@ -35,7 +35,7 @@ Then create a **Visual DNA** from the sheet (`references/workflows/visual-dna.md
 
 ## Locations
 
-One location = one empty image: the latest image model (GPT Image 2.6 or Nano Banana 2.1), 16:9, 2K, **no people**. It is passed to video as the location AND grade reference.
+One location = one empty image: the latest image model (GPT Image 2.6 or Nano Banana 3), 16:9, 2K, **no people**. It is passed to video as the location AND grade reference.
 
 ```
 Real photograph, a frame from a high-end <genre> feature film. <Room/place, time of day>. No people.

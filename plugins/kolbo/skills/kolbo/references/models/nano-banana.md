@@ -4,9 +4,16 @@
 
 # Nano Banana — Prompt Rules
 
-Load this file when the user wants a **Nano Banana** image: **Nano Banana 2.1** (latest Flash, `nano-banana-2.1`, edits `nano-banana-2.1/edit`), Nano Banana Pro (Gemini 3 Pro Image), or the older Nano Banana 2 (Gemini 3.1 Flash Image). For other image models see `models/gpt-image.md`, `models/creative-director.md`, or `models/prompt-copilot.md`.
+Load this file when the user wants a **Nano Banana** image: **Nano Banana 3** (the latest, `nano-banana-3`, edits `nano-banana-3/edit`), Nano Banana Pro (Gemini 3 Pro Image), or the older Nano Banana 2.1 and 2. For other image models see `models/gpt-image.md`, `models/creative-director.md`, or `models/prompt-copilot.md`.
 
-**Kolbo MCP routing:** call `generate_image` or `generate_image_edit`. Pass the exact identifier the user named. Otherwise use the latest Flash row, `nano-banana-2.1` (sharper images, stronger text and reference consistency, up to 14 references), after confirming it in `list_models({ type: "text_to_img" })`. Use `nano-banana-2` only when the user names it. Nano Banana has no transparent output: for no background use GPT Image 2.6 (`models/gpt-image.md`).
+**Kolbo MCP routing:** call `generate_image` or `generate_image_edit`. Pass the exact identifier the user named. Otherwise use the latest row, `nano-banana-3` (up to 14 references), after confirming it in `list_models({ type: "text_to_img" })`. Use `nano-banana-2.1` or `nano-banana-2` only when the user names it.
+
+**What only Nano Banana 3 does in this family:**
+- **8K:** `resolution: "8K"`. It costs several times the 1K price, so quote it and use it for print or large screens, not for drafts.
+- **No background:** `background: "transparent"`. Describe the object only, never "on a transparent background". The older Nano Banana rows have no transparent output.
+- **Mask edit:** `generate_image_edit` with `mask_image_url`, a PNG whose transparent area is the part to change. It belongs to the first source image, and the rest of the picture is kept.
+- **SVG:** `model: "nano-banana-3-svg"`, 1K or 2K, returns an SVG with separate layers and text that stays editable. For icons, logos, posters and diagrams. Animated GIF is GPT Image 2.6 only (`models/gpt-image.md`).
+- **Layers** (one picture split into 3 to 6 layers) runs in the Kolbo app only, not over the MCP.
 
 ## CRITICAL Kolbo Platform Rules
 
@@ -90,7 +97,7 @@ Layer these onto any framework to lift good → breathtaking.
 - Pass the prompt as the `prompt` field on `generate_image` / `generate_image_edit`.
 - **NEVER** include resolution / size / aspect / "9:16" / "2K" inside the prompt body.
 - When summarizing the call to the user, state separately:
-  - **Model:** Nano Banana 2.1 (Flash) or Nano Banana Pro — with a one-line why
-  - **Aspect / Resolution preset:** `<1:1 | 3:2 | 2:3 | 4:3 | 3:4 | 4:5 | 5:4 | 9:16 | 16:9 | 21:9 | 1:4 | 4:1 | 1:8 | 8:1>` + `<1K | 2K | 4K | 512px>` — one-line why
+  - **Model:** Nano Banana 3 or Nano Banana Pro — with a one-line why
+  - **Aspect / Resolution preset:** `<1:1 | 3:2 | 2:3 | 4:3 | 3:4 | 4:5 | 5:4 | 9:16 | 16:9 | 21:9 | 1:4 | 4:1 | 1:8 | 8:1>` + `<1K | 2K | 4K | 8K | 512px>` (8K on Nano Banana 3 only) — one-line why
   - **Why this works:** 1 line on the key creative-director choice (lens / lighting / material / framework)
 - For follow-up tweaks, write a short conversational edit prompt rather than re-doing the whole thing.
