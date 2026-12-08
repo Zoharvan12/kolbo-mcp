@@ -476,14 +476,24 @@ function collectRefs(sc) {
 }
 // These tools build on the attached audio, so it is the source, not a reference.
 var SOURCE_AUDIO_TOOLS = { cover_music: 1, extend_music: 1, add_vocals: 1, add_instrumental: 1 };
+// The strip is one line: past REF_SLOTS pictures the last slot becomes "+N". The
+// hidden ones stay as [data-peek] nodes, so the tile opens the lightbox on them.
+var REF_SLOTS = 8;
 function referenceHTML(sc) {
   var refs = collectRefs(sc);
   var h = '';
+  var visual = refs.filter(function (r) { return r.kind !== 'audio'; }).length;
+  var shown = visual > REF_SLOTS ? REF_SLOTS - 1 : visual;
+  var seen = 0;
   for (var i = 0; i < refs.length; i++) {
     var url = esc(refs[i].url);
     var title = 'Reference ' + refs[i].kind + ' ' + (i + 1) + ' of ' + refs.length;
     var peek = ' data-peek="' + url + '" data-peek-kind="' + refs[i].kind + '" data-peek-cap="' + title + '" data-peek-inline="true"';
-    if (refs[i].kind === 'video') {
+    if (refs[i].kind !== 'audio' && ++seen > shown) {
+      h += seen === shown + 1
+        ? '<button type="button" class="k-ref-more k-peek-hit" title="Show all ' + visual + ' references" aria-label="Show all ' + visual + ' references"' + peek + '>+' + (visual - shown) + '</button>'
+        : '<span hidden' + peek + '></span>';
+    } else if (refs[i].kind === 'video') {
       // #t=0.1 so the poster is a real frame, not a black canvas.
       h += '<video class="k-ref-thumb k-peek-hit" src="' + url + '#t=0.1" muted playsinline preload="metadata" title="'
         + title + '"' + peek + ' onerror="this.style.display=\\'none\\'"></video>';
