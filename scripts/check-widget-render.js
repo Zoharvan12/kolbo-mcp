@@ -691,6 +691,19 @@ function cardShowsEveryReferenceImage() {
   });
   assert.strictEqual((chips.match(/k-ref-thumb/g) || []).length, refs.length, 'widget did not render one thumbnail per reference image');
 
+  // Many references: one line of thumbnails ending in "+N", every one still previewable.
+  const many = Array.from({ length: 21 }, (_, i) => `https://media.kolbo.ai/many-${i}.png`);
+  const crowd = mountWidget();
+  crowd.deliver({
+    phase: 'generating', widget: 'generation', kind: 'video',
+    tool: 'generate_elements', generation_id: 'gen-many-refs',
+    poll_tool: 'get_generation_status', reference_images: many,
+  });
+  const strip = crowd.html('chips');
+  assert.strictEqual((strip.match(/k-ref-thumb/g) || []).length, 7, 'reference strip is not capped');
+  assert.ok(strip.includes('>+14</button>'), 'reference strip lost its +N tile');
+  many.forEach(url => assert.ok(strip.includes(`data-peek="${url}"`), 'collapsed reference left the preview'));
+
   const legacy = mountWidget();
   legacy.deliver({
     phase: 'generating', widget: 'generation', kind: 'image',

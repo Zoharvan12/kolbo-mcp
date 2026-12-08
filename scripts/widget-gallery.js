@@ -121,6 +121,15 @@ function build() {
     },
     calls: { get_generation_status: [status('template-generating', 'processing', 'image')] },
   });
+  scenarios.push({
+    tool: 'generate_elements', title: '21 references',
+    args: { prompt: 'Many references' },
+    result: {
+      ...baseGen('generate_elements', 'video', 'many-refs'), phase: 'generating',
+      reference_images: Array.from({ length: 21 }, (_, i) => (i % 2 ? IMG : IMG2) + '#ref=' + i),
+    },
+    calls: { get_generation_status: [status('many-refs', 'processing', 'video')] },
+  });
   for (const [tool, kind] of Object.entries(GEN_TOOLS)) {
     // Real reference args, so the pre-render card exercises the input-derived
     // chip row (references + DNA count) the way a live call does.

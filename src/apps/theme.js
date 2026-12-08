@@ -333,9 +333,11 @@ video::-webkit-media-controls-fullscreen-button { display: none !important; }
 .k-gen #chips { align-items: center; }
 .k-gen .k-input-section { flex-basis: auto; margin: 0; display: inline-flex; align-items: center; }
 .k-gen .k-input-label { display: none; }
-.k-gen .k-input-media { flex-wrap: nowrap; gap: 4px; }
+.k-gen .k-input-media { gap: 4px; }
 .k-gen .k-input-media .k-ref-thumb { width: 30px; height: 30px; border-radius: 8px; }
 .k-gen .k-input-media .k-ref-thumb + .k-ref-thumb { margin-left: -2px; }
+.k-ref-more { min-width: 30px; height: 30px; padding: 0 6px; border-radius: 8px; border: 1px solid var(--border-strong);
+  background: var(--panel); color: var(--text); font: inherit; font-size: 11px; font-weight: 600; }
 .k-gen .k-template { gap: 8px; font-size: 12px; font-weight: 600; color: var(--text); }
 .k-gen .k-template-thumb, .k-gen .k-template-placeholder { width: 30px; height: 30px; border-radius: 8px; object-fit: cover; }
 .k-gen #chips > .k-input-section:last-child { margin-left: auto; }
