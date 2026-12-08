@@ -55,7 +55,7 @@ const OPEN_WORLD_READ_ONLY = [
   'adobe_list_sessions', 'adobe_get_project', 'adobe_get_timeline', 'adobe_get_command_status',
   'davinci_list_sessions', 'davinci_get_project', 'davinci_get_timeline', 'davinci_get_command_status',
   // Social Planner reads that call the platform (account health, comments, inbox, metrics).
-  'check_social_account', 'get_tiktok_creator_info', 'list_social_comments', 'list_social_conversations',
+  'check_social_account', 'get_tiktok_creator_info', 'list_social_account_posts', 'list_social_comments', 'list_social_conversations',
   'get_social_conversation', 'get_social_post_metrics', 'get_social_account_metrics', 'list_pinterest_boards',
   // Call third-party AI models or external catalogs (Pexels, Pixabay, Sketchfab, SYNCI).
   'analyze_color_palette', 'quote_avatar_video', 'analyze_script_for_music', 'analyze_script_for_stock',
