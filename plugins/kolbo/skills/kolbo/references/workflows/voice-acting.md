@@ -55,7 +55,7 @@ between lines. One recording per character is easiest; a whole scene also works.
    same offsets (saves the per-minute billing).
 5. `upload_media` the pieces.
 6. Use each piece where it belongs:
-   - `generate_elements` on `wan3.0-elements` with the line as `@AudioN`, padded to the
+   - `generate_elements` on `happy-wan-elements` (backup `wan3.0-elements`) with the line as `@AudioN`, padded to the
      whole-second clip length (see `talking-avatar-wan3.md` for the take rules), or
    - `generate_lipsync` onto an existing shot (Sync-3 animates only that speaker).
 

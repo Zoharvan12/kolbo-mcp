@@ -1,4 +1,6 @@
-# Talking avatar from Visual DNA: Wan 3.0 Elements
+# Talking avatar from Visual DNA: Happy Wan Elements (Wan 3.0 as backup)
+
+**Founder decision, 2026-12-08:** new talking takes start on `happy-wan-elements`. The route, references and checks below are the same; only the model, the price (read `list_models`) and the audio limit differ. Happy Wan may speak the line again in its own pace, so its lips fit the sound of the take: check it against the recording, and align the picture before laying the recording over it. The measurements below are from Wan 3.0.
 
 Proven on 2026-10-28 (Zohar's short02, pixel-style reel). Zohar's verdicts: "that is very very nice" and "honestly that is very very cool". He added that "wan 3 can be the perfect avatar tool".
 
