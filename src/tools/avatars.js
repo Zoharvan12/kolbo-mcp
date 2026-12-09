@@ -222,7 +222,7 @@ function registerAvatarTools(server, client) {
   server.tool(
     'list_avatar_lipsync_models',
     'Models that can move the lips in a Photo avatar video (from the photo) or a Twin avatar video (from the footage), with credits per second and the longest clip each takes. Pass an id as lipsync_model on quote_avatar_video and create_avatar_video with the same mode. The default suits most videos.',
-    { mode: z.enum(['photo', 'twin', 'heygen']).optional().describe('photo (default) lists image lipsync models, twin lists video lipsync models, heygen lists HeyGen Avatar 6 Turbo and Pro per look_source (heygen_mode).') },
+    { mode: z.enum(['photo', 'twin', 'heygen']).optional().describe('photo (default) lists image lipsync models, twin lists video lipsync models, heygen lists HeyGen Avatar 6 Turbo and Pro per look_source (heygen_mode), plus Twin Lite (heygen_mode footage, tier lite: only the lips change, for mode twin).') },
     async ({ mode }) => text(await client.get('/v1/avatars/lipsync-models' + (mode ? `?mode=${encodeURIComponent(mode)}` : '')))
   );
 
@@ -258,7 +258,7 @@ function registerAvatarTools(server, client) {
       audio_url: z.string().url().optional(),
       resolution: RESOLUTION,
       speech_url: z.string().optional().describe('The speech_url from preview_avatar_speech for this exact script: the video then speaks what was heard, at its exact length and price. Send it together with the script.'),
-      lipsync_model: z.string().optional().describe('Photo: a model id from list_avatar_lipsync_models (mode photo). Twin: Turbo (default) or Pro, the ids from list_avatar_lipsync_models with mode heygen whose heygen_mode is character. The price follows that model.'),
+      lipsync_model: z.string().optional().describe('Photo: a model id from list_avatar_lipsync_models (mode photo). Twin: Turbo (default) or Pro, the ids from list_avatar_lipsync_models with mode heygen whose heygen_mode is character; or Lite (avatar-twin-lite, heygen_mode footage), about a third of the Turbo price: it keeps the talking video exactly as it is and changes only the lips, so it refuses start_image_url, start_edit and look_id, and the video needs its own sound. The price follows that model.'),
       ...TWIN,
       remove_background: z.boolean().optional().describe('Also remove the background: the video comes back transparent (video_url = webm with alpha, download_url = editing master). Costs extra per second (see remove_background_credits); up to 1080p and 60 s.'),
       look_id: LOOK,
@@ -285,7 +285,7 @@ function registerAvatarTools(server, client) {
       resolution: RESOLUTION,
       language: z.string().max(10).optional().describe('auto (default) or a code like he, en, es.'),
       speech_url: z.string().optional().describe('The speech_url from preview_avatar_speech for this exact script: the video then speaks what was heard, at its exact length and price. Send it together with the script.'),
-      lipsync_model: z.string().optional().describe('Photo: a model id from list_avatar_lipsync_models (mode photo). Twin: Turbo (default) or Pro, the ids from list_avatar_lipsync_models with mode heygen whose heygen_mode is character. The price follows that model.'),
+      lipsync_model: z.string().optional().describe('Photo: a model id from list_avatar_lipsync_models (mode photo). Twin: Turbo (default) or Pro, the ids from list_avatar_lipsync_models with mode heygen whose heygen_mode is character; or Lite (avatar-twin-lite, heygen_mode footage), about a third of the Turbo price: it keeps the talking video exactly as it is and changes only the lips, so it refuses start_image_url, start_edit and look_id, and the video needs its own sound. The price follows that model.'),
       ...TWIN,
       remove_background: z.boolean().optional().describe('Also remove the background: the video comes back transparent (video_url = webm with alpha, download_url = editing master). Costs extra per second (see remove_background_credits); up to 1080p and 60 s.'),
       session_id: z.string().max(64).optional(),
