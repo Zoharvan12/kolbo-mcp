@@ -305,7 +305,7 @@ src/tools/generate.js    — All generation tools (image, image-edit, video, vid
                             get_generation_status, get_creative_director_status)
 src/tools/audio_stems.js — Stem separation (separate_audio_stems, clean_dialogue_leftovers,
                             separate_ambience). Inline routes: explicit timeoutMs, no pollOrTimedOut
-src/tools/voices.js      — Voice tools (list_voices, clone_voice, import_elevenlabs_voice, delete_voice)
+src/tools/voices.js      — Voice tools (list_voices, clone_voice, design_voice, import_elevenlabs_voice, delete_voice)
 src/tools/models.js      — Discovery tools (list_models, check_credits)
 src/tools/chat.js        — Chat tools (send, list conversations, get messages)
 src/tools/visual_dna.js  — Visual DNA CRUD (thin wrapper that imports from _shared)
@@ -540,6 +540,8 @@ Every generation tool below also accepts an optional `project_id` arg that route
 | `add_project_context` / `list_project_context` / `delete_project_context` / `get_project_profile` / `regenerate_project_profile` | `POST/GET/DELETE /v1/projects/:id/context*`, `GET/POST /v1/projects/:id/profile*` |
 | `create_moodboard` / `update_moodboard` / `delete_moodboard` | `POST /v1/moodboards`, `PUT/DELETE /v1/moodboards/:id` |
 | `clone_voice` / `import_elevenlabs_voice` / `delete_voice` (in `src/tools/voices.js`) | `POST /v1/voices/clone`, `POST /v1/voices/import-elevenlabs`, `DELETE /v1/voices/:id` |
+| `design_voice` (in `src/tools/voices.js`) | `POST /v1/voices/design` (picture and/or description; engine kolbo default, elevenlabs; 30 credits) |
+| `set_visual_dna_voice` (in `src/tools/visual_dna.js`) | `POST /v1/visual-dna/:id/voice` (design from the character or assign; saved on the DNA, spoken as `dna_<id>`) |
 | `trim_video` (in `src/tools/generate.js`) | `POST /v1/video/trim` + `GET /v1/video/trim/:jobId` |
 | `check_credits` | `GET /v1/account/credits` |
 
