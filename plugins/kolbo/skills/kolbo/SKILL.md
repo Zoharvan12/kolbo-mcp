@@ -1,5 +1,5 @@
 ---
-version: 0.9.46
+version: 0.9.48
 name: kolbo
 description: |
   Generate, edit, analyze, and direct creative media through Kolbo AI: images, video (Seedance, Veo, Kling, Hailuo), music, speech, sound, 3D, transcription, Visual DNA, Creative Director batches, marketing assets, HTML artifacts, and AI Docs, Flow node workflows and session/system prompts, and approved Blender scene control. Use for sophisticated AI filmmaking as well as individual media: scripts, production bibles, recurring characters and locations, acting, dialogue, music performance, blocking, physics, multi-shot continuity, connected scenes, prompt audits, feature-length production planning, end-to-end vertical micro-drama series (Micro-Drama Studio), and direct Blender scene building through the connected Kolbo Blender plugin. NOT for: unrelated standalone video editing / FFmpeg (use video-production), motion graphics (use remotion-best-practices), code editing, or general chat.
@@ -55,6 +55,7 @@ For multi-scene / batch work this pairs with `generate_creative_director` (see b
 ## Routing Index — Read These Files on Demand
 | If the user wants to… | Read first |
 |---|---|
+| Know **what Kolbo can do**, which Kolbo tool fits a goal, a direct app link, or what to **recommend / suggest next** | `references/kolbo-capabilities.md` (live `list_models` wins for models) |
 | Build, edit, inspect, organize or run **Flow sessions / nodes / prompts / system prompts** | `references/workflows/flow.md` |
 | Investigate **video/audio content, long recordings, cuts, speech, music or continuity** with adaptive evidence | `references/workflows/video-investigation.md` |
 | Make a **film / ad / scene / episode / campaign / any video with multiple or recurring characters** — read BEFORE planning a single shot | `references/workflows/production-planning.md` |
