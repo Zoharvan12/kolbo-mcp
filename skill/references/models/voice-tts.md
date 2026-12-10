@@ -15,6 +15,14 @@ returned `voice_id` — or a display name like `"Rachel"`. Cloned/custom voices
 resolve by name too. The voice determines the provider, which determines which
 controls below take effect.
 
+No voice fits? `design_voice` makes a new one from a picture of the character
+and/or a description (any age, children, babies and creatures included;
+`engine` `kolbo` default, `elevenlabs` second; pass `language`; 30 credits,
+about a minute, confirm first). It returns `custom_<id>`. For a Visual DNA
+character use `set_visual_dna_voice` instead: the voice is saved on the DNA
+and the character speaks as `voice: "dna_<id>"` (`references/workflows/visual-dna.md`).
+`clone_voice` copies a real recorded voice (with the owner's consent).
+
 ## Core params (all providers)
 | Param | Type | Notes |
 |---|---|---|

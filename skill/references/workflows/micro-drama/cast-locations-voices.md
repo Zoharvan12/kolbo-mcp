@@ -61,6 +61,8 @@ Realistic materials. Not CGI, not illustration. No text, no watermark.
 
 If the user owns a real voice and wants it for a character, `clone_voice` it with the owner's consent and use a clean neutral sample of it the same way.
 
+Lines spoken by TTS or lipsync (narration, a Hebrew line, `generate_speech`) use the character's DNA voice: `set_visual_dna_voice` on its DNA in the same plan (`../visual-dna.md`, step 2).
+
 ## QA gate (before any video)
 
 Sheet panels agree; every character reads clearly adult; no real-person likeness; leads distinct; each location shows the props the script needs and has no people; each voice sample is clean, single-speaker, neutral words, accent right; everything is recorded in the bible.
