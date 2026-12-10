@@ -60,12 +60,13 @@ function registerVisualDnaTools(server, client, options = {}) {
       videos: z.array(z.string()).optional().describe('Up to 3 videos of the subject, 3-10s each (URLs or absolute local paths), e.g. a 360 turnaround. Counted together with `video`. Up to 4 distinct angle stills are kept from each and sent to video models with the DNA.'),
       audio: z.string().optional().describe('Optional audio source (URL or absolute local path) — the character\'s voice, 5-30s of clean speech. Stored on the DNA and used two ways (for more than one clip use `audio_clips`): (1) as REFERENCE AUDIO in video generation — pass this DNA\'s `audio_clips[0].url` in reference_audio_urls on a model with audio slots (Seedance 2.x, Wan 3.0) and the server tells the model it is that character\'s voice (the web app attaches it for the user; over the API you pass it); (2) as the source for a real speaking voice, but ONLY when you ask for one — see `voice_source`.'),
       audio_clips: z.array(z.string()).optional().describe('Up to 3 voice clips of the character, 5-30s each (URLs or absolute local paths). Counted together with `audio`, which comes first. The FIRST clip is the voice video models hear and the one `voice_source: "clone"` uses; the others are kept on the DNA.'),
-      voice_source: z.enum(['none', 'clone', 'assign', 'design']).optional().describe('What to do about a SPEAKING voice. **Pass "none" when the audio is just a reference clip** (the usual case for video work) — the clip is stored and usable as video reference audio, and nothing else happens. "clone" mints an ElevenLabs voice from the uploaded audio, which consumes a voice slot and may EVICT another of the user\'s voices to free one; it also makes the DNA addressable as `dna_<id>` in text-to-speech. "assign" points at an existing voice (pass `assigned_voice_id`). "design" generates a voice from the character\'s look. ⚠️ Omitting this while passing `audio` keeps the legacy behaviour and CLONES — pass "none" explicitly unless the user asked for a voice.'),
+      voice_source: z.enum(['none', 'clone', 'assign', 'design']).optional().describe('What to do about a SPEAKING voice. **Pass "none" when the audio is just a reference clip** (the usual case for video work) — the clip is stored and usable as video reference audio, and nothing else happens. "clone" mints an ElevenLabs voice from the uploaded audio, which consumes a voice slot and may EVICT another of the user\'s voices to free one; it also makes the DNA addressable as `dna_<id>` in text-to-speech. "assign" points at an existing voice (pass `assigned_voice_id`). "design" designs a new voice from the character\'s own picture and description (30 credits, any age incl. children, babies and creatures; see `voice_engine`) and saves it on the DNA, spoken as `dna_<id>`. For a DNA that already exists, use `set_visual_dna_voice`. ⚠️ Omitting this while passing `audio` keeps the legacy behaviour and CLONES — pass "none" explicitly unless the user asked for a voice.'),
       assigned_voice_id: z.string().optional().describe('Voice to attach when voice_source="assign" — a `custom_<id>` from the user\'s clones or a voice_id from `list_voices`.'),
+      voice_engine: z.enum(['kolbo', 'elevenlabs']).optional().describe('Engine for voice_source="design". Default "kolbo" (any character, no voice limit); "elevenlabs" counts toward the plan\'s ElevenLabs voices.'),
       character_sheet_url: z.string().optional().describe('URL of a reference sheet (from `generate_character_sheet`, any sheet_type) to set as the DNA\'s primary reference. Works for ALL DNA types — character turnaround, product detail sheet, location sheet, or style board — and is the single biggest consistency booster. Omit only when the user declines.'),
       project_id: z.string().optional().describe('Create the DNA inside this project so every teammate with edit access to it can list, fetch and generate with it (pass the same project_id to list_visual_dnas / get_visual_dna / generations). Requires edit access to the project. Omit for a private DNA.')
     },
-    async ({ name, dna_type, prompt_helper, description, images, video, videos, audio, audio_clips, voice_source, assigned_voice_id, character_sheet_url, project_id }) => {
+    async ({ name, dna_type, prompt_helper, description, images, video, videos, audio, audio_clips, voice_source, assigned_voice_id, voice_engine, character_sheet_url, project_id }) => {
       const helper = prompt_helper !== undefined ? prompt_helper : description;
       if (!name || !name.trim()) {
         throw new Error('name is required');
@@ -95,6 +96,7 @@ function registerVisualDnaTools(server, client, options = {}) {
       // long-standing behaviour older installs depend on. Only an explicit choice is forwarded.
       if (voice_source) form.append('voiceSource', voice_source);
       if (assigned_voice_id) form.append('assignedVoiceId', assigned_voice_id);
+      if (voice_engine) form.append('voiceEngine', voice_engine);
       if (project_id) form.append('project_id', project_id);
 
       appendDnaFiles(form, imageFiles, videoFiles, audioFiles);
@@ -342,6 +344,29 @@ function registerVisualDnaTools(server, client, options = {}) {
           }, null, 2)
         }]
       };
+    }
+  );
+
+  // ─── set_visual_dna_voice ──────────────────────────────────
+  server.tool(
+    'set_visual_dna_voice',
+    'Give an existing CHARACTER Visual DNA its own speaking voice, saved on the DNA so the character always sounds the same. voice_source "design" (default) designs a new voice from the character\'s own picture and description (engine "kolbo": any age, children, babies and creatures included; 30 credits, confirm first; takes about a minute). "assign" attaches a voice the user already has (free). Afterwards the character speaks as voice_id `dna_<id>` in generate_speech, and its voice rides along as reference audio in video generations. Calling again replaces the character\'s voice.',
+    {
+      visual_dna_id: z.string().describe('The character Visual DNA id (from list_visual_dnas / create_visual_dna).'),
+      voice_source: z.enum(['design', 'assign']).optional().describe('"design" (default) or "assign".'),
+      assigned_voice_id: z.string().optional().describe('Required for "assign": a `custom_<id>` from the user\'s voices or a voice_id from `list_voices`.'),
+      engine: z.enum(['kolbo', 'elevenlabs']).optional().describe('Design engine. Default "kolbo"; "elevenlabs" counts toward the plan\'s ElevenLabs voices.'),
+      language: z.string().optional().describe('Language the character speaks (e.g. "hebrew", "en"). The voice is recorded natively in it. Omit to infer.'),
+      direction: z.string().optional().describe('Optional words on how the character should sound (max 500 chars), e.g. "raspy, slow, kind". Wins over what the picture suggests.')
+    },
+    async ({ visual_dna_id, voice_source, assigned_voice_id, engine, language, direction }) => {
+      const body = { voice_source: voice_source || 'design' };
+      if (assigned_voice_id) body.assigned_voice_id = assigned_voice_id;
+      if (engine) body.engine = engine;
+      if (language) body.language = language;
+      if (direction) body.direction = direction;
+      const result = await client.post(`/v1/visual-dna/${encodeURIComponent(visual_dna_id)}/voice`, body);
+      return { content: [{ type: 'text', text: JSON.stringify({ voice: result.voice || result, _hint: 'Play preview_audio_url to the user. The character now speaks as its dna_<id> voice_id in generate_speech.' }, null, 2) }] };
     }
   );
 

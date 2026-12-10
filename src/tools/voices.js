@@ -4,6 +4,7 @@
 const { z } = require('zod');
 const FormData = require('form-data');
 const { resolveToBuffer } = require('./_shared');
+const { rehostLocalPaths } = require('./local-rehost');
 const { UI, uiResult, appsEnabled } = require('../apps');
 
 function registerVoiceTools(server, client, options = {}) {
@@ -132,6 +133,37 @@ function registerVoiceTools(server, client, options = {}) {
       if (project_id) form.append('project_id', project_id);
       const result = await client.postMultipart('/v1/voices/clone', form);
       return { content: [{ type: 'text', text: JSON.stringify({ voice: result.voice || result, _hint: 'Use this voice with generate_speech (find it via list_voices), or give it to an avatar: stock_voice_id on create_avatar / update_avatar.' }, null, 2) }] };
+    }
+  );
+
+  // ─── design_voice ──────────────────────────────────────────
+  server.tool(
+    'design_voice',
+    'Design a brand-new voice for a character from a PICTURE of it, a DESCRIPTION, or both (no voice sample needed). Engine "kolbo" (default) works for any character: men, women, children, babies, elderly, creatures and monsters; it reads the picture, casts the voice, records a ~30 s performance in the language the voice will speak and saves it as the user\'s voice. Engine "elevenlabs" uses ElevenLabs V4 voice design and counts toward the plan\'s ElevenLabs voice limit. Costs 30 credits per voice: confirm with the user first. Takes about a minute. The voice then appears in `list_voices` (voice_id `custom_<id>`) and works with generate_speech. To give a Visual DNA character its own voice, use `set_visual_dna_voice` instead (it saves the voice on the DNA).',
+    {
+      image: z.string().optional().describe('Picture of the character: URL or absolute local path. The voice is cast from what the picture shows (age, gender, build, species).'),
+      description: z.string().optional().describe('What the voice should sound like, or who the character is (max 1000 chars). With an image, this steers the result and wins over what the picture suggests. Required when no image is given.'),
+      engine: z.enum(['kolbo', 'elevenlabs']).optional().describe('Design engine. Default "kolbo" (any character incl. children and creatures, no voice limit).'),
+      name: z.string().optional().describe('Name for the voice. Omit to let Kolbo name it.'),
+      language: z.string().optional().describe('Language the voice will mainly speak (e.g. "hebrew", "en", "es"). The voice is recorded natively in it, so it speaks that language without an accent. Omit to infer from the description or the account language.'),
+      project_id: z.string().optional().describe('Project to associate the voice with (from list_projects). Omit for the default project.')
+    },
+    async ({ image, description, engine, name, language, project_id }) => {
+      if (!image && !(description && description.trim())) {
+        return { content: [{ type: 'text', text: 'Pass `image` (a picture of the character), `description`, or both.' }], isError: true };
+      }
+      const { image_url } = image
+        ? await rehostLocalPaths(client, { image_url: image, project_id }, { allowLocalFiles: !options.remote })
+        : {};
+      const body = {};
+      if (image_url) body.image_url = image_url;
+      if (description) body.description = description;
+      if (engine) body.engine = engine;
+      if (name) body.name = name;
+      if (language) body.language = language;
+      if (project_id) body.project_id = project_id;
+      const result = await client.post('/v1/voices/design', body);
+      return { content: [{ type: 'text', text: JSON.stringify({ voice: result.voice || result, _hint: 'Play preview_audio_url to the user. Speak with it via generate_speech (voice_id), or give it to an avatar: stock_voice_id on create_avatar / update_avatar.' }, null, 2) }] };
     }
   );
 

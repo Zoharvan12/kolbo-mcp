@@ -356,6 +356,8 @@ Instagram and Facebook Pages, plus comment-only automations on Threads and Linke
 | `list_project_assets` / `link_project_asset` / `unlink_project_asset` / `update_project_asset` | Project cast: tag Visual DNAs / moodboards onto a project, write each DNA's description and purpose note |
 | `create_moodboard` / `update_moodboard` / `delete_moodboard` | Build/edit moodboards from image URLs (AI style analysis → master prompt) |
 | `clone_voice` / `import_elevenlabs_voice` / `delete_voice` | Custom voices: clone from an audio sample, import by ElevenLabs ID, delete |
+| `design_voice` | Design a new voice from a picture of the character and/or a description (any age or creature; 30 credits) |
+| `set_visual_dna_voice` | Give a character Visual DNA its own voice, designed from its picture or assigned, so it always sounds the same |
 | `trim_video` | Frame-accurate server-side trim of a Kolbo-hosted video (async job, tool waits) |
 | `check_credits` | Check credit balance; widget hosts show total and plan, credit-pack, and redemption breakdown, while text hosts retain the plain-text response |
 | `get_generation_status` | Check one or many generations (`generation_ids`); `wait=true` blocks server-side until done — replaces client polling loops |
