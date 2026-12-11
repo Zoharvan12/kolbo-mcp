@@ -1340,18 +1340,6 @@
         "destructive_justification": "It does not delete, overwrite, revoke access, spend credits, or start a paid job."
       }
     },
-    "get_social_conversation": {
-      "annotations": {
-        "readOnlyHint": true,
-        "openWorldHint": true,
-        "destructiveHint": false
-      },
-      "justifications": {
-        "read_only_justification": "get_social_conversation retrieves or analyzes Kolbo data without changing stored state.",
-        "open_world_justification": "get_social_conversation reads from systems outside Kolbo (third-party AI model providers, external media catalogs, connected social accounts, desktop editor plugins or public links); it does not publish to or modify them.",
-        "destructive_justification": "It does not delete, overwrite, revoke access, spend credits, or start a paid job."
-      }
-    },
     "get_social_post_metrics": {
       "annotations": {
         "readOnlyHint": true,
@@ -2376,12 +2364,12 @@
       "annotations": {
         "readOnlyHint": false,
         "openWorldHint": false,
-        "destructiveHint": false
+        "destructiveHint": true
       },
       "justifications": {
-        "read_only_justification": "tag_social_contact creates or updates state in the user's Kolbo account or starts a bounded private workflow.",
+        "read_only_justification": "tag_social_contact changes Kolbo state and can spend credits, replace data, delete data, revoke access, or start an irreversible job.",
         "open_world_justification": "Its effects stay inside the user’s private Kolbo account or workspace and do not publish to the public internet.",
-        "destructive_justification": "tag_social_contact does not permanently delete data, overwrite content without recovery, revoke access, or irreversibly spend credits."
+        "destructive_justification": "tag_social_contact can perform an irreversible or replacement action, spend credits, delete data, or revoke access."
       }
     },
     "update_flow_session": {
@@ -3320,18 +3308,6 @@
         "destructive_justification": "create_social_automation does not permanently delete data, overwrite content without recovery, revoke access, or irreversibly spend credits."
       }
     },
-    "update_social_automation": {
-      "annotations": {
-        "readOnlyHint": false,
-        "openWorldHint": true,
-        "destructiveHint": false
-      },
-      "justifications": {
-        "read_only_justification": "update_social_automation creates or updates state in the user's Kolbo account or starts a bounded private workflow.",
-        "open_world_justification": "update_social_automation sends requests to systems outside Kolbo (third-party AI model providers, external media catalogs, connected social accounts, desktop editor plugins or public links).",
-        "destructive_justification": "update_social_automation does not permanently delete data, overwrite content without recovery, revoke access, or irreversibly spend credits."
-      }
-    },
     "update_social_post": {
       "annotations": {
         "readOnlyHint": false,
@@ -3342,6 +3318,18 @@
         "read_only_justification": "update_social_post creates or updates state in the user's Kolbo account or starts a bounded private workflow.",
         "open_world_justification": "update_social_post sends requests to systems outside Kolbo (third-party AI model providers, external media catalogs, connected social accounts, desktop editor plugins or public links).",
         "destructive_justification": "update_social_post does not permanently delete data, overwrite content without recovery, revoke access, or irreversibly spend credits."
+      }
+    },
+    "get_social_conversation": {
+      "annotations": {
+        "readOnlyHint": false,
+        "openWorldHint": true,
+        "destructiveHint": false
+      },
+      "justifications": {
+        "read_only_justification": "get_social_conversation creates or updates state in the user's Kolbo account or starts a bounded private workflow.",
+        "open_world_justification": "get_social_conversation sends requests to systems outside Kolbo (third-party AI model providers, external media catalogs, connected social accounts, desktop editor plugins or public links).",
+        "destructive_justification": "get_social_conversation does not permanently delete data, overwrite content without recovery, revoke access, or irreversibly spend credits."
       }
     },
     "create_social_broadcast": {
@@ -3534,6 +3522,18 @@
         "read_only_justification": "talking_photo creates or updates state in the user's Kolbo account or starts a bounded private workflow.",
         "open_world_justification": "talking_photo sends requests to systems outside Kolbo (third-party AI model providers, external media catalogs, connected social accounts, desktop editor plugins or public links).",
         "destructive_justification": "talking_photo does not permanently delete data, overwrite content without recovery, revoke access, or irreversibly spend credits."
+      }
+    },
+    "update_social_automation": {
+      "annotations": {
+        "readOnlyHint": false,
+        "openWorldHint": true,
+        "destructiveHint": true
+      },
+      "justifications": {
+        "read_only_justification": "update_social_automation changes Kolbo state and can spend credits, replace data, delete data, revoke access, or start an irreversible job.",
+        "open_world_justification": "update_social_automation sends requests to systems outside Kolbo (third-party AI model providers, external media catalogs, connected social accounts, desktop editor plugins or public links).",
+        "destructive_justification": "update_social_automation can perform an irreversible or replacement action, spend credits, delete data, or revoke access."
       }
     },
     "share_doc": {

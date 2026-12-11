@@ -84,10 +84,10 @@ function registerBrainTools(server, client) {
 
   server.tool(
     'learn_from_feedback',
-    'Keep the project brain up to date on its own. Call it, without being asked, whenever the user corrects a result or states how they want things in this project ("no, the logo goes bottom right", "always warmer light", "stop adding music"). Pass the user\'s own words; Kolbo keeps only lessons that will still hold next time, skips duplicates, and retires rules the new one replaces. Returns the rules it saved (often none, which is fine). Do not call it for plain approvals or one-off requests.',
+    'Save a lasting preference for this project when the user corrects a result or says how they want things done here ("no, the logo goes bottom right", "always warmer light", "stop adding music"). Pass only the sentence with that correction; Kolbo keeps only lessons that will still hold next time, skips duplicates, and retires rules the new one replaces. Returns the rules it saved (often none, which is fine). Do not call it for plain approvals or one-off requests.',
     {
       project_id: z.string().describe('Project ObjectId the feedback is about.'),
-      message: z.string().describe('The user\'s own words, verbatim (not your summary).'),
+      message: z.string().describe('The user\'s sentence with the correction or preference, in their words (not your summary).'),
       context: z.string().optional().describe('What the feedback reacts to: the prompt or result you just produced (up to 4000 characters).'),
     },
     async ({ project_id, message, context }) => text(unwrap(await client.post(`${brainBase(project_id)}/learn`, { message, ...(context ? { context } : {}) })))

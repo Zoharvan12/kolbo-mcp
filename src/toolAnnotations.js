@@ -56,7 +56,7 @@ const OPEN_WORLD_READ_ONLY = [
   'davinci_list_sessions', 'davinci_get_project', 'davinci_get_timeline', 'davinci_get_command_status',
   // Social Planner reads that call the platform (account health, comments, inbox, metrics).
   'check_social_account', 'get_tiktok_creator_info', 'list_social_account_posts', 'list_social_comments', 'list_social_conversations',
-  'get_social_conversation', 'get_social_post_metrics', 'get_social_account_metrics', 'list_pinterest_boards',
+  'get_social_post_metrics', 'get_social_account_metrics', 'list_pinterest_boards',
   // Call third-party AI models or external catalogs (Pexels, Pixabay, Sketchfab, SYNCI).
   'analyze_color_palette', 'quote_avatar_video', 'analyze_script_for_music', 'analyze_script_for_stock',
   'search_stock_media', 'get_stock_sources', 'get_stock_categories', 'get_stock_collections',
@@ -95,10 +95,11 @@ const PRIVATE_WRITE = [
   'resolve_review_comment', 'unresolve_review_comment',
   'set_review_mark', 'set_review_shot_vote',
   // Social Planner contact tags stay in Kolbo; nothing reaches the platform.
-  'tag_social_contact',
 ];
 
 const DESTRUCTIVE_WRITE = [
+  // remove_tags deletes contact tags (OpenAI scan 2026-12-11).
+  'tag_social_contact',
   'update_flow_session', 'undo_flow_edit', 'trash_flow_session',
   'run_flow_session', 'cancel_flow_run', 'retry_flow_run',
   'cancel_trend_run',
@@ -150,7 +151,9 @@ const OPEN_WORLD_WRITE = [
   // Social Planner: posts, replies and messages go out on the user's own accounts.
   'connect_social_account', 'publish_social_post', 'cross_post_social',
   'retry_social_post', 'reply_social_comment', 'send_social_message',
-  'create_social_automation', 'update_social_automation', 'update_social_post',
+  'create_social_automation', 'update_social_post',
+  // Reading a DM conversation marks it read (OpenAI scan 2026-12-11).
+  'get_social_conversation',
   // Previews by default; with confirm: true sends DMs to many contacts.
   'create_social_broadcast',
   // Reading a post that is still processing moves it forward on the platform.
@@ -163,6 +166,8 @@ const OPEN_WORLD_WRITE = [
 ];
 
 const OPEN_WORLD_DESTRUCTIVE = [
+  // trigger and steps replace the whole value; removed steps are gone (OpenAI scan 2026-12-11).
+  'update_social_automation',
   'share_doc', 'revoke_review_share_link', 'unpublish_project',
   // Replaces the whole story; live on the public page when the project is published.
   'update_project_story',
@@ -193,7 +198,7 @@ const OPEN_WORLD_DESTRUCTIVE = [
   'add_avatar_look',
 ];
 
-const SOCIAL_TOOLS = [READ_ONLY, OPEN_WORLD_READ_ONLY, PRIVATE_WRITE, OPEN_WORLD_WRITE, OPEN_WORLD_DESTRUCTIVE]
+const SOCIAL_TOOLS = [READ_ONLY, OPEN_WORLD_READ_ONLY, PRIVATE_WRITE, DESTRUCTIVE_WRITE, OPEN_WORLD_WRITE, OPEN_WORLD_DESTRUCTIVE]
   .flat().filter((name) => /social|tiktok_creator|pinterest/.test(name));
 
 const CONTRACT_GROUPS = [
