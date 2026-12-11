@@ -46,6 +46,8 @@ test('every meeting tool calls its SDK route with snake_case bodies', async () =
     ['stop_notetaker', { meeting_id: id }, ['post', `/v1/meetings/${enc}/stop`, {}]],
     ['create_meeting_from_upload', { upload_id: 'u1', title: 'Kickoff', participants: [{ name: 'Dana' }] },
       ['post', '/v1/meetings/upload', { upload_id: 'u1', source: 'upload', title: 'Kickoff', participants: [{ name: 'Dana' }] }]],
+    ['create_meeting_from_upload', { media_url: 'https://cdn.kolbo.ai/media/standup.mp4', project_id: 'p1' },
+      ['post', '/v1/meetings/upload', { media_url: 'https://cdn.kolbo.ai/media/standup.mp4', source: 'upload', project_id: 'p1' }]],
     ['retry_meeting', { meeting_id: id }, ['post', `/v1/meetings/${enc}/retry`, {}]],
     ['update_meeting', { meeting_id: id, project_id: null }, ['patch', `/v1/meetings/${enc}`, { project_id: null }]],
     ['update_meeting', { meeting_id: id, title: 'New' }, ['patch', `/v1/meetings/${enc}`, { title: 'New' }]],
@@ -105,6 +107,8 @@ test('inputs are checked before any request', async () => {
   await assert.rejects(run('update_meeting', { meeting_id: 'm1' }), /title/);
   await assert.rejects(run('update_notes_settings', {}), /at least one/);
   await assert.rejects(run('rename_meeting_speakers', { meeting_id: 'm1', names: {} }), /speaker/);
+  await assert.rejects(run('create_meeting_from_upload', {}), /exactly one of upload_id or media_url/);
+  await assert.rejects(run('create_meeting_from_upload', { upload_id: 'u1', media_url: 'https://cdn.kolbo.ai/a.mp4' }), /exactly one/);
   assert.equal(calls.length, 0);
   assert.equal(tools.get('draft_from_meeting').schema.kind.safeParse('invoice').success, false);
   assert.equal(tools.get('update_notes_settings').schema.bot_name.safeParse('x'.repeat(61)).success, false);

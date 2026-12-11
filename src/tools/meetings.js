@@ -195,9 +195,10 @@ function registerMeetingTools(server, client) {
 
   server.tool(
     'create_meeting_from_upload',
-    `Make ${PRODUCT} notes from a recorded meeting file (audio or video): transcript with speakers, notes, action items, saved to Kobi's memory. Upload the file first with purpose "transcription": on a local install call upload_media { source: <absolute path>, purpose: "transcription" }; with shell access call create_upload_ticket { purpose: "transcription", filename, size_bytes }, PUT the parts and call finish_large_upload { action: "complete" }. Pass the upload_id it returns (a media URL does not work here). ${PRICING} ${LANGUAGE}`,
+    `Make ${PRODUCT} notes from a recorded meeting file (audio or video): transcript with speakers, notes, action items, saved to Kobi's memory. Pass exactly one of upload_id or media_url. upload_id: upload the file with purpose "transcription" (on a local install upload_media { source: <absolute path>, purpose: "transcription" }; with shell access create_upload_ticket { purpose: "transcription", filename, size_bytes }, PUT the parts, then finish_large_upload { action: "complete" }) and pass the upload_id it returns. media_url: a file already stored in Kolbo, such as a link from list_media; on the claude.ai connector, where local files are out of reach, have the user pick the file with media_upload_widget first and pass the link it returns. Links from other sites are refused. Sending the same upload_id or media_url again returns the same meeting. ${PRICING} ${LANGUAGE}`,
     {
-      upload_id: z.string().min(1).max(64).describe('upload_id of a completed upload with purpose "transcription".'),
+      upload_id: z.string().min(1).max(64).optional().describe('upload_id of a completed upload with purpose "transcription". Give this or media_url, not both.'),
+      media_url: z.string().url().max(2048).optional().describe('Link to a recording already stored in Kolbo (from media_upload_widget, upload_media or list_media). Give this or upload_id, not both.'),
       title: z.string().max(200).optional().describe('Meeting title.'),
       project_id: z.string().max(64).optional().describe('Link the meeting to this project (id from list_projects).'),
       started_at: z.string().max(40).optional().describe('ISO 8601 date-time the meeting took place, if known.'),
@@ -206,8 +207,9 @@ function registerMeetingTools(server, client) {
         email: z.string().max(200).optional(),
       })).max(50).optional().describe('Who was in the meeting, if known. Helps name the speakers.'),
     },
-    async ({ upload_id, title, project_id, started_at, participants }) => {
-      const body = { upload_id, source: 'upload', ...(title ? { title } : {}), ...(project_id ? { project_id } : {}), ...(started_at ? { started_at } : {}), ...(participants && participants.length ? { participants } : {}) };
+    async ({ upload_id, media_url, title, project_id, started_at, participants }) => {
+      if (!upload_id === !media_url) throw new Error('Pass exactly one of upload_id or media_url.');
+      const body = { ...(upload_id ? { upload_id } : { media_url }), source: 'upload', ...(title ? { title } : {}), ...(project_id ? { project_id } : {}), ...(started_at ? { started_at } : {}), ...(participants && participants.length ? { participants } : {}) };
       const r = await call(() => client.post('/v1/meetings/upload', body)) || {};
       return text({ meeting: meetingView(r.meeting || r) });
     }

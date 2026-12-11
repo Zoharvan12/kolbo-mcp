@@ -330,7 +330,7 @@ Meeting notes from a notetaker in Zoom, Google Meet or Teams, the Chrome extensi
 | `list_meetings` / `get_meeting` / `get_meeting_transcript` | Meetings newest first (filter by text, project or capture source); one meeting's notes, speakers, recording link and minutes; the full transcript with names and timestamps |
 | `ask_meetings` | Ask a question across all meetings or one; answers cite the meeting and the second in the recording |
 | `send_notetaker` / `stop_notetaker` | Send the notetaker into a call now or at a set time; make it leave (or cancel a scheduled one) |
-| `create_meeting_from_upload` / `retry_meeting` | Notes from a recording uploaded with purpose `transcription` (pass its `upload_id`); re-run a failed meeting |
+| `create_meeting_from_upload` / `retry_meeting` | Notes from a recording: pass the `upload_id` of an upload with purpose `transcription`, or the `media_url` of a file already in Kolbo (on claude.ai, upload it with `media_upload_widget` first); re-run a failed meeting |
 | `update_meeting` / `rename_meeting_speakers` / `delete_meeting` | Rename, link or unlink a project; name the speakers; delete a meeting with its recording and memory entry |
 | `get_notes_settings` / `update_notes_settings` | Bot name, auto-join mode (all / organizer / manual), email recap, Drive sync, save to memory, project suggestions |
 | `list_upcoming_meetings` / `toggle_calendar_meeting` | Calendar meetings in the next 7 days and whether the notetaker joins each; switch one on or off |
