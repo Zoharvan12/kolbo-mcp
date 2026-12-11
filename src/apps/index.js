@@ -870,6 +870,7 @@ const TOOL_WIDGETS = {
   show_plans: UI.plans,
   check_credits: UI.credits,
   list_project_assets: UI.list,
+  list_meetings: UI.list,
   // Kolbo Review player: watch a cut and leave timestamped notes in chat.
   create_review_asset: UI.review,
   get_review_asset: UI.review,

@@ -1,0 +1,160 @@
+'use strict';
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const { registerMeetingTools, PRODUCT } = require('../src/tools/meetings');
+const { createServer, TOOL_WIDGETS } = require('../src/index.js');
+const { TOOL_ANNOTATIONS } = require('../src/toolAnnotations');
+const KolboClient = require('../src/client');
+
+const MEETING_TOOLS = [
+  'list_meetings', 'get_meeting', 'get_meeting_transcript', 'ask_meetings', 'list_upcoming_meetings',
+  'send_notetaker', 'stop_notetaker', 'create_meeting_from_upload', 'retry_meeting',
+  'update_meeting', 'rename_meeting_speakers', 'delete_meeting',
+  'get_notes_settings', 'update_notes_settings', 'toggle_calendar_meeting', 'get_meeting_minutes',
+  'draft_from_meeting',
+];
+
+function harness(reply = () => ({ success: true, data: {} })) {
+  const tools = new Map();
+  const calls = [];
+  const client = Object.fromEntries(['get', 'post', 'put', 'patch', 'delete'].map(method => [method, async (...args) => {
+    calls.push([method, ...args]);
+    return reply(method, ...args);
+  }]));
+  registerMeetingTools({ tool(name, description, schema, handler) { tools.set(name, { description, schema, handler }); } }, client);
+  const run = (name, args = {}) => tools.get(name).handler(args);
+  return { tools, calls, run };
+}
+
+const parse = (res) => JSON.parse(res.content[0].text);
+
+test('every meeting tool calls its SDK route with snake_case bodies', async () => {
+  const { calls, run } = harness();
+  const id = 'm/1?x';
+  const enc = 'm%2F1%3Fx';
+  const cases = [
+    ['list_meetings', { page: 2, limit: 10, q: 'cafe', project_id: 'p1', source: 'bot' }, ['get', '/v1/meetings?page=2&limit=10&q=cafe&project_id=p1&source=bot']],
+    ['list_meetings', {}, ['get', '/v1/meetings']],
+    ['get_meeting', { meeting_id: id }, ['get', `/v1/meetings/${enc}`]],
+    ['get_meeting_transcript', { meeting_id: id }, ['get', `/v1/meetings/${enc}/transcript`]],
+    ['ask_meetings', { question: 'budget?' }, ['post', '/v1/meetings/ask', { question: 'budget?' }]],
+    ['ask_meetings', { question: 'budget?', meeting_id: 'm1' }, ['post', '/v1/meetings/ask', { question: 'budget?', meeting_id: 'm1' }]],
+    ['list_upcoming_meetings', {}, ['get', '/v1/meetings/upcoming']],
+    ['send_notetaker', { meeting_url: 'https://meet.google.com/abc-defg-hij', project_id: 'p1', join_at: '2026-12-14T09:00:00Z' },
+      ['post', '/v1/meetings/bot', { meeting_url: 'https://meet.google.com/abc-defg-hij', project_id: 'p1', join_at: '2026-12-14T09:00:00Z' }]],
+    ['stop_notetaker', { meeting_id: id }, ['post', `/v1/meetings/${enc}/stop`, {}]],
+    ['create_meeting_from_upload', { upload_id: 'u1', title: 'Kickoff', participants: [{ name: 'Dana' }] },
+      ['post', '/v1/meetings/upload', { upload_id: 'u1', source: 'upload', title: 'Kickoff', participants: [{ name: 'Dana' }] }]],
+    ['retry_meeting', { meeting_id: id }, ['post', `/v1/meetings/${enc}/retry`, {}]],
+    ['update_meeting', { meeting_id: id, project_id: null }, ['patch', `/v1/meetings/${enc}`, { project_id: null }]],
+    ['update_meeting', { meeting_id: id, title: 'New' }, ['patch', `/v1/meetings/${enc}`, { title: 'New' }]],
+    ['rename_meeting_speakers', { meeting_id: id, names: { 'Speaker 1': 'Dana Levi' } }, ['patch', `/v1/meetings/${enc}/speakers`, { names: { 'Speaker 1': 'Dana Levi' } }]],
+    ['delete_meeting', { meeting_id: id }, ['delete', `/v1/meetings/${enc}`]],
+    ['get_notes_settings', {}, ['get', '/v1/meetings/settings']],
+    ['update_notes_settings', { auto_join: 'manual', email_recap: false }, ['put', '/v1/meetings/settings', { auto_join: 'manual', email_recap: false }]],
+    ['toggle_calendar_meeting', { event_id: 'ev/1', enabled: false, start: '2026-12-14T09:00:00Z' },
+      ['post', '/v1/meetings/upcoming/ev%2F1/toggle', { enabled: false, start: '2026-12-14T09:00:00Z' }]],
+    ['get_meeting_minutes', {}, ['get', '/v1/meetings/minutes']],
+    ['draft_from_meeting', { meeting_id: id, kind: 'follow_up_email' }, ['post', `/v1/meetings/${enc}/drafts`, { kind: 'follow_up_email' }]],
+  ];
+  for (const [name, args, expected] of cases) {
+    await run(name, args);
+    assert.deepEqual(calls.pop(), expected, name);
+  }
+});
+
+test('get_meeting leaves the transcript out and says how to continue', async () => {
+  const meeting = { id: 'm1', status: 'in_call', status_message: 'Recording', transcript: [{ speaker: 'Speaker 1', start: 1, end: 2, text: 'hi' }], notes: null };
+  const { run } = harness(() => ({ success: true, data: { meeting } }));
+  const out = parse(await run('get_meeting', { meeting_id: 'm1' }));
+  assert.equal(out.transcript, undefined);
+  assert.equal(out.transcript_segments, 1);
+  assert.match(out._hint, /get_meeting again/);
+});
+
+test('get_meeting_transcript prints named, timestamped turns', async () => {
+  const data = {
+    transcript: [{ speaker: 'Speaker 1', start: 724.2, end: 730, text: 'The budget is 40k.' }, { speaker: 'Speaker 2', start: 3725, end: 3730, text: 'Agreed.' }],
+    speakers: [{ label: 'Speaker 1', name: 'Dana Levi', confirmed: true }, { label: 'Speaker 2', name: null }],
+  };
+  const { run } = harness(() => ({ success: true, data }));
+  const out = (await run('get_meeting_transcript', { meeting_id: 'm1' })).content[0].text;
+  assert.match(out, /\[12:04\] Dana Levi: The budget is 40k\./);
+  assert.match(out, /\[1:02:05\] Speaker 2: Agreed\./);
+  const json = parse(await run('get_meeting_transcript', { meeting_id: 'm1', format: 'json' }));
+  assert.deepEqual(json, data);
+});
+
+test('list_meetings ships the full rows to the model and a paged list card', async () => {
+  const meetings = [{ id: 'm1', title: 'Kickoff', status: 'done', source: 'bot', platform: 'zoom', started_at: '2026-12-10T09:00:00Z', duration_seconds: 2822 }];
+  const { run } = harness(() => ({ success: true, data: { meetings, page: 1, limit: 1, total: 3 } }));
+  const res = await run('list_meetings', { limit: 1 });
+  assert.deepEqual(parse(res).meetings, meetings);
+  const sc = res.structuredContent;
+  assert.deepEqual(sc.meetings, meetings, 'structuredContent shadows the text block, so it must carry the rows');
+  assert.equal(sc.items[0].badge, 'Ready');
+  assert.match(sc.items[0].subtitle, /Zoom · 47 min/);
+  assert.deepEqual(sc.next_args, { page: 2, limit: 1, q: undefined, project_id: undefined, source: undefined });
+  assert.equal(sc.page_tool, 'list_meetings');
+});
+
+test('inputs are checked before any request', async () => {
+  const { tools, calls, run } = harness();
+  await assert.rejects(run('send_notetaker', { meeting_url: 'meet.google.com/abc' }), /https/);
+  await assert.rejects(run('update_meeting', { meeting_id: 'm1' }), /title/);
+  await assert.rejects(run('update_notes_settings', {}), /at least one/);
+  await assert.rejects(run('rename_meeting_speakers', { meeting_id: 'm1', names: {} }), /speaker/);
+  assert.equal(calls.length, 0);
+  assert.equal(tools.get('draft_from_meeting').schema.kind.safeParse('invoice').success, false);
+  assert.equal(tools.get('update_notes_settings').schema.bot_name.safeParse('x'.repeat(61)).success, false);
+  assert.equal(tools.get('update_notes_settings').schema.auto_join.safeParse('always').success, false);
+});
+
+test('descriptions name the product, the price and the notes language', () => {
+  const { tools } = harness();
+  assert.deepEqual([...tools.keys()].sort(), [...MEETING_TOOLS].sort());
+  for (const [name, t] of tools) {
+    assert.ok(t.description.includes(PRODUCT), `${name} names ${PRODUCT}`);
+    assert.doesNotMatch(t.description, /Kobi Notes/, `${name}: the product is ${PRODUCT}`);
+  }
+  for (const name of ['send_notetaker', 'create_meeting_from_upload']) {
+    assert.match(tools.get(name).description, /free monthly meeting minutes.*3 credits a minute/, name);
+    assert.match(tools.get(name).description, /app language/, name);
+  }
+});
+
+test('a 404 explains the feature may be off for the account', async () => {
+  const { run } = harness(() => { const e = new Error('Not found'); e.status = 404; throw e; });
+  await assert.rejects(run('get_meeting_minutes'), new RegExp(`${PRODUCT} is not turned on`));
+});
+
+test('registration, safety hints, widget and the meetingNotes switch', () => {
+  const on = createServer({ apiKey: 'test-key', apps: true })._registeredTools;
+  for (const name of MEETING_TOOLS) {
+    assert.ok(on[name], `${name} registered`);
+    assert.ok(TOOL_ANNOTATIONS[name], `${name} has safety hints`);
+  }
+  for (const name of ['list_meetings', 'get_meeting', 'get_meeting_transcript', 'list_upcoming_meetings', 'get_notes_settings', 'get_meeting_minutes', 'ask_meetings', 'draft_from_meeting']) {
+    assert.equal(TOOL_ANNOTATIONS[name].readOnlyHint, true, `${name} is read-only`);
+  }
+  assert.equal(TOOL_ANNOTATIONS.delete_meeting.destructiveHint, true);
+  assert.equal(TOOL_ANNOTATIONS.send_notetaker.openWorldHint, true);
+  assert.ok(TOOL_WIDGETS.list_meetings);
+  const off = createServer({ apiKey: 'test-key', apps: true, meetingNotes: false })._registeredTools;
+  for (const name of MEETING_TOOLS) assert.equal(off[name], undefined, `${name} hidden with meetingNotes:false`);
+});
+
+test('the client reads { error: { code, message } } error bodies', async (t) => {
+  t.mock.method(global, 'fetch', async () => ({
+    ok: false, status: 409, statusText: 'Conflict', headers: { get: () => null },
+    json: async () => ({ success: false, error: { code: 'BOT_ALREADY_SENT', message: 'The notetaker is already in this call.' } }),
+  }));
+  const client = new KolboClient({ apiKey: 'test-key', apiBase: 'https://example.test/api' });
+  await assert.rejects(client.post('/v1/meetings/bot', {}), (error) => {
+    assert.equal(error.message, 'The notetaker is already in this call. [BOT_ALREADY_SENT]');
+    assert.equal(error.code, 'BOT_ALREADY_SENT');
+    assert.deepEqual(error.data, { code: 'BOT_ALREADY_SENT' });
+    return true;
+  });
+});

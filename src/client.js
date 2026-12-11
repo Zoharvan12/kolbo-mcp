@@ -401,6 +401,8 @@ class KolboClient {
     }
 
     if (!response.ok || data.success === false) {
+      // Some routes answer { error: { code, message } } instead of { error, code }.
+      if (data.error && typeof data.error === 'object') data = { ...data, code: data.code || data.error.code, error: data.error.message };
       const message = publicApiErrorMessage(
         data.error || data.message,
         `The Kolbo request could not be completed (HTTP ${response.status}).`
@@ -558,6 +560,8 @@ class KolboClient {
     }
 
     if (!response.ok || data.success === false) {
+      // Some routes answer { error: { code, message } } instead of { error, code }.
+      if (data.error && typeof data.error === 'object') data = { ...data, code: data.code || data.error.code, error: data.error.message };
       const message = publicApiErrorMessage(
         data.error || data.message,
         `The Kolbo request could not be completed (HTTP ${response.status}).`

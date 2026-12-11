@@ -90,6 +90,7 @@ const { registerBlenderTools } = require('./tools/blender');
 const { registerAdobeTools } = require('./tools/adobe');
 const { registerResolveTools } = require('./tools/resolve');
 const { registerSocialTools } = require('./tools/social');
+const { registerMeetingTools } = require('./tools/meetings');
 const { registerApps, attachToolWidgetMeta } = require('./apps');
 const { attachToolAnnotations } = require('./toolAnnotations');
 
@@ -108,6 +109,8 @@ const { attachToolAnnotations } = require('./toolAnnotations');
  *                                 whose stateless transport hides client
  *                                 capabilities. stdio hosts are auto-detected
  *                                 from the initialize handshake instead.
+ * @param {boolean} [opts.meetingNotes] false hides the meeting notes tools
+ *                                 (accounts without the feature; its routes 404).
  * @returns {McpServer} a server ready to `.connect(transport)`.
  */
 function createServer(opts = {}) {
@@ -250,6 +253,9 @@ function createServer(opts = {}) {
   // 404s for none). The hosted connector passes socialPlanner:false for accounts with no open
   // platform; stdio users can hide the tools with KOLBO_SOCIAL_PLANNER=0.
   if (opts.socialPlanner !== false && process.env.KOLBO_SOCIAL_PLANNER !== '0') registerSocialTools(server, client);
+  // Meeting notes (the notetaker): on by default; the API answers 404 while the feature is off for the
+  // account. The hosted connector can pass meetingNotes:false; stdio users can set KOLBO_MEETING_NOTES=0.
+  if (opts.meetingNotes !== false && process.env.KOLBO_MEETING_NOTES !== '0') registerMeetingTools(server, client);
   // OpenAI public-app review requires every exposed tool to declare the three
   // safety hints explicitly. The exact contract also fails closed when a tool
   // is added or removed without a classification.

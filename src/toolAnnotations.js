@@ -45,6 +45,9 @@ const READ_ONLY = [
   'list_social_automations', 'get_social_automation_hits', 'list_social_posts',
   'list_social_automation_templates', 'list_social_contacts',
   'get_social_automation_logs', 'get_social_broadcast',
+  // Meeting notes: reads of the user's own meetings, transcripts, settings and minutes.
+  'list_meetings', 'get_meeting', 'get_meeting_transcript', 'list_upcoming_meetings',
+  'get_notes_settings', 'get_meeting_minutes',
 ];
 
 const OPEN_WORLD_READ_ONLY = [
@@ -62,6 +65,8 @@ const OPEN_WORLD_READ_ONLY = [
   'search_stock_media', 'get_stock_sources', 'get_stock_categories', 'get_stock_collections',
   'get_stock_asset', 'synci_search', 'synci_browse', 'synci_facets', 'synci_track_audio',
   'synci_track_related', 'synci_track_lyrics',
+  // Meeting notes: Kobi answers or drafts with an AI model; nothing is saved or sent.
+  'ask_meetings', 'draft_from_meeting',
 ];
 
 const PRIVATE_WRITE = [
@@ -94,6 +99,8 @@ const PRIVATE_WRITE = [
   'create_review_comment', 'reply_review_comment',
   'resolve_review_comment', 'unresolve_review_comment',
   'set_review_mark', 'set_review_shot_vote',
+  // Meeting notes edits and settings; calling again changes them back.
+  'update_meeting', 'rename_meeting_speakers', 'update_notes_settings', 'toggle_calendar_meeting',
   // Social Planner contact tags stay in Kolbo; nothing reaches the platform.
 ];
 
@@ -133,6 +140,8 @@ const DESTRUCTIVE_WRITE = [
   'edit_review_comment', 'delete_review_comment',
   // Replaces project fields (name, cover, settings) with no undo.
   'update_project',
+  // Removes the meeting's recording, transcript, notes and memory entry.
+  'delete_meeting',
 ];
 
 const OPEN_WORLD_WRITE = [
@@ -196,6 +205,16 @@ const OPEN_WORLD_DESTRUCTIVE = [
   'create_social_calendar_feed', 'set_social_queue',
   // Makes a paid look sheet; calling again with look_id replaces it.
   'add_avatar_look',
+  // Meeting notes: the notetaker joins (or leaves) a third-party call; recordings are
+  // transcribed by an outside model and charged after the free monthly minutes.
+  'send_notetaker', 'stop_notetaker', 'create_meeting_from_upload', 'retry_meeting',
+];
+
+const MEETING_TOOLS = [
+  'list_meetings', 'get_meeting', 'get_meeting_transcript', 'list_upcoming_meetings', 'get_notes_settings',
+  'get_meeting_minutes', 'ask_meetings', 'draft_from_meeting', 'update_meeting', 'rename_meeting_speakers',
+  'update_notes_settings', 'toggle_calendar_meeting', 'delete_meeting', 'send_notetaker', 'stop_notetaker',
+  'create_meeting_from_upload', 'retry_meeting',
 ];
 
 const SOCIAL_TOOLS = [READ_ONLY, OPEN_WORLD_READ_ONLY, PRIVATE_WRITE, DESTRUCTIVE_WRITE, OPEN_WORLD_WRITE, OPEN_WORLD_DESTRUCTIVE]
@@ -239,7 +258,8 @@ function attachToolAnnotations(server) {
   // dropped under `commerce: false` (the ChatGPT app profile — OpenAI forbids
   // selling digital goods there); its contract row stays for every other host.
   // The Social Planner tools are dropped under `socialPlanner: false` (accounts with no open platform).
-  const PROFILE_OPTIONAL = new Set(['show_plans', ...SOCIAL_TOOLS]);
+  // The meeting notes tools are dropped under `meetingNotes: false` (accounts without the feature).
+  const PROFILE_OPTIONAL = new Set(['show_plans', ...SOCIAL_TOOLS, ...MEETING_TOOLS]);
   const stale = contractNames.filter((name) => !registered[name] && !PROFILE_OPTIONAL.has(name));
   if (missing.length || stale.length) {
     throw new Error(

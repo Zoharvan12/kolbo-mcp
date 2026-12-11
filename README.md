@@ -322,6 +322,21 @@ Instagram and Facebook Pages, plus comment-only automations on Threads and Linke
 | `list_social_contacts` / `tag_social_contact` | People who commented on or messaged the account, with tags and the 24-hour reply window; add or remove tags |
 | `list_social_conversations` / `get_social_conversation` / `send_social_message` | Instagram Direct and Facebook Messenger inbox (all accounts merged when `account_id` is omitted); replies only within 24 h of the person's last message (`WINDOW_CLOSED`) |
 
+**Kolbo Notes (meeting notetaker)**
+Meeting notes from a notetaker in Zoom, Google Meet or Teams, the Chrome extension, the phone or an uploaded recording: transcript with speaker names, overview, outline, decisions and action items, saved to Kobi's memory. Every minute counts against the user's free monthly meeting minutes, then 3 credits a minute. Notes are written in the user's app language. Hide the tools with `KOLBO_MEETING_NOTES=0`.
+
+| Tool | Description |
+|------|-------------|
+| `list_meetings` / `get_meeting` / `get_meeting_transcript` | Meetings newest first (filter by text, project or capture source); one meeting's notes, speakers, recording link and minutes; the full transcript with names and timestamps |
+| `ask_meetings` | Ask a question across all meetings or one; answers cite the meeting and the second in the recording |
+| `send_notetaker` / `stop_notetaker` | Send the notetaker into a call now or at a set time; make it leave (or cancel a scheduled one) |
+| `create_meeting_from_upload` / `retry_meeting` | Notes from a recording uploaded with purpose `transcription` (pass its `upload_id`); re-run a failed meeting |
+| `update_meeting` / `rename_meeting_speakers` / `delete_meeting` | Rename, link or unlink a project; name the speakers; delete a meeting with its recording and memory entry |
+| `get_notes_settings` / `update_notes_settings` | Bot name, auto-join mode (all / organizer / manual), email recap, Drive sync, save to memory, project suggestions |
+| `list_upcoming_meetings` / `toggle_calendar_meeting` | Calendar meetings in the next 7 days and whether the notetaker joins each; switch one on or off |
+| `get_meeting_minutes` | Free minutes used and left this month, reset date, credits per minute after that |
+| `draft_from_meeting` | Draft a quote, creative directions, a fixes list or a follow-up email from a meeting |
+
 **Discovery & Account**
 | Tool | Description |
 |------|-------------|

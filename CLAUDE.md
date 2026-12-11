@@ -332,6 +332,7 @@ src/tools/agents.js      — Skills CRUD, registered under BOTH vocabularies fro
                            Reusable named personas; `description` is the system instruction.
 src/tools/stock_library.js — Multi-source stock media (search, sources, categories, asset, analyze-script, import) over Pexels/Pixabay/Sketchfab/Music
 src/tools/music_library.js — SYNCI preview discovery plus idempotent paid clean MP3/WAV acquisition/import
+src/tools/meetings.js     — Kolbo Notes, the meeting notetaker (17 tools over /v1/meetings). The product name is the PRODUCT constant there
 scripts/smoke.js         — Load-time smoke test (no network)
 scripts/check-parity.js  — SDK→MCP route parity audit
 scripts/widget-gallery.js — `npm run gallery`: fake MCP host page that mounts EVERY widget in every state
@@ -346,7 +347,7 @@ scripts/check-widget-fields.js, check-skill-tools.js, check-install.js — addit
                             (prepublishOnly chains all five: smoke → parity → widget-fields → skill-tools → install)
 ```
 
-## Available Tools (278 registered)
+## Available Tools (384 registered)
 
 Every generation tool below also accepts an optional `project_id` arg that routes the generation into a specific project (owner + edit/full shares). Call `list_projects` to discover IDs. Omit to fall back to the user's auto-created "API Generations" project. `project_id` is per-call, NOT sticky — pass it on every call once the user names a working project. Misplaced work is recoverable via `move_media` / `move_session`.
 
@@ -511,6 +512,22 @@ Every generation tool below also accepts an optional `project_id` arg that route
 | `list_social_contacts` | `GET /v1/social/contacts?account_id&tag&q&limit&before` |
 | `tag_social_contact` | `PATCH /v1/social/contacts/:id` (`add_tags` / `remove_tags`; private write) |
 | `list_social_conversations` | `GET /v1/social/accounts/:id/conversations?after`, or `GET /v1/social/inbox` when `account_id` is omitted (`after` only with `account_id`) |
+
+**Kolbo Notes, the meeting notetaker** (`src/tools/meetings.js`; contract kolbo-api `docs/kolbo-notes-api.md`, spec kolbo-forge T-0029)
+Registered by default; every route answers 404 while the feature is off for the account (the tools say so). The hosted connector can pass `meetingNotes: false` to hide them; stdio users set `KOLBO_MEETING_NOTES=0`. The product name (now "Kolbo Notes", maybe "Kolbo Notetaker") lives ONLY in the `PRODUCT` constant, and the default bot name in `DEFAULT_BOT_NAME` ("Kolbo's Notetaker"); tool names stay neutral. Capture descriptions state the price (free monthly meeting minutes, then 3 credits a minute) and that notes are in the user's app language. Uploads reach `create_meeting_from_upload` only as an `upload_id` from the large-upload path with purpose `transcription` (`upload_media` on stdio, `create_upload_ticket` + `finish_large_upload` with a shell); a media URL is refused by design. `list_meetings` uses the generic list widget and carries the full rows in structuredContent.
+| Tool | Route |
+|------|-------|
+| `list_meetings` | `GET /v1/meetings?page&limit&q&project_id&source` |
+| `get_meeting` | `GET /v1/meetings/:id` (transcript dropped, `transcript_segments` count + `_hint` added) |
+| `get_meeting_transcript` | `GET /v1/meetings/:id/transcript` (`format` text = one line per turn with names, json = raw) |
+| `ask_meetings` | `POST /v1/meetings/ask` |
+| `list_upcoming_meetings` / `toggle_calendar_meeting` | `GET /v1/meetings/upcoming`, `POST /v1/meetings/upcoming/:eventId/toggle` |
+| `send_notetaker` / `stop_notetaker` | `POST /v1/meetings/bot`, `POST /v1/meetings/:id/stop` |
+| `create_meeting_from_upload` / `retry_meeting` | `POST /v1/meetings/upload` (`source: "upload"`), `POST /v1/meetings/:id/retry` |
+| `update_meeting` / `rename_meeting_speakers` / `delete_meeting` | `PATCH /v1/meetings/:id` (`project_id: null` unlinks), `PATCH /v1/meetings/:id/speakers`, `DELETE /v1/meetings/:id` |
+| `get_notes_settings` / `update_notes_settings` | `GET` / `PUT /v1/meetings/settings` |
+| `get_meeting_minutes` | `GET /v1/meetings/minutes` |
+| `draft_from_meeting` | `POST /v1/meetings/:id/drafts` (`kind`: quote, creative_directions, fixes, follow_up_email) |
 
 **Discovery & Account** (`src/tools/models.js`, `src/tools/projects.js`)
 | Tool | Route |
