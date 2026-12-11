@@ -67,7 +67,11 @@ const step = z.discriminatedUnion('type', [
   z.object({ id: stepId, type: z.literal('notify_owner'), title: z.string().max(120).optional() }),
   z.object({ id: stepId, type: z.literal('like_comment') }).describe('Facebook Pages, comment_keyword only, at most one: likes the comment as the Page'),
 ]);
-const tag = z.string().min(1).max(40).regex(/^[\p{L}\p{N} _-]+$/u, 'letters, numbers, spaces, _ and - only');
+// A refine, not .regex(): the \p{} escapes would land in the JSON schema as `pattern`, and
+// OpenAI's plugin scanner compiles patterns with a non-ECMAScript engine, so the whole
+// ChatGPT scan failed on them (2026-11-23 to 12-11). Hosts still get min/max length.
+const TAG_RE = /^[\p{L}\p{N} _-]+$/u;
+const tag = z.string().min(1).max(40).refine((s) => TAG_RE.test(s), 'letters, numbers, spaces, _ and - only');
 const linkTracking = z.object({
   enabled: z.boolean().optional().describe('Default true: links in DMs go through a Kolbo redirect that counts clicks'),
   click_tag: tag.nullable().optional().describe('Tag added to a person on their first click'),
