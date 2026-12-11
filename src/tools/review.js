@@ -50,7 +50,7 @@ function registerReviewTools(server, client) {
   // ─── list_review_assets ──────────────────────────────────────
   server.tool(
     'list_review_assets',
-    'List review assets in a project (Frame.io-style client review). Pass `project_id` from `list_projects`. Optional filters: `collection_id`, `status`, pagination.',
+    'List the review assets (cuts and files shared for client feedback) in a project. Pass `project_id` from `list_projects`. Optional filters: `collection_id`, `status`, pagination.',
     {
       project_id: projectIdField,
       collection_id: z.string().optional().describe('Filter to one review collection.'),

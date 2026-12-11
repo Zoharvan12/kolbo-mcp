@@ -93,7 +93,7 @@ const PRIVATE_WRITE = [
   'set_review_status', 'create_review_collection', 'update_review_collection',
   'create_review_comment', 'reply_review_comment',
   'resolve_review_comment', 'unresolve_review_comment',
-  'set_review_mark', 'set_review_shot_vote', 'create_review_album',
+  'set_review_mark', 'set_review_shot_vote',
   // Social Planner contact tags stay in Kolbo; nothing reaches the platform.
   'tag_social_contact',
 ];
@@ -137,7 +137,9 @@ const DESTRUCTIVE_WRITE = [
 const OPEN_WORLD_WRITE = [
   'download_media_from_url',
   'import_music_audio',
-  'publish_html_artifact', 'create_review_share_link', 'blender_capture_viewport',
+  'publish_html_artifact', 'create_review_share_link',
+  // Can make a public guest link and fetch media from outside URLs (OpenAI scan 2026-12-11).
+  'create_review_album', 'blender_capture_viewport',
   // Public showcase link for a project / catalog submission.
   'publish_project', 'submit_project_to_catalog',
   // Adobe edits add bins, clips, sequences or caption tracks; none delete or overwrite.
