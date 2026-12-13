@@ -102,6 +102,10 @@ function registerSocialTools(server, client) {
     'Social Planner (beta): turn off the private calendar link.',
     {}, async () => result(await client.delete('/v1/social/calendar-feed')));
 
+  tool('get_social_account_quota', ANN.read,
+    'Social Planner (beta): how many social accounts this plan may connect (limit; null = no limit) and how many are connected (used). When the user is at the limit: addon names the add-on that adds accounts (addon_accounts per add-on, addon_price_cents a month), or upgrade names the plan to move to. Read it before connect_social_account when the user may already be at the limit.',
+    {}, async () => result(await client.get('/v1/social/account-quota')));
+
   tool('connect_social_account', ANN.write,
     'Social Planner (beta): connect or reconnect a social account. Returns connect_page_url (the Kolbo Connectors page with that platform ready: one click for a signed-in user, works any time) and connect_url (a raw one-time platform login, 10 minutes). Give the user connect_page_url as a markdown link named "Connect <Platform>"; use connect_url only when they cannot open the Kolbo app. You cannot complete the sign-in yourself. Instagram connects with its own login (Business or Creator account, no Facebook Page needed); Facebook connects Pages. Bluesky has no platform login: connect_url is null; the user enters their handle and an app password on connect_page_url. Pass identifier + app_password only if the user handed you both; never ask for their main Bluesky password. Pinterest posts need a board: list_pinterest_boards. Offer this whenever the user wants to post somewhere that is not connected yet, then call list_social_accounts.',
     {
@@ -140,6 +144,16 @@ function registerSocialTools(server, client) {
     'Social Planner (beta): REQUIRED before posting to TikTok. Returns the creator nickname, the privacy levels this creator may use, whether comment/duet/stitch are disabled, and the max video length. Show the nickname to the user, and ask them to choose privacy_level: there is no default.',
     { account_id: id },
     async ({ account_id }) => result(await client.get(`/v1/social/accounts/${account_id}/creator-info`)));
+
+  tool('suggest_social_captions', ANN.readRemote,
+    "Social Planner (beta): up to 3 caption ideas for a post, written from the user's own words (text) and/or the prompts behind Kolbo media they attach (media_ids from their own library), cut to the shortest caption limit of the platforms given. Needs text or media_ids. Nothing is posted or saved: show the ideas and let the user pick or edit one before publish_social_post. Free; 30 requests an hour, shared with the app.",
+    {
+      text: z.string().max(2200).optional().describe('What the post is about, or a draft caption to improve'),
+      media_ids: z.array(id).max(10).optional().describe('Kolbo media ids (list_media); their prompts give the AI context'),
+      platforms: z.array(z.enum(PLATFORMS)).max(PLATFORMS.length).optional().describe('Captions fit the shortest limit among these'),
+      language: z.string().regex(/^[a-z]{2}(-[A-Za-z]{2})?$/).optional().describe('Language code used when there is no text, e.g. en, he; default en. With text, captions follow its language'),
+    },
+    async (args) => result(await client.post('/v1/social/caption-ideas', args)));
 
   tool('publish_social_post', ANN.write,
     'Social Planner (beta): publish now, or schedule with scheduled_at, ONE post to ONE connected account. Cross-posting = one call per account. media_ids are Kolbo media library ids (list_media), or the upload_id of a social-publish large upload (files over 500 MB, up to 5 GB: create_upload_ticket / upload_media with purpose social-publish). A large file is sent from the Kolbo queue in the background: the post comes back "queued" and moves on within a minute. This posts publicly on the user\'s real account: get the user\'s explicit approval of the account, media, caption and time first, never post on your own initiative. status "processing" means the platform is still preparing it: check get_social_post. "unconfirmed" means the outcome is unknown: do NOT retry, ask the user to check the account. TikTok needs settings.privacy_level from get_tiktok_creator_info. YouTube needs title.',
@@ -246,6 +260,25 @@ function registerSocialTools(server, client) {
     "Social Planner (beta): send a direct message on Instagram or Facebook Messenger. recipient_id = a participant id from list_social_conversations, allowed only within 24 h of that person's last message (otherwise it fails with WINDOW_CLOSED: the platform does not allow it, so the person has to write again first), OR comment_id = a private reply to that comment's author (one per comment, within 7 days of the comment). Sends as the account: show the user the exact text and get approval first.",
     { account_id: id, text: z.string().min(1).max(1000), recipient_id: z.string().max(300).optional(), comment_id: z.string().max(300).optional() },
     async ({ account_id, ...body }) => result(await client.post(`/v1/social/accounts/${account_id}/messages`, body)));
+
+  tool('list_social_reviews', ANN.readRemote,
+    'Social Planner (beta): ratings and recommendations people left on a connected Facebook Page, newest first (read-only: they cannot be answered here). Pass next as after for more. Answers 403 AWAITING_PLATFORM_APPROVAL until Facebook approves this permission for Kolbo; engage.reviews in list_social_accounts shows the state.',
+    { account_id: id, after: z.string().max(500).optional() },
+    async ({ account_id, after }) => result(await client.get(`/v1/social/accounts/${account_id}/reviews` + qs({ after }))));
+
+  tool('get_social_automation', ANN.read,
+    'Social Planner (beta): one automation with its trigger, steps, repeat_policy, active state, stats, last run and last error.',
+    { automation_id: id },
+    async ({ automation_id }) => result(await client.get(`/v1/social/automations/${automation_id}`)));
+
+  tool('draft_social_automation', ANN.readRemote,
+    'Social Planner (beta): Kobi turns a plain description, e.g. "when someone comments GUIDE, DM them the link to my guide", into an automation draft for this account: name, trigger, steps and repeat_policy, the same shape create_social_automation takes. fill lists the fields the user still has to give (for example a button link they did not mention, left blank on purpose). Pass draft (an earlier draft or automation) to change it instead of starting over. The draft can include a step this account cannot run (e.g. like_comment, which works on Facebook Pages only): check each step against engage.steps in list_social_accounts and drop the ones it lacks, or saving answers NOT_SUPPORTED. Nothing is saved: show the draft, complete every fill field with the user, then call create_social_automation (or update_social_automation). Free; 30 requests an hour. Not open on every account yet (404).',
+    {
+      account_id: id,
+      prompt: z.string().min(1).max(1000).describe('What the automation should do, in plain words'),
+      draft: z.record(z.any()).optional().describe('An earlier draft or automation to change: name, trigger, steps, repeat_policy'),
+    },
+    async (args) => result(await client.post('/v1/social/automations/draft', args)));
 
   tool('list_social_automations', ANN.read,
     'Social Planner (beta): automations (trigger, steps, active, stats, last run and last error), newest first. account_id narrows to one account. Older rules also show keywords, post_ids, dm_text and reply_text.',

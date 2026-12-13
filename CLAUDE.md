@@ -506,6 +506,11 @@ Every generation tool below also accepts an optional `project_id` arg that route
 | `create_social_automation` / `update_social_automation` | `POST /v1/social/automations`, `PATCH /v1/social/automations/:id` — `trigger` + `steps`, or the legacy `dm_text` / `keywords` / `post_ids` / `reply_text`; create refuses locally when neither `steps` nor `dm_text` is given |
 | `get_social_automation_hits` | `GET /v1/social/automations/:id/hits?limit&before` |
 | `get_social_automation_logs` | `GET /v1/social/automations/:id/logs?days` (1-30) |
+| `get_social_automation` | `GET /v1/social/automations/:id` |
+| `draft_social_automation` | `POST /v1/social/automations/draft` (`account_id`, `prompt` 1-1000, optional `draft`); saves nothing, also needs the `social-automation-canvas` flag |
+| `get_social_account_quota` | `GET /v1/social/account-quota` |
+| `list_social_reviews` | `GET /v1/social/accounts/:id/reviews?after` (Facebook Pages) |
+| `suggest_social_captions` | `POST /v1/social/caption-ideas` (`text`, `media_ids` up to 10, `platforms`, `language`); free, 30 an hour |
 | `create_social_broadcast` | `POST /v1/social/broadcasts/preview` unless `confirm: true`, then `POST /v1/social/broadcasts` (`confirm` is never sent) |
 | `get_social_broadcast` | `GET /v1/social/broadcasts/:id`, or `GET /v1/social/broadcasts?account_id` without an id |
 | `cancel_social_broadcast` | `POST /v1/social/broadcasts/:id/cancel` |

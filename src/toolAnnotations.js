@@ -45,6 +45,7 @@ const READ_ONLY = [
   'list_social_automations', 'get_social_automation_hits', 'list_social_posts',
   'list_social_automation_templates', 'list_social_contacts',
   'get_social_automation_logs', 'get_social_broadcast',
+  'get_social_account_quota', 'get_social_automation',
   // Meeting notes: reads of the user's own meetings, transcripts, settings and minutes.
   'list_meetings', 'get_meeting', 'get_meeting_transcript', 'list_upcoming_meetings',
   'get_notes_settings', 'get_meeting_minutes', 'get_meeting_import',
@@ -65,6 +66,8 @@ const OPEN_WORLD_READ_ONLY = [
   // Social Planner reads that call the platform (account health, comments, inbox, metrics).
   'check_social_account', 'get_tiktok_creator_info', 'list_social_account_posts', 'list_social_comments', 'list_social_conversations',
   'get_social_post_metrics', 'get_social_account_metrics', 'list_pinterest_boards',
+  // Social Planner: Facebook Page reviews, and Kobi caption ideas / automation drafts (nothing saved or posted).
+  'list_social_reviews', 'suggest_social_captions', 'draft_social_automation',
   // Call third-party AI models or external catalogs (Pexels, Pixabay, Sketchfab, SYNCI).
   'analyze_color_palette', 'quote_avatar_video', 'analyze_script_for_music', 'analyze_script_for_stock',
   'search_stock_media', 'get_stock_sources', 'get_stock_categories', 'get_stock_collections',

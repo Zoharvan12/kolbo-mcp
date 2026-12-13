@@ -318,6 +318,11 @@ Instagram and Facebook Pages, plus comment-only automations on Threads and Linke
 | `list_social_automations` / `create_social_automation` / `update_social_automation` / `delete_social_automation` | One trigger (comment, DM, story reply, story mention keyword) plus ordered steps: send a DM with up to 3 link buttons, public reply, like the comment (Facebook), follow gate (Instagram), delay, tag, notify the owner. Whole-word / contains / exact matching, exclude keywords, typo tolerance, random DM and reply variations, `repeat_policy` (once per person, once per post, every time), click-tracked DM links with UTMs. The older `dm_text` comment-to-DM form still works |
 | `get_social_automation_hits` | An automation's runs with each step's status, paged with `limit` / `before` |
 | `get_social_automation_logs` | Daily totals of what an automation saw (matched, keyword miss, excluded, already answered, window closed, ...) with recent samples, 1-30 days |
+| `get_social_automation` | One automation with its trigger, steps, stats, last run and last error |
+| `draft_social_automation` | Kobi drafts an automation from a plain description; nothing is saved, the user checks it and then creates it |
+| `suggest_social_captions` | Up to 3 caption ideas from the user's words and the prompts behind attached Kolbo media, fitted to the platforms' caption limits; free |
+| `get_social_account_quota` | How many social accounts the plan allows and how many are connected, with the add-on or upgrade for more |
+| `list_social_reviews` | Ratings and recommendations on a connected Facebook Page (read-only) |
 | `create_social_broadcast` / `get_social_broadcast` / `cancel_social_broadcast` | One DM to many contacts (Instagram, Facebook Pages), only people who wrote in the last 24 h, up to 150 an hour; previews unless `confirm: true` |
 | `list_social_contacts` / `tag_social_contact` | People who commented on or messaged the account, with tags and the 24-hour reply window; add or remove tags |
 | `list_social_conversations` / `get_social_conversation` / `send_social_message` | Instagram Direct and Facebook Messenger inbox (all accounts merged when `account_id` is omitted); replies only within 24 h of the person's last message (`WINDOW_CLOSED`) |
