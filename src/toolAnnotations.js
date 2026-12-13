@@ -47,7 +47,7 @@ const READ_ONLY = [
   'get_social_automation_logs', 'get_social_broadcast',
   // Meeting notes: reads of the user's own meetings, transcripts, settings and minutes.
   'list_meetings', 'get_meeting', 'get_meeting_transcript', 'list_upcoming_meetings',
-  'get_notes_settings', 'get_meeting_minutes',
+  'get_notes_settings', 'get_meeting_minutes', 'get_meeting_import',
   // Booking pages: reads of the user's own setup, event types and bookings.
   'get_booking_page', 'check_booking_handle', 'list_booking_event_types', 'list_bookings', 'get_booking',
   'get_booking_event_type', 'get_booking_slots',
@@ -105,7 +105,7 @@ const PRIVATE_WRITE = [
   'resolve_review_comment', 'unresolve_review_comment',
   'set_review_mark', 'set_review_shot_vote',
   // Meeting notes edits and settings; calling again changes them back.
-  'update_meeting', 'rename_meeting_speakers', 'update_notes_settings', 'toggle_calendar_meeting',
+  'update_meeting', 'rename_meeting_speakers', 'update_notes_settings', 'toggle_calendar_meeting', 'stop_meeting_import',
   // Booking page setup; calling again changes it back. share_booking_link only makes a link.
   'update_booking_profile', 'update_booking_availability', 'update_booking_branding',
   'create_booking_event_type', 'update_booking_event_type', 'share_booking_link',
@@ -156,6 +156,8 @@ const DESTRUCTIVE_WRITE = [
 
 const OPEN_WORLD_WRITE = [
   'download_media_from_url',
+  // Meeting import: reads the user's meetings from another notetaker with their key, adds them here.
+  'import_meetings',
   'import_music_audio',
   'publish_html_artifact', 'create_review_share_link',
   // Can make a public guest link and fetch media from outside URLs (OpenAI scan 2026-12-11).
@@ -228,7 +230,7 @@ const MEETING_TOOLS = [
   'list_meetings', 'get_meeting', 'get_meeting_transcript', 'list_upcoming_meetings', 'get_notes_settings',
   'get_meeting_minutes', 'ask_meetings', 'draft_from_meeting', 'update_meeting', 'rename_meeting_speakers',
   'update_notes_settings', 'toggle_calendar_meeting', 'delete_meeting', 'send_notetaker', 'stop_notetaker',
-  'create_meeting_from_upload', 'retry_meeting',
+  'create_meeting_from_upload', 'retry_meeting', 'import_meetings', 'get_meeting_import', 'stop_meeting_import',
   'get_booking_page', 'check_booking_handle', 'update_booking_profile', 'update_booking_availability',
   'update_booking_branding', 'list_booking_calendars', 'list_booking_event_types', 'create_booking_event_type',
   'update_booking_event_type', 'delete_booking_event_type', 'share_booking_link', 'list_bookings', 'get_booking',

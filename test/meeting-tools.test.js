@@ -10,6 +10,7 @@ const KolboClient = require('../src/client');
 const MEETING_TOOLS = [
   'list_meetings', 'get_meeting', 'get_meeting_transcript', 'ask_meetings', 'list_upcoming_meetings',
   'send_notetaker', 'stop_notetaker', 'create_meeting_from_upload', 'retry_meeting',
+  'import_meetings', 'get_meeting_import', 'stop_meeting_import',
   'update_meeting', 'rename_meeting_speakers', 'delete_meeting',
   'get_notes_settings', 'update_notes_settings', 'toggle_calendar_meeting', 'get_meeting_minutes',
   'draft_from_meeting',
@@ -194,4 +195,23 @@ test('booking tools call their SDK routes with snake_case bodies (Kolbo Meetings
     await run(name, args);
     assert.deepEqual(calls[0], expected, name);
   }
+});
+
+test('import: sends the key once, never returns it, and explains the next step', async () => {
+  const calls = [];
+  const job = (o) => ({ id: 'j1', source: 'fireflies', status: 'running', phase: 'importing', more: false,
+    counts: { total: 40, total_more: false, imported: 12, summarized: 9, skipped: 0, failed: 0, found: 12, with_audio: 12 }, ...o });
+  const { run } = harness((method, path, body) => { calls.push({ method, path, body }); return { success: true, data: { job: job() } }; });
+  const out = JSON.parse((await run('import_meetings', { source: 'fireflies', api_key: 'ff-secret-key-123', from: '2026-01-01' })).content[0].text);
+  assert.deepEqual(calls[0], { method: 'post', path: '/v1/meetings/import', body: { source: 'fireflies', api_key: 'ff-secret-key-123', from: '2026-01-01' } });
+  assert.doesNotMatch(JSON.stringify(out), /ff-secret-key-123/);
+  assert.match(out.hint, /12 imported of 40/);
+  await run('get_meeting_import');
+  await run('stop_meeting_import');
+  assert.deepEqual(calls.slice(1).map((c) => `${c.method} ${c.path}`), ['get /v1/meetings/import', 'post /v1/meetings/import/stop']);
+  const { tools } = harness();
+  assert.equal(tools.get('import_meetings').schema.source.safeParse('otter').success, false);
+  assert.equal(tools.get('list_meetings').schema.source.safeParse('import').success, true);
+  assert.equal(TOOL_ANNOTATIONS.get_meeting_import.readOnlyHint, true);
+  assert.equal(TOOL_ANNOTATIONS.import_meetings.openWorldHint, true);
 });

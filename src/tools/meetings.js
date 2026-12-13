@@ -23,7 +23,8 @@ const DEFAULT_BOT_NAME = "Kolbo's Notetaker";
 const PRICING = `${PRODUCT} counts every recorded or uploaded minute against the user's free monthly meeting minutes (see get_meeting_minutes), then charges 3 credits a minute.`;
 const LANGUAGE = 'Notes are written in the user\'s Kolbo app language, whatever language was spoken.';
 
-const SOURCES = ['bot', 'extension', 'phone', 'upload'];
+const SOURCES = ['bot', 'extension', 'phone', 'upload', 'import'];
+const IMPORT_SOURCES = ['fireflies'];
 const DRAFT_KINDS = ['quote', 'creative_directions', 'fixes', 'follow_up_email'];
 const LIVE = new Set(['scheduled', 'joining', 'waiting_room', 'in_call', 'processing']);
 const STATUS_LABEL = {
@@ -31,7 +32,7 @@ const STATUS_LABEL = {
   processing: 'Writing notes', done: 'Ready', failed: 'Failed', cancelled: 'Cancelled',
 };
 const PLATFORM_LABEL = { meet: 'Google Meet', zoom: 'Zoom', teams: 'Teams' };
-const SOURCE_LABEL = { bot: 'Notetaker', extension: 'Chrome', phone: 'Phone', upload: 'Upload' };
+const SOURCE_LABEL = { bot: 'Notetaker', extension: 'Chrome', phone: 'Phone', upload: 'Upload', import: 'Imported' };
 
 const meetingId = z.string().min(1).max(64).describe('Meeting id from list_meetings, send_notetaker or create_meeting_from_upload.');
 const text = (value) => ({ content: [{ type: 'text', text: JSON.stringify(value, null, 2) }] });
@@ -124,6 +125,28 @@ const EVENT_TYPE_FIELDS = (creating) => {
   };
 };
 
+// An import job with a plain next step for the agent.
+function importView(job) {
+  if (!job) return { job: null, hint: 'No import yet. Start one with import_meetings.' };
+  const c = job.counts || {};
+  let hint;
+  if (job.status === 'queued' || job.status === 'running') {
+    hint = job.phase === 'counting'
+      ? 'Counting the meetings in the range first. Call get_meeting_import again in a minute.'
+      : `Importing: ${c.imported || 0} imported${Number.isFinite(c.total) ? ` of ${c.total}${c.total_more ? '+' : ''}` : ''}, notes written for ${c.summarized || 0}. Call get_meeting_import again in a minute.`;
+    if (job.waiting_until) hint += ` The source asked us to slow down; it continues by ${job.waiting_until}.`;
+  } else if (job.status === 'done') {
+    hint = job.more
+      ? 'This run stopped at its limit and older meetings remain. Run import_meetings again with the same key to continue; meetings already imported are skipped.'
+      : 'Done. The meetings are in list_meetings { source: "import" }, and ask_meetings can answer about them.';
+  } else if (job.status === 'failed') {
+    hint = job.error ? `Failed: ${job.error}` : 'Failed. Try import_meetings again; meetings already imported are skipped.';
+  } else if (job.status === 'stopped') {
+    hint = 'Stopped. Meetings imported so far stay. import_meetings starts again and skips them.';
+  }
+  return { job, ...(hint ? { hint } : {}) };
+}
+
 function registerMeetingTools(server, client) {
   // ─── reading ────────────────────────────────────────────────
   server.tool(
@@ -134,7 +157,7 @@ function registerMeetingTools(server, client) {
       limit: z.number().int().min(1).max(50).optional().describe('Meetings per page, max 50. Default 20.'),
       q: z.string().max(200).optional().describe('Search titles, notes and participants.'),
       project_id: z.string().max(64).optional().describe('Only meetings linked to this project (id from list_projects).'),
-      source: z.enum(SOURCES).optional().describe('Only meetings captured this way: bot (notetaker in the call), extension (Chrome, no bot), phone, upload.'),
+      source: z.enum(SOURCES).optional().describe('Only meetings captured this way: bot (notetaker in the call), extension (Chrome, no bot), phone, upload, import (brought in from another notetaker with import_meetings).'),
     },
     async ({ page, limit, q, project_id, source }) => {
       const search = query({ page, limit, q, project_id, source });
@@ -254,6 +277,44 @@ function registerMeetingTools(server, client) {
       const body = { ...(upload_id ? { upload_id } : { media_url }), source: 'upload', ...(title ? { title } : {}), ...(project_id ? { project_id } : {}), ...(started_at ? { started_at } : {}), ...(participants && participants.length ? { participants } : {}) };
       const r = await call(() => client.post('/v1/meetings/upload', body)) || {};
       return text({ meeting: meetingView(r.meeting || r) });
+    }
+  );
+
+  // ─── importing past meetings from another notetaker ─────────
+  // The key is sent once over the API, stored encrypted only while the job runs, never returned.
+  server.tool(
+    'import_meetings',
+    `Bring the user's past meetings from another notetaker (Fireflies today) into ${PRODUCT}: each one arrives with its transcript, speakers, date and recording link, gets ${PRODUCT} notes, and Kobi can search and answer about it like any other meeting. Free: no meeting minutes, no credits. Needs the user's own API key from that service (Fireflies: Integrations, then Fireflies API). Ask the user for the key and use it only here; never repeat it back, log it or store it anywhere. Kolbo keeps it encrypted only while the import runs and deletes it when the import ends. Meetings already imported are skipped, so running it again is safe. One import at a time; it runs in the background, so follow it with get_meeting_import. Leave from out to import everything, or pass a date to import only meetings since then.`,
+    {
+      source: z.enum(IMPORT_SOURCES).describe('The notetaker to import from: fireflies.'),
+      api_key: z.string().min(8).max(500).describe("The user's API key for that service. Sent once, kept encrypted only while the import runs, never returned."),
+      from: z.string().max(40).optional().describe('ISO 8601 date: import only meetings since then. Omit for all of them.'),
+      project_id: z.string().max(64).optional().describe('Link every imported meeting to this project (id from list_projects).'),
+    },
+    async ({ source, api_key, from, project_id }) => {
+      const body = { source, api_key, ...(from ? { from } : {}), ...(project_id ? { project_id } : {}) };
+      const r = await call(() => client.post('/v1/meetings/import', body)) || {};
+      return text(importView(r.job));
+    }
+  );
+
+  server.tool(
+    'get_meeting_import',
+    `Progress of the user's latest ${PRODUCT} import (see import_meetings): status (queued, running, done, stopped, failed), how many meetings the range holds (counts.total, null while still counting), how many were imported, skipped as already there or failed, and how many have their notes written (counts.summarized). While it runs, call again in a minute.`,
+    {},
+    async () => {
+      const r = await call(() => client.get('/v1/meetings/import')) || {};
+      return text(importView(r.job));
+    }
+  );
+
+  server.tool(
+    'stop_meeting_import',
+    `Stop the user's running ${PRODUCT} import. Meetings already imported stay; the stored API key is deleted. Confirm with the user first.`,
+    {},
+    async () => {
+      const r = await call(() => client.post('/v1/meetings/import/stop', {})) || {};
+      return text(importView(r.job));
     }
   );
 
