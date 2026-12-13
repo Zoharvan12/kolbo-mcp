@@ -46,6 +46,8 @@ const EXTRA_ROUTE_SOURCES = [
   { file: path.join(KOLBO_API, 'src', 'modules', 'socialPlanner', 'sdk.js'), mountPath: '/v1/social' },
   // Kolbo Notes: build() serves both the app router and the exported sdkRouter.
   { file: path.join(KOLBO_API, 'src', 'modules', 'meetings', 'index.js'), mountPath: '/v1/meetings' },
+  // Kolbo Meetings booking pages: host routes mounted into the same meetings router (booking/host.js mount()).
+  { file: path.join(KOLBO_API, 'src', 'modules', 'booking', 'host.js'), mountPath: '/v1/meetings' },
   // Project brain routes; the SDK router mounts them without a prefix of their own.
   { file: path.join(KOLBO_API, 'src', 'modules', 'kobiMemory', 'brainRoutes.js'), mountPath: '/v1' },
 ];
@@ -149,6 +151,7 @@ function normalizeTemplatePath(raw) {
   let out = raw;
   // Flow uses a shared URLSearchParams helper; its interpolation is a query,
   // never another path segment. Keep the route gate checking actual Flow paths.
+  out = out.replace(/\$\{query\(\{[^}]*\}\)\}/g, ''); // query({ a, b }): an object literal inside
   out = out.replace(/\$\{query\([^}]*\)\}/g, '');
   // Drop ${...} blocks that look like querystring handlers
   out = out.replace(/\$\{[^}]*[?&][^}]*\}/g, '');

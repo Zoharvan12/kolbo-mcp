@@ -322,8 +322,8 @@ Instagram and Facebook Pages, plus comment-only automations on Threads and Linke
 | `list_social_contacts` / `tag_social_contact` | People who commented on or messaged the account, with tags and the 24-hour reply window; add or remove tags |
 | `list_social_conversations` / `get_social_conversation` / `send_social_message` | Instagram Direct and Facebook Messenger inbox (all accounts merged when `account_id` is omitted); replies only within 24 h of the person's last message (`WINDOW_CLOSED`) |
 
-**Kolbo Notes (meeting notetaker)**
-Meeting notes from a notetaker in Zoom, Google Meet or Teams, the Chrome extension, the phone or an uploaded recording: transcript with speaker names, overview, outline, decisions and action items, saved to Kobi's memory. Every minute counts against the user's free monthly meeting minutes, then 3 credits a minute. Notes are written in the user's app language. Hide the tools with `KOLBO_MEETING_NOTES=0`.
+**Kolbo Meetings (meeting notetaker + booking pages)**
+Kolbo Meetings (was Kolbo Notes). Meeting notes from a notetaker in Zoom, Google Meet or Teams, the Chrome extension, the phone or an uploaded recording: transcript with speaker names, overview, outline, decisions and action items, saved to Kobi's memory. Every minute counts against the user's free monthly meeting minutes, then 3 credits a minute. Notes are written in the user's app language. Hide the tools with `KOLBO_MEETING_NOTES=0`.
 
 | Tool | Description |
 |------|-------------|
@@ -336,6 +336,19 @@ Meeting notes from a notetaker in Zoom, Google Meet or Teams, the Chrome extensi
 | `list_upcoming_meetings` / `toggle_calendar_meeting` | Calendar meetings in the next 7 days and whether the notetaker joins each; switch one on or off |
 | `get_meeting_minutes` | Free minutes used and left this month, reset date, credits per minute after that |
 | `draft_from_meeting` | Draft a quote, creative directions, a fixes list or a follow-up email from a meeting |
+
+Booking pages (beta, on for selected accounts): a free cal.com-style page at `meet.kolbo.ai/<handle>` where guests pick a free time from the user's Google Calendar; the meeting gets a Meet link, the notetaker and a Kobi prep brief.
+
+| Tool | Description |
+|------|-------------|
+| `get_booking_page` / `check_booking_handle` / `update_booking_profile` | The page setup and its links; check a handle; set the handle, name, welcome line, time zone and calendars |
+| `update_booking_availability` / `list_booking_calendars` | Weekly hours and date overrides; the Google calendars to read busy times from and write bookings to |
+| `update_booking_branding` | Logo, accent colour, cover image, light/dark, hide "Powered by Kolbo" (paid plans) |
+| `list_booking_event_types` / `get_booking_event_type` / `create_booking_event_type` / `update_booking_event_type` / `delete_booking_event_type` | Kinds of calls guests can book: durations, location, questions, buffers, notice, limits, cancel and reschedule rules |
+| `get_booking_slots` | The user's free times for an event type, to propose times in a message |
+| `share_booking_link` | The profile or event type link, or a single-use link with the guest's name and email filled in |
+| `list_bookings` / `get_booking` | Upcoming, past and cancelled bookings with answers, Meet link, prep brief and the meeting's notes |
+| `cancel_booking` / `request_booking_reschedule` / `move_booking` | Cancel with a message, ask the guest to pick a new time, or move it to a time the host picks |
 
 **Discovery & Account**
 | Tool | Description |
