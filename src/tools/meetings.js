@@ -84,6 +84,8 @@ async function call(fn) {
 
 // ─── booking page helpers ─────────────────────────────────────
 const BOOKING_GATE = 'Booking pages are in beta: the API answers "not found" until they are on for the account, and CALENDAR_NOT_CONNECTED until Google Calendar is connected in Kolbo.';
+// Every link comes twice (meet + app); the short meet.kolbo.ai one is the product's link (agents gave out the app one).
+const LINK_RULE = 'Links come as meet (meet.kolbo.ai/...) and app (app.kolbo.ai/book/...): always give people the meet link.';
 const WEEKDAYS = ['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat'];
 const HHMM = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$|^24:00$/);
 const INTERVAL = z.object({ start: HHMM.describe('"HH:MM"'), end: HHMM.describe('"HH:MM" (24:00 allowed)') });
@@ -362,7 +364,7 @@ function registerMeetingTools(server, client) {
   // SDK routes /v1/meetings/booking/* (kolbo-api docs/kolbo-meetings-booking-api.md).
   server.tool(
     'get_booking_page',
-    `Read the user's ${PRODUCT} booking page setup: whether Google Calendar is connected, the handle, profile (name, welcome line, time zone, weekly hours, date overrides, busy calendars, the calendar bookings go to), whether paid branding is allowed, and the public links (app.kolbo.ai/book/<handle> and meet.kolbo.ai/<handle>). Guests pick a free time there and the meeting lands on the user's Google Calendar with a Meet link; the notetaker and a Kobi prep brief follow. ${BOOKING_GATE}`,
+    `Read the user's ${PRODUCT} booking page setup: whether Google Calendar is connected, the handle, profile (name, welcome line, time zone, weekly hours, date overrides, busy calendars, the calendar bookings go to), whether paid branding is allowed, and the public links (meet.kolbo.ai/<handle>, also app.kolbo.ai/book/<handle>). ${LINK_RULE} Guests pick a free time there and the meeting lands on the user's Google Calendar with a Meet link; the notetaker and a Kobi prep brief follow. ${BOOKING_GATE}`,
     {},
     async () => text(await call(() => client.get('/v1/meetings/booking')))
   );
@@ -421,7 +423,7 @@ function registerMeetingTools(server, client) {
 
   server.tool(
     'list_booking_event_types',
-    `List the user's booking event types (one per kind of call: title, slug, durations, location, limits, cancel and reschedule rules, hidden/active, and the public links). (${PRODUCT} booking pages)`,
+    `List the user's booking event types (one per kind of call: title, slug, durations, location, limits, cancel and reschedule rules, hidden/active, and the public links). ${LINK_RULE} (${PRODUCT} booking pages)`,
     {},
     async () => text(await call(() => client.get('/v1/meetings/booking/event-types')))
   );
@@ -469,7 +471,7 @@ function registerMeetingTools(server, client) {
 
   server.tool(
     'share_booking_link',
-    `Get the user's booking link to send someone: the profile link, or one event type's link (event_type_id or slug). With single_use {name, email} it makes a one-time link with the guest's name and email filled in that works once and expires (expires_in_days, default 14). Nothing is sent: give the link to the user or paste it into the message they are writing. (${PRODUCT} booking pages)`,
+    `Get the user's booking link to send someone: the profile link, or one event type's link (event_type_id or slug). With single_use {name, email} it makes a one-time link with the guest's name and email filled in that works once and expires (expires_in_days, default 14). Nothing is sent: give the link to the user or paste it into the message they are writing. ${LINK_RULE} (${PRODUCT} booking pages)`,
     {
       event_type_id: z.string().min(1).max(64).optional().describe('Event type id (or pass slug).'),
       slug: z.string().min(1).max(60).optional().describe('Event type slug (or pass event_type_id). Omit both for the profile link.'),
