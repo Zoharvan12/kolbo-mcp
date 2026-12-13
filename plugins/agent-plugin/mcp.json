@@ -1,0 +1,9 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.1.0/mcp.schema.json",
+  "mcpServers": {
+    "kolbo": {
+      "type": "streamable-http",
+      "url": "https://api.kolbo.ai/mcp"
+    }
+  }
+}

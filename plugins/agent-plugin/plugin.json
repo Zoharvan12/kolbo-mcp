@@ -1,0 +1,15 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.1.0/plugin.schema.json",
+  "name": "kolbo",
+  "version": "1.0.0",
+  "description": "Create and edit AI images, video, music, speech, sound and 3D with Kolbo.AI, and keep the results organized in your Kolbo projects and media library.",
+  "author": {
+    "name": "Kolbo AI",
+    "email": "support@kolbo.ai",
+    "url": "https://kolbo.ai"
+  },
+  "homepage": "https://app.kolbo.ai/kolbo-mcp",
+  "repository": "https://github.com/Zoharvan12/kolbo-mcp",
+  "license": "MIT",
+  "keywords": ["kolbo", "ai-generation", "image", "video", "music", "audio", "3d", "mcp"]
+}
