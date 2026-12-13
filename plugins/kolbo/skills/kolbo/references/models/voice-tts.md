@@ -4,7 +4,7 @@
 **Hebrew voices (founder, 2026-11-02, HARD):** Cartesia Hebrew voices (`cartesia_sonic_3_5`, `he-IL`) are the default: the most natural Hebrew. ElevenLabs V3/V4 (`eleven_v3` / `eleven_v4`) when the delivery needs directing (tags, emotion). Gemini voices are also good. DeepDub is no longer a pick for Hebrew; its controls below stay for other languages and existing projects only. `eleven_multilingual_v2` fails on Hebrew.
 
 `generate_speech` turns text into spoken audio. Every voice belongs to a
-**provider** (ElevenLabs, DeepDub, MiniMax, Google/Gemini, OpenAI, Zonos). Each
+**provider** (ElevenLabs, Cartesia, DeepDub, MiniMax, Google/Gemini, OpenAI, Zonos). Each
 provider exposes its own expressive controls. You may pass any control on any
 call — **the engine silently ignores controls that don't apply to the chosen
 voice's provider**, so you never need to branch on provider yourself.
@@ -40,6 +40,7 @@ and the character speaks as `voice: "dna_<id>"` (`references/workflows/visual-dn
 | `style_instructions` | **Google / Gemini** | Free-form natural-language direction, e.g. `"whisper conspiratorially, slightly amused"`, `"excited sports announcer"`. Max 500 chars. |
 | `selected_style` | **DeepDub**, MiniMax | Preset style. DeepDub: `reading`, `conversational`, `angry`, `breathy`, `panic`, `amused`, `sad`, `whisper`, `singing`, `shout`, `scream`, `mumbling`, `excited`. |
 | `emotion` | **MiniMax** | `happy`, `sad`, `angry`, `fearful`, `disgusted`, `surprised`, `calm`, `fluent`, `whisper`. |
+| `emotion` | **Cartesia** | One emotion for the whole clip, English text only. See the Cartesia section for the list; for sentence-by-sentence emotion use `[tags]` in `text` instead. |
 
 ## ElevenLabs voice settings
 | Param | Range | Default | Effect |
@@ -62,6 +63,40 @@ Direct V4 with **inline audio tags in `text`** — always English, even inside H
 - Free-form direction (V4 follows these best): `[Low, steady voice, restrained urgency]`
 - **SSML (`<break time=…/>`) is ignored** — use the pause tags instead.
 - Tags must describe the VOICE. V4 also renders sound effects, so a tag that reads like a sound cue (`[door slams]`) becomes one.
+
+## Cartesia (Sonic 3.6)
+Stock Cartesia voices (`cartesia_sonic_3_5` in `list_voices`) and every Cartesia clone
+(`clone_voice` provider `cartesia`, the recommended clone provider). Up to 5,000 characters
+per call; `speaking_speed` is clamped to 0.6–1.5.
+
+Direct Cartesia with **the same square-bracket tags as ElevenLabs, written in `text`**.
+Kolbo converts them to Cartesia's own inline syntax before the call, so never write
+Cartesia's raw `<emotion value=…/>` / `<break/>` tags yourself.
+
+- **Emotion** (lasts until the next emotion tag): `[neutral]` `[calm]` `[content]` `[happy]`
+  `[excited]` `[sad]` `[angry]` `[scared]` give the best results. Also: enthusiastic, elated,
+  euphoric, triumphant, amazed, surprised, flirtatious, curious, peaceful, serene, grateful,
+  affectionate, trust, sympathetic, anticipation, mysterious, mad, outraged, frustrated,
+  agitated, threatened, disgusted, contempt, envious, sarcastic, ironic, dejected, melancholic,
+  disappointed, hurt, guilty, bored, tired, rejected, nostalgic, wistful, apologetic, hesitant,
+  insecure, confused, resigned, anxious, panicked, alarmed, proud, confident, distant,
+  skeptical, contemplative, determined. Pick the emotion the words already carry: Cartesia
+  ignores an emotion that contradicts the text.
+- **Laughter:** `[laughter]`
+- **Pauses:** `[pause]` (0.5 s), `[short pause]` (0.25 s), `[long pause]` (1 s)
+- **Speed from here on:** `[slower]` `[faster]` `[normal speed]`
+- **Volume from here on:** `[softer]` `[louder]` `[normal volume]`
+- Common ElevenLabs tags are mapped (`[laughs]` → laughter, `[warmly]` → affectionate,
+  `[whispers]` → softer, `[nervously]` → anxious). Any other bracket is dropped, never read
+  aloud, so free-form ElevenLabs directions do nothing on Cartesia.
+- **Emotion tags act in English text only.** In Hebrew or other languages the emotion tags are
+  harmless but do nothing; laughter, pauses, speed and volume still work. For directed Hebrew
+  delivery use ElevenLabs V4 (see the Hebrew note at the top).
+
+```
+generate_speech(text="[excited] We won the finals! [laughter] I still can't believe it. [pause] [sad] But Mike got hurt.",
+                voice="<cartesia voice or clone>")
+```
 
 ## DeepDub controls
 | Param | Range | Default | Effect |
