@@ -376,9 +376,9 @@ function registerMeetingTools(server, client) {
 
   server.tool(
     'update_booking_profile',
-    `Set up the user's ${PRODUCT} booking page; pass only what changes. The handle can be set once (it becomes the public link). Needs Google Calendar connected.`,
+    `Set up the user's ${PRODUCT} booking page; pass only what changes. The handle is the public link name (also the community profile name); changing it later breaks links already shared. Needs Google Calendar connected.`,
     {
-      handle: z.string().min(3).max(60).optional().describe('Public link handle (once). Check it first with check_booking_handle.'),
+      handle: z.string().min(3).max(60).optional().describe('Public link name (meet.kolbo.ai/<handle>). Check it first with check_booking_handle; changing it breaks links already shared.'),
       display_name: z.string().min(1).max(80).optional().describe('Name guests see.'),
       welcome: z.string().max(500).optional().describe('Short welcome line on the page.'),
       time_zone: z.string().min(1).max(64).optional().describe('IANA time zone of the weekly hours, e.g. "Asia/Jerusalem".'),
