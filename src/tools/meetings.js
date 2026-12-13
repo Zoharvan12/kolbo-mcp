@@ -434,6 +434,26 @@ function registerMeetingTools(server, client) {
   );
 
   server.tool(
+    'get_booking_event_type',
+    `Read one ${PRODUCT} booking event type with all its settings and public links.`,
+    { event_type_id: z.string().min(1).max(64).describe('id from list_booking_event_types.') },
+    async ({ event_type_id }) => text(await call(() => client.get(`/v1/meetings/booking/event-types/${enc(event_type_id)}`)))
+  );
+
+  server.tool(
+    'get_booking_slots',
+    `The user's own free times for one ${PRODUCT} booking event type, exactly what a guest would see on the page (weekly hours, date overrides, buffers, notice, daily limit, Google Calendar busy times and other bookings all applied). Use it to propose times in a message ("I'm free Tue 10:00 or Wed 14:30"), then share_booking_link so the guest books one. Up to 42 days per call; times come back in the time_zone you pass.`,
+    {
+      event_type_id: z.string().min(1).max(64).describe('id from list_booking_event_types.'),
+      from: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).describe('First day, YYYY-MM-DD.'),
+      to: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).describe('Last day, YYYY-MM-DD (at most 42 days after from).'),
+      time_zone: z.string().min(1).max(64).optional().describe('IANA time zone for the answer (default the user\'s booking time zone).'),
+      duration: z.number().int().min(5).max(480).optional().describe('Minutes; one of the event type\'s durations (default its default).'),
+    },
+    async ({ event_type_id, from, to, time_zone, duration }) => text(await call(() => client.get(`/v1/meetings/booking/event-types/${enc(event_type_id)}/slots${query({ from, to, time_zone, duration })}`)))
+  );
+
+  server.tool(
     'update_booking_event_type',
     `Change a booking event type; pass only what changes (set active false to pause it, hidden true to keep it off the profile page but bookable by link). (${PRODUCT} booking pages)`,
     { event_type_id: z.string().min(1).max(64).describe('id from list_booking_event_types.'), ...EVENT_TYPE_FIELDS(false) },

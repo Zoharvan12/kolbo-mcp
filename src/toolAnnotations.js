@@ -50,6 +50,7 @@ const READ_ONLY = [
   'get_notes_settings', 'get_meeting_minutes',
   // Booking pages: reads of the user's own setup, event types and bookings.
   'get_booking_page', 'check_booking_handle', 'list_booking_event_types', 'list_bookings', 'get_booking',
+  'get_booking_event_type', 'get_booking_slots',
 ];
 
 const OPEN_WORLD_READ_ONLY = [
@@ -231,7 +232,7 @@ const MEETING_TOOLS = [
   'get_booking_page', 'check_booking_handle', 'update_booking_profile', 'update_booking_availability',
   'update_booking_branding', 'list_booking_calendars', 'list_booking_event_types', 'create_booking_event_type',
   'update_booking_event_type', 'delete_booking_event_type', 'share_booking_link', 'list_bookings', 'get_booking',
-  'cancel_booking', 'request_booking_reschedule', 'move_booking',
+  'cancel_booking', 'request_booking_reschedule', 'move_booking', 'get_booking_event_type', 'get_booking_slots',
 ];
 
 const SOCIAL_TOOLS = [READ_ONLY, OPEN_WORLD_READ_ONLY, PRIVATE_WRITE, DESTRUCTIVE_WRITE, OPEN_WORLD_WRITE, OPEN_WORLD_DESTRUCTIVE]

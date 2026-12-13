@@ -16,7 +16,7 @@ const MEETING_TOOLS = [
   'get_booking_page', 'check_booking_handle', 'update_booking_profile', 'update_booking_availability',
   'update_booking_branding', 'list_booking_calendars', 'list_booking_event_types', 'create_booking_event_type',
   'update_booking_event_type', 'delete_booking_event_type', 'share_booking_link', 'list_bookings', 'get_booking',
-  'cancel_booking', 'request_booking_reschedule', 'move_booking',
+  'cancel_booking', 'request_booking_reschedule', 'move_booking', 'get_booking_event_type', 'get_booking_slots',
 ];
 
 function harness(reply = () => ({ success: true, data: {} })) {
@@ -180,6 +180,8 @@ test('booking tools call their SDK routes with snake_case bodies (Kolbo Meetings
     ['create_booking_event_type', { title: 'Intro call', durations: [30] }, ['post', '/v1/meetings/booking/event-types', { title: 'Intro call', durations: [30] }]],
     ['update_booking_event_type', { event_type_id: 'e/1', active: false }, ['patch', '/v1/meetings/booking/event-types/e%2F1', { active: false }]],
     ['delete_booking_event_type', { event_type_id: 'e1' }, ['delete', '/v1/meetings/booking/event-types/e1']],
+    ['get_booking_event_type', { event_type_id: 'e1' }, ['get', '/v1/meetings/booking/event-types/e1']],
+    ['get_booking_slots', { event_type_id: 'e1', from: '2026-12-14', to: '2026-12-20', time_zone: 'Asia/Jerusalem' }, ['get', '/v1/meetings/booking/event-types/e1/slots?from=2026-12-14&to=2026-12-20&time_zone=Asia%2FJerusalem']],
     ['share_booking_link', { slug: 'intro-call', single_use: { name: 'Ann', email: 'ann@x.com' } }, ['post', '/v1/meetings/booking/share-link', { slug: 'intro-call', single_use: { name: 'Ann', email: 'ann@x.com' } }]],
     ['list_bookings', { view: 'past', limit: 5 }, ['get', '/v1/meetings/booking/bookings?view=past&limit=5']],
     ['get_booking', { booking_id: 'b1' }, ['get', '/v1/meetings/booking/bookings/b1']],

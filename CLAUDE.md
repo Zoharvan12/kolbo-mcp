@@ -513,8 +513,8 @@ Every generation tool below also accepts an optional `project_id` arg that route
 | `tag_social_contact` | `PATCH /v1/social/contacts/:id` (`add_tags` / `remove_tags`; private write) |
 | `list_social_conversations` | `GET /v1/social/accounts/:id/conversations?after`, or `GET /v1/social/inbox` when `account_id` is omitted (`after` only with `account_id`) |
 
-**Kolbo Notes, the meeting notetaker** (`src/tools/meetings.js`; contract kolbo-api `docs/kolbo-notes-api.md`, spec kolbo-forge T-0029)
-Registered by default; every route answers 404 while the feature is off for the account (the tools say so). The hosted connector can pass `meetingNotes: false` to hide them; stdio users set `KOLBO_MEETING_NOTES=0`. The product name (now "Kolbo Notes", maybe "Kolbo Notetaker") lives ONLY in the `PRODUCT` constant, and the default bot name in `DEFAULT_BOT_NAME` ("Kolbo's Notetaker"); tool names stay neutral. Capture descriptions state the price (free monthly meeting minutes, then 3 credits a minute) and that notes are in the user's app language. `create_meeting_from_upload` takes exactly one of `upload_id` (large-upload path with purpose `transcription`: `upload_media` on stdio, `create_upload_ticket` + `finish_large_upload` with a shell) or `media_url` (a file already in Kolbo storage, e.g. from `media_upload_widget` on the claude.ai connector or `list_media`; the backend refuses other hosts). The same id or link twice returns the same meeting. Parity reads the routes from kolbo-api `src/modules/meetings/index.js` (EXTRA_ROUTE_SOURCES). `list_meetings` uses the generic list widget and carries the full rows in structuredContent.
+**Kolbo Meetings (was Kolbo Notes), the meeting notetaker + booking pages** (`src/tools/meetings.js`; contract kolbo-api `docs/kolbo-notes-api.md`, spec kolbo-forge T-0029)
+Registered by default; every route answers 404 while the feature is off for the account (the tools say so). The hosted connector can pass `meetingNotes: false` to hide them; stdio users set `KOLBO_MEETING_NOTES=0`. The product name ("Kolbo Meetings" since 2026-12-13, was "Kolbo Notes") lives ONLY in the `PRODUCT` constant, and the default bot name in `DEFAULT_BOT_NAME` ("Kolbo's Notetaker"); tool names stay neutral. Capture descriptions state the price (free monthly meeting minutes, then 3 credits a minute) and that notes are in the user's app language. `create_meeting_from_upload` takes exactly one of `upload_id` (large-upload path with purpose `transcription`: `upload_media` on stdio, `create_upload_ticket` + `finish_large_upload` with a shell) or `media_url` (a file already in Kolbo storage, e.g. from `media_upload_widget` on the claude.ai connector or `list_media`; the backend refuses other hosts). The same id or link twice returns the same meeting. Parity reads the routes from kolbo-api `src/modules/meetings/index.js` (EXTRA_ROUTE_SOURCES). `list_meetings` uses the generic list widget and carries the full rows in structuredContent.
 | Tool | Route |
 |------|-------|
 | `list_meetings` | `GET /v1/meetings?page&limit&q&project_id&source` |
@@ -528,6 +528,16 @@ Registered by default; every route answers 404 while the feature is off for the 
 | `get_notes_settings` / `update_notes_settings` | `GET` / `PUT /v1/meetings/settings` |
 | `get_meeting_minutes` | `GET /v1/meetings/minutes` |
 | `draft_from_meeting` | `POST /v1/meetings/:id/drafts` (`kind`: quote, creative_directions, fixes, follow_up_email) |
+| `get_booking_page` / `check_booking_handle` | `GET /v1/meetings/booking`, `GET /v1/meetings/booking/handle/check?handle` |
+| `update_booking_profile` / `update_booking_availability` / `update_booking_branding` | `PUT /v1/meetings/booking/profile`, `/availability`, `/branding` (branding: 403 FEATURE_REQUIRES_PLAN on free) |
+| `list_booking_calendars` | `GET /v1/meetings/booking/calendars` |
+| `list_booking_event_types` / `get_booking_event_type` / `create_booking_event_type` / `update_booking_event_type` / `delete_booking_event_type` | `GET`/`POST /v1/meetings/booking/event-types`, `GET`/`PATCH`/`DELETE /v1/meetings/booking/event-types/:id` |
+| `get_booking_slots` | `GET /v1/meetings/booking/event-types/:id/slots?from&to&time_zone&duration` |
+| `share_booking_link` | `POST /v1/meetings/booking/share-link` (`single_use: {name, email}` makes a one-time link) |
+| `list_bookings` / `get_booking` | `GET /v1/meetings/booking/bookings?view&limit&cursor`, `GET /v1/meetings/booking/bookings/:id` |
+| `cancel_booking` / `request_booking_reschedule` / `move_booking` | `POST /v1/meetings/booking/bookings/:id/cancel`, `/request-reschedule`, `/move` |
+
+Booking pages (kolbo-api `docs/kolbo-meetings-booking-api.md`, specs kolbo-forge T-0116/T-0117) are a beta behind the `meetings-booking` flag on top of `kolbo-notes`; off = 404, Google Calendar not connected = `409 CALENDAR_NOT_CONNECTED`. Guest routes (`/api/public/booking/*`) are public and need Turnstile, so there are no MCP tools for the guest side.
 
 **Discovery & Account** (`src/tools/models.js`, `src/tools/projects.js`)
 | Tool | Route |
