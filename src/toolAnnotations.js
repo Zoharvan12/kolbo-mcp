@@ -48,9 +48,13 @@ const READ_ONLY = [
   // Meeting notes: reads of the user's own meetings, transcripts, settings and minutes.
   'list_meetings', 'get_meeting', 'get_meeting_transcript', 'list_upcoming_meetings',
   'get_notes_settings', 'get_meeting_minutes',
+  // Booking pages: reads of the user's own setup, event types and bookings.
+  'get_booking_page', 'check_booking_handle', 'list_booking_event_types', 'list_bookings', 'get_booking',
 ];
 
 const OPEN_WORLD_READ_ONLY = [
+  // Booking pages: lists the user's Google calendars.
+  'list_booking_calendars',
   // Reads public source media into private ephemeral scratch evidence, no library writes.
   'prepare_video_inspection', 'inspect_video',
   'blender_list_sessions', 'blender_get_scene', 'blender_search_docs',
@@ -101,6 +105,9 @@ const PRIVATE_WRITE = [
   'set_review_mark', 'set_review_shot_vote',
   // Meeting notes edits and settings; calling again changes them back.
   'update_meeting', 'rename_meeting_speakers', 'update_notes_settings', 'toggle_calendar_meeting',
+  // Booking page setup; calling again changes it back. share_booking_link only makes a link.
+  'update_booking_profile', 'update_booking_availability', 'update_booking_branding',
+  'create_booking_event_type', 'update_booking_event_type', 'share_booking_link',
   // Social Planner contact tags stay in Kolbo; nothing reaches the platform.
 ];
 
@@ -142,6 +149,8 @@ const DESTRUCTIVE_WRITE = [
   'update_project',
   // Removes the meeting's recording, transcript, notes and memory entry.
   'delete_meeting',
+  // The event type's link stops working (bookings stay).
+  'delete_booking_event_type',
 ];
 
 const OPEN_WORLD_WRITE = [
@@ -175,6 +184,8 @@ const OPEN_WORLD_WRITE = [
 ];
 
 const OPEN_WORLD_DESTRUCTIVE = [
+  // Removes the guest's Google event and emails them; the guest has to book again.
+  'cancel_booking',
   // trigger and steps replace the whole value; removed steps are gone (OpenAI scan 2026-12-11).
   'update_social_automation',
   'share_doc', 'revoke_review_share_link', 'unpublish_project',
@@ -208,6 +219,8 @@ const OPEN_WORLD_DESTRUCTIVE = [
   // Meeting notes: the notetaker joins (or leaves) a third-party call; recordings are
   // transcribed by an outside model and charged after the free monthly minutes.
   'send_notetaker', 'stop_notetaker', 'create_meeting_from_upload', 'retry_meeting',
+  // Booking pages: moves the Google event and emails the guest; the host can move it again.
+  'request_booking_reschedule', 'move_booking',
 ];
 
 const MEETING_TOOLS = [
@@ -215,6 +228,10 @@ const MEETING_TOOLS = [
   'get_meeting_minutes', 'ask_meetings', 'draft_from_meeting', 'update_meeting', 'rename_meeting_speakers',
   'update_notes_settings', 'toggle_calendar_meeting', 'delete_meeting', 'send_notetaker', 'stop_notetaker',
   'create_meeting_from_upload', 'retry_meeting',
+  'get_booking_page', 'check_booking_handle', 'update_booking_profile', 'update_booking_availability',
+  'update_booking_branding', 'list_booking_calendars', 'list_booking_event_types', 'create_booking_event_type',
+  'update_booking_event_type', 'delete_booking_event_type', 'share_booking_link', 'list_bookings', 'get_booking',
+  'cancel_booking', 'request_booking_reschedule', 'move_booking',
 ];
 
 const SOCIAL_TOOLS = [READ_ONLY, OPEN_WORLD_READ_ONLY, PRIVATE_WRITE, DESTRUCTIVE_WRITE, OPEN_WORLD_WRITE, OPEN_WORLD_DESTRUCTIVE]

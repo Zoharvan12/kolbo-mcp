@@ -16,9 +16,9 @@
 const { z } = require('zod');
 const { listResult } = require('../apps');
 
-// The product name lives here only, so a rename is one line (Zohar 2026-12-11: "Kolbo Notes",
-// "Kolbo Notetaker" still possible). Tool names stay neutral (meeting / notes / notetaker).
-const PRODUCT = 'Kolbo Notes';
+// The product name lives here only, so a rename is one line (Zohar 2026-12-13: Kolbo Notes was
+// renamed Kolbo Meetings). Tool names stay neutral (meeting / notes / notetaker / booking).
+const PRODUCT = 'Kolbo Meetings';
 const DEFAULT_BOT_NAME = "Kolbo's Notetaker";
 const PRICING = `${PRODUCT} counts every recorded or uploaded minute against the user's free monthly meeting minutes (see get_meeting_minutes), then charges 3 credits a minute.`;
 const LANGUAGE = 'Notes are written in the user\'s Kolbo app language, whatever language was spoken.';
@@ -81,6 +81,46 @@ async function call(fn) {
     throw err;
   }
 }
+
+// ─── booking page helpers ─────────────────────────────────────
+const BOOKING_GATE = 'Booking pages are in beta: the API answers "not found" until they are on for the account, and CALENDAR_NOT_CONNECTED until Google Calendar is connected in Kolbo.';
+const WEEKDAYS = ['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat'];
+const HHMM = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$|^24:00$/);
+const INTERVAL = z.object({ start: HHMM.describe('"HH:MM"'), end: HHMM.describe('"HH:MM" (24:00 allowed)') });
+const BOOKING_ID = z.string().min(1).max(64).describe('Booking id from list_bookings.');
+const compact = (o) => Object.fromEntries(Object.entries(o || {}).filter(([, v]) => v !== undefined));
+const EVENT_TYPE_FIELDS = (creating) => {
+  const opt = (schema) => schema.optional();
+  return {
+    title: creating ? z.string().min(1).max(120).describe('Name of the call, e.g. "Intro call".') : opt(z.string().min(1).max(120)),
+    slug: opt(z.string().regex(/^[a-z0-9]+(-[a-z0-9]+)*$/).max(60).describe('Link part; made from the title when missing.')),
+    description: opt(z.string().max(2000)),
+    durations: opt(z.array(z.number().int().min(5).max(480)).min(1).max(6).describe('Lengths in minutes the guest can choose, e.g. [30] or [15, 30].')),
+    default_duration: opt(z.number().int().min(5).max(480)),
+    location: opt(z.object({ kind: z.enum(['google_meet', 'phone', 'in_person', 'link']), value: z.string().max(500).optional() }).describe('google_meet (default) makes a Meet link per booking; phone/in_person/link take value.')),
+    buffer_before: opt(z.number().int().min(0).max(240)),
+    buffer_after: opt(z.number().int().min(0).max(240)),
+    min_notice_minutes: opt(z.number().int().min(0).max(43200)),
+    days_ahead: opt(z.number().int().min(1).max(365)),
+    daily_limit: opt(z.number().int().min(1).max(100).nullable()),
+    slot_step: opt(z.number().int().min(5).max(240).nullable()),
+    questions: opt(z.array(z.object({
+      id: z.string().max(40).optional(), label: z.string().min(1).max(200),
+      type: z.enum(['short', 'long', 'dropdown', 'phone']), required: z.boolean().optional(),
+      options: z.array(z.string().min(1).max(100)).max(20).optional(),
+    })).max(10).describe('Extra questions (name and email are always asked).')),
+    notetaker: opt(z.enum(['follow', 'always', 'never']).describe('follow = the user\'s auto-join setting; always / never for these bookings.')),
+    project_id: opt(z.string().max(64).nullable().describe('Project the meetings and notes go to.')),
+    prep_brief: opt(z.boolean().describe('Kobi writes a prep brief before each call.')),
+    hidden: opt(z.boolean()),
+    active: opt(z.boolean()),
+    guest_can_cancel: opt(z.boolean()),
+    guest_can_reschedule: opt(z.boolean()),
+    change_notice_minutes: opt(z.number().int().min(0).max(43200).describe('No guest cancel/reschedule this close to the start.')),
+    cancel_reason: opt(z.enum(['optional', 'host', 'guest', 'both']).describe('Who must give a reason to cancel.')),
+    max_active_bookings_per_guest: opt(z.number().int().min(1).max(20)),
+  };
+};
 
 function registerMeetingTools(server, client) {
   // ─── reading ────────────────────────────────────────────────
@@ -316,6 +356,150 @@ function registerMeetingTools(server, client) {
       kind: z.enum(DRAFT_KINDS).describe('quote | creative_directions | fixes | follow_up_email'),
     },
     async ({ meeting_id, kind }) => text(await call(() => client.post(`/v1/meetings/${enc(meeting_id)}/drafts`, { kind })))
+  );
+
+  // ─── booking pages (a free cal.com-style page: meet.kolbo.ai/<handle>) ─────
+  // SDK routes /v1/meetings/booking/* (kolbo-api docs/kolbo-meetings-booking-api.md).
+  server.tool(
+    'get_booking_page',
+    `Read the user's ${PRODUCT} booking page setup: whether Google Calendar is connected, the handle, profile (name, welcome line, time zone, weekly hours, date overrides, busy calendars, the calendar bookings go to), whether paid branding is allowed, and the public links (app.kolbo.ai/book/<handle> and meet.kolbo.ai/<handle>). Guests pick a free time there and the meeting lands on the user's Google Calendar with a Meet link; the notetaker and a Kobi prep brief follow. ${BOOKING_GATE}`,
+    {},
+    async () => text(await call(() => client.get('/v1/meetings/booking')))
+  );
+
+  server.tool(
+    'check_booking_handle',
+    `Check whether a handle is free for the user's booking page link (lowercase letters, digits and dashes, 3+ characters). Answers available plus a reason: invalid, taken, reserved or yours. (${PRODUCT} booking pages)`,
+    { handle: z.string().min(1).max(60).describe('The handle to check, e.g. "dana".') },
+    async ({ handle }) => text(await call(() => client.get(`/v1/meetings/booking/handle/check${query({ handle })}`)))
+  );
+
+  server.tool(
+    'update_booking_profile',
+    `Set up the user's ${PRODUCT} booking page; pass only what changes. The handle can be set once (it becomes the public link). Needs Google Calendar connected.`,
+    {
+      handle: z.string().min(3).max(60).optional().describe('Public link handle (once). Check it first with check_booking_handle.'),
+      display_name: z.string().min(1).max(80).optional().describe('Name guests see.'),
+      welcome: z.string().max(500).optional().describe('Short welcome line on the page.'),
+      time_zone: z.string().min(1).max(64).optional().describe('IANA time zone of the weekly hours, e.g. "Asia/Jerusalem".'),
+      busy_calendar_ids: z.array(z.string().min(1).max(256)).max(20).optional().describe('Google calendar ids whose events count as busy (list_booking_calendars).'),
+      target_calendar_id: z.string().min(1).max(256).optional().describe('Google calendar id that receives new bookings.'),
+    },
+    async (args) => text(await call(() => client.put('/v1/meetings/booking/profile', compact(args))))
+  );
+
+  server.tool(
+    'update_booking_availability',
+    `Set the weekly hours and date overrides of the user's booking page; pass only what changes. weekly maps sun..sat to lists of {start, end} in 24 h "HH:MM" (an empty list = day off). overrides replace whole days: {date: "YYYY-MM-DD", intervals: [...]} (empty intervals = off that day). Guests only ever see free times, never what is on the calendar. (${PRODUCT} booking pages)`,
+    {
+      time_zone: z.string().min(1).max(64).optional().describe('IANA time zone the hours are in.'),
+      weekly: z.object(Object.fromEntries(WEEKDAYS.map((d) => [d, z.array(INTERVAL).max(10).optional()]))).optional().describe('Weekly hours per weekday (sun, mon, tue, wed, thu, fri, sat).'),
+      overrides: z.array(z.object({ date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/), intervals: z.array(INTERVAL).max(10) })).max(200).optional().describe('Date overrides; each replaces that whole day.'),
+    },
+    async (args) => text(await call(() => client.put('/v1/meetings/booking/availability', compact(args))))
+  );
+
+  server.tool(
+    'update_booking_branding',
+    `Brand the user's booking page (paid plans, Starter and up): logo_url and cover_url (https images already uploaded to Kolbo), accent_color (hex, paints the main button and the picked time), theme (light or dark) and hide_powered_by. On the free plan the API answers FEATURE_REQUIRES_PLAN and the page keeps the Kolbo look. (${PRODUCT} booking pages)`,
+    {
+      logo_url: z.string().url().max(2048).nullable().optional().describe('Kolbo-hosted image URL, or null to remove.'),
+      cover_url: z.string().url().max(2048).nullable().optional().describe('Kolbo-hosted image URL, or null to remove.'),
+      accent_color: z.string().regex(/^#[0-9a-fA-F]{6}$/).nullable().optional().describe('Hex colour like "#8b5cf6", or null for the Kolbo default.'),
+      theme: z.enum(['light', 'dark']).nullable().optional().describe('Page theme; null follows the guest\'s device.'),
+      hide_powered_by: z.boolean().optional().describe('Hide "Powered by Kolbo".'),
+    },
+    async (args) => text(await call(() => client.put('/v1/meetings/booking/branding', compact(args))))
+  );
+
+  server.tool(
+    'list_booking_calendars',
+    `List the Google calendars the user can use for the booking page (id, name, primary, access), to pick which count as busy and which receives bookings. (${PRODUCT} booking pages)`,
+    {},
+    async () => text(await call(() => client.get('/v1/meetings/booking/calendars')))
+  );
+
+  server.tool(
+    'list_booking_event_types',
+    `List the user's booking event types (one per kind of call: title, slug, durations, location, limits, cancel and reschedule rules, hidden/active, and the public links). (${PRODUCT} booking pages)`,
+    {},
+    async () => text(await call(() => client.get('/v1/meetings/booking/event-types')))
+  );
+
+  server.tool(
+    'create_booking_event_type',
+    `Create a ${PRODUCT} booking event type (a kind of call guests can book). Only title is needed; the rest has sensible defaults (30 min, Google Meet, 2 h notice, 60 days ahead, guests may cancel and reschedule). Answers the event type with its public links. ${BOOKING_GATE}`,
+    EVENT_TYPE_FIELDS(true),
+    async (args) => text(await call(() => client.post('/v1/meetings/booking/event-types', compact(args))))
+  );
+
+  server.tool(
+    'update_booking_event_type',
+    `Change a booking event type; pass only what changes (set active false to pause it, hidden true to keep it off the profile page but bookable by link). (${PRODUCT} booking pages)`,
+    { event_type_id: z.string().min(1).max(64).describe('id from list_booking_event_types.'), ...EVENT_TYPE_FIELDS(false) },
+    async ({ event_type_id, ...rest }) => text(await call(() => client.patch(`/v1/meetings/booking/event-types/${enc(event_type_id)}`, compact(rest))))
+  );
+
+  server.tool(
+    'delete_booking_event_type',
+    `Delete a booking event type. Its link stops working; bookings already made stay. Confirm with the user first. (${PRODUCT} booking pages)`,
+    { event_type_id: z.string().min(1).max(64).describe('id from list_booking_event_types.') },
+    async ({ event_type_id }) => text(await call(() => client.delete(`/v1/meetings/booking/event-types/${enc(event_type_id)}`)))
+  );
+
+  server.tool(
+    'share_booking_link',
+    `Get the user's booking link to send someone: the profile link, or one event type's link (event_type_id or slug). With single_use {name, email} it makes a one-time link with the guest's name and email filled in that works once and expires (expires_in_days, default 14). Nothing is sent: give the link to the user or paste it into the message they are writing. (${PRODUCT} booking pages)`,
+    {
+      event_type_id: z.string().min(1).max(64).optional().describe('Event type id (or pass slug).'),
+      slug: z.string().min(1).max(60).optional().describe('Event type slug (or pass event_type_id). Omit both for the profile link.'),
+      single_use: z.object({ name: z.string().min(1).max(120), email: z.string().email().max(254) }).optional().describe('Make a one-time link for this guest.'),
+      expires_in_days: z.number().int().min(1).max(90).optional().describe('Single-use link lifetime in days (1-90).'),
+    },
+    async (args) => text(await call(() => client.post('/v1/meetings/booking/share-link', compact(args))))
+  );
+
+  server.tool(
+    'list_bookings',
+    `List bookings guests made on the user's booking page: view upcoming (default), past or cancelled. Each has the guest, time, answers, Meet link, the Kobi prep brief and, after the call, the meeting id for its notes. (${PRODUCT} booking pages)`,
+    {
+      view: z.enum(['upcoming', 'past', 'cancelled']).optional().describe('upcoming | past | cancelled'),
+      limit: z.number().int().min(1).max(100).optional(),
+      cursor: z.string().max(200).optional().describe('next_cursor from the previous page.'),
+    },
+    async ({ view, limit, cursor }) => text(await call(() => client.get(`/v1/meetings/booking/bookings${query({ view, limit, cursor })}`)))
+  );
+
+  server.tool(
+    'get_booking',
+    `Read one booking: guest, time, answers, location or Meet link, prep brief, reschedule and cancel history. (${PRODUCT} booking pages)`,
+    { booking_id: BOOKING_ID },
+    async ({ booking_id }) => text(await call(() => client.get(`/v1/meetings/booking/bookings/${enc(booking_id)}`)))
+  );
+
+  server.tool(
+    'cancel_booking',
+    `Cancel a booking as the host. The Google Calendar event is removed and the guest is emailed (with reason when given). Confirm with the user first; it cannot be undone (the guest would have to book again). (${PRODUCT} booking pages)`,
+    { booking_id: BOOKING_ID, reason: z.string().max(1000).optional().describe('Message to the guest (required when the event type asks the host for a reason).') },
+    async ({ booking_id, reason }) => text(await call(() => client.post(`/v1/meetings/booking/bookings/${enc(booking_id)}/cancel`, compact({ reason }))))
+  );
+
+  server.tool(
+    'request_booking_reschedule',
+    `Ask the guest to pick a new time. The booking keeps its time until they do; the guest is emailed a link to reschedule. Confirm with the user first. (${PRODUCT} booking pages)`,
+    { booking_id: BOOKING_ID, message: z.string().max(1000).optional().describe('Note to the guest.') },
+    async ({ booking_id, message }) => text(await call(() => client.post(`/v1/meetings/booking/bookings/${enc(booking_id)}/request-reschedule`, compact({ message }))))
+  );
+
+  server.tool(
+    'move_booking',
+    `Move a booking to a new time the host picks (ISO 8601 start). The Google event moves and the guest is told. Fails with SLOT_TAKEN when the calendar is busy then. Confirm the new time with the user first. (${PRODUCT} booking pages)`,
+    {
+      booking_id: BOOKING_ID,
+      start: z.string().min(10).max(40).describe('New start, ISO 8601 with offset or Z.'),
+      duration: z.number().int().min(5).max(480).optional().describe('Minutes; default the booking\'s length.'),
+    },
+    async ({ booking_id, ...rest }) => text(await call(() => client.post(`/v1/meetings/booking/bookings/${enc(booking_id)}/move`, compact(rest))))
   );
 }
 

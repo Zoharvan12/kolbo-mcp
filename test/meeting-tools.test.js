@@ -13,6 +13,10 @@ const MEETING_TOOLS = [
   'update_meeting', 'rename_meeting_speakers', 'delete_meeting',
   'get_notes_settings', 'update_notes_settings', 'toggle_calendar_meeting', 'get_meeting_minutes',
   'draft_from_meeting',
+  'get_booking_page', 'check_booking_handle', 'update_booking_profile', 'update_booking_availability',
+  'update_booking_branding', 'list_booking_calendars', 'list_booking_event_types', 'create_booking_event_type',
+  'update_booking_event_type', 'delete_booking_event_type', 'share_booking_link', 'list_bookings', 'get_booking',
+  'cancel_booking', 'request_booking_reschedule', 'move_booking',
 ];
 
 function harness(reply = () => ({ success: true, data: {} })) {
@@ -161,4 +165,31 @@ test('the client reads { error: { code, message } } error bodies', async (t) => 
     assert.deepEqual(error.data, { code: 'BOT_ALREADY_SENT' });
     return true;
   });
+});
+
+test('booking tools call their SDK routes with snake_case bodies (Kolbo Meetings booking pages)', async () => {
+  const { calls, run } = harness();
+  const cases = [
+    ['get_booking_page', {}, ['get', '/v1/meetings/booking']],
+    ['check_booking_handle', { handle: 'dana' }, ['get', '/v1/meetings/booking/handle/check?handle=dana']],
+    ['update_booking_profile', { handle: 'dana', time_zone: 'Asia/Jerusalem' }, ['put', '/v1/meetings/booking/profile', { handle: 'dana', time_zone: 'Asia/Jerusalem' }]],
+    ['update_booking_availability', { weekly: { mon: [{ start: '09:00', end: '17:00' }] } }, ['put', '/v1/meetings/booking/availability', { weekly: { mon: [{ start: '09:00', end: '17:00' }] } }]],
+    ['update_booking_branding', { accent_color: '#8b5cf6' }, ['put', '/v1/meetings/booking/branding', { accent_color: '#8b5cf6' }]],
+    ['list_booking_calendars', {}, ['get', '/v1/meetings/booking/calendars']],
+    ['list_booking_event_types', {}, ['get', '/v1/meetings/booking/event-types']],
+    ['create_booking_event_type', { title: 'Intro call', durations: [30] }, ['post', '/v1/meetings/booking/event-types', { title: 'Intro call', durations: [30] }]],
+    ['update_booking_event_type', { event_type_id: 'e/1', active: false }, ['patch', '/v1/meetings/booking/event-types/e%2F1', { active: false }]],
+    ['delete_booking_event_type', { event_type_id: 'e1' }, ['delete', '/v1/meetings/booking/event-types/e1']],
+    ['share_booking_link', { slug: 'intro-call', single_use: { name: 'Ann', email: 'ann@x.com' } }, ['post', '/v1/meetings/booking/share-link', { slug: 'intro-call', single_use: { name: 'Ann', email: 'ann@x.com' } }]],
+    ['list_bookings', { view: 'past', limit: 5 }, ['get', '/v1/meetings/booking/bookings?view=past&limit=5']],
+    ['get_booking', { booking_id: 'b1' }, ['get', '/v1/meetings/booking/bookings/b1']],
+    ['cancel_booking', { booking_id: 'b1', reason: 'Sick' }, ['post', '/v1/meetings/booking/bookings/b1/cancel', { reason: 'Sick' }]],
+    ['request_booking_reschedule', { booking_id: 'b1' }, ['post', '/v1/meetings/booking/bookings/b1/request-reschedule', {}]],
+    ['move_booking', { booking_id: 'b1', start: '2026-12-20T09:00:00Z' }, ['post', '/v1/meetings/booking/bookings/b1/move', { start: '2026-12-20T09:00:00Z' }]],
+  ];
+  for (const [name, args, expected] of cases) {
+    calls.length = 0;
+    await run(name, args);
+    assert.deepEqual(calls[0], expected, name);
+  }
 });
