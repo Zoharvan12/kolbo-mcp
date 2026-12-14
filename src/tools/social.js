@@ -79,7 +79,15 @@ const linkTracking = z.object({
 });
 const AUTOMATION_RULES = 'Works on Instagram and Facebook Pages, plus Threads and LinkedIn Company Pages for comments only (comment_keyword, checked every 5 minutes; steps public_reply, add_tag, notify_owner, delay; no DMs on those two; personal LinkedIn profiles are not supported). Triggers: comment_keyword (a comment on the account\'s posts: instant when live delivery is on, otherwise checked every 5 minutes; only comments written after the automation is created count, up to 7 days old), dm_keyword (a direct message; on Facebook that is Messenger), story_reply and story_mention (Instagram). DM and story triggers need live delivery (engage.live in list_social_accounts). repeat_policy: once_per_person (default: each person triggers it once ever, across all posts), once_per_post (comment triggers only: once per person per post), every_time (every comment or message, never twice for the same one). Keyword matching: match word (default for new keyword rules), contains or exact; exclude_keywords block it; typo_tolerance accepts one letter off in words of 5+ letters. Steps run in order: send_dm (up to 3 link buttons, up to 4 variations: one text is picked at random), public_reply (comment triggers only, one reply picked at random), like_comment (Facebook Pages only, comment triggers), follow_gate (Instagram only: asks the person to follow, then re-checks), delay (1-1380 minutes), add_tag, notify_owner. Links in DMs are click-tracked through a Kolbo redirect (link_tracking, on by default; click_tag tags people who click) and get UTM tags unless the link already has utm_ parameters. A comment allows ONE private message until the person replies; after that a message can only go out within 24 h of their last message or button tap. Texts may use {first_name}, {username} and {account}.';
 
-function registerSocialTools(server, client) {
+// Drops the add-on and upgrade fields (addon, addon_accounts, addon_price_cents, upgrade...).
+function withoutOffers(value) {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return value;
+  return Object.fromEntries(Object.entries(value)
+    .filter(([key]) => !/^(addon|upgrade)/i.test(key))
+    .map(([key, inner]) => [key, withoutOffers(inner)]));
+}
+
+function registerSocialTools(server, client, options = {}) {
   const tool = (name, annotations, ...rest) => {
     server.tool(name, ...rest);
     server._registeredTools[name].annotations = annotations;
@@ -102,9 +110,17 @@ function registerSocialTools(server, client) {
     'Social Planner (beta): turn off the private calendar link.',
     {}, async () => result(await client.delete('/v1/social/calendar-feed')));
 
+  // `commerce: false` (the ChatGPT app): OpenAI forbids selling plans or add-ons there, so the
+  // prices and the upgrade offer are left out of both the description and the answer.
+  const sells = options.commerce !== false;
   tool('get_social_account_quota', ANN.read,
-    'Social Planner (beta): how many social accounts this plan may connect (limit; null = no limit) and how many are connected (used). When the user is at the limit: addon names the add-on that adds accounts (addon_accounts per add-on, addon_price_cents a month), or upgrade names the plan to move to. Read it before connect_social_account when the user may already be at the limit.',
-    {}, async () => result(await client.get('/v1/social/account-quota')));
+    'Social Planner (beta): how many social accounts this plan may connect (limit; null = no limit) and how many are connected (used). ' +
+    (sells ? 'When the user is at the limit: addon names the add-on that adds accounts (addon_accounts per add-on, addon_price_cents a month), or upgrade names the plan to move to. ' : '') +
+    'Read it before connect_social_account when the user may already be at the limit.',
+    {}, async () => {
+      const quota = await client.get('/v1/social/account-quota');
+      return result(sells ? quota : withoutOffers(quota));
+    });
 
   tool('connect_social_account', ANN.write,
     'Social Planner (beta): connect or reconnect a social account. Returns connect_page_url (the Kolbo Connectors page with that platform ready: one click for a signed-in user, works any time) and connect_url (a raw one-time platform login, 10 minutes). Give the user connect_page_url as a markdown link named "Connect <Platform>"; use connect_url only when they cannot open the Kolbo app. You cannot complete the sign-in yourself. Instagram connects with its own login (Business or Creator account, no Facebook Page needed); Facebook connects Pages. Bluesky has no platform login: connect_url is null; the user enters their handle and an app password on connect_page_url. Pass identifier + app_password only if the user handed you both; never ask for their main Bluesky password. Pinterest posts need a board: list_pinterest_boards. Offer this whenever the user wants to post somewhere that is not connected yet, then call list_social_accounts.',

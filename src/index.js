@@ -130,7 +130,7 @@ function createServer(opts = {}) {
     // the project contract here so every client gets it without a skill file.
     instructions: [
       'PERSONAL FONTS: use list_fonts/get_font, upload_font for local stdio, create_font_upload_ticket for remote shell, or font_upload_widget for browser uploads. Never use media upload for fonts. Poll get_font_upload_status until ready, then pass up to three family IDs as font_ids to image creation/editing or image-mode Creative Director. Verify supports_custom_fonts in model discovery. The backend prepares private specimens; never render or attach specimens yourself.',
-      'LOCAL FILES: never upload a user file with your own cloud credentials, an S3/Spaces script, or a third-party host — Kolbo owns this. ' + LOCAL_FILE_ROUTING,
+      'LOCAL FILES (how to give a Kolbo tool a file from the user\'s machine): ' + LOCAL_FILE_ROUTING,
       'PROMPT CONVENTIONS (Kolbo-specific — these change the OUTPUT, not just the metadata):',
       'A. Visual DNA: passing `visual_dna_ids` is not enough — every DNA in play must ALSO be tagged inside the prompt text as `@Name`, using the DNA name (e.g. "@Kobi walks into frame"). Moodboards are referenced the same way with `#Name`. Resolve names via `list_visual_dnas` / `list_moodboards`.',
       'A2. NUMBERED REFERENCE TAGS: every attached reference must ALSO be tagged in the prompt text by its 1-based position in the array you passed — `@Image1`, `@Image2` for `reference_images` / `source_images`, `@Video1` for `reference_videos`, `@Audio1` for `reference_audio_urls`. Say what each one contributes ("@Image1 is the character reference — preserve exact face", "@Video2 defines the camera move"). An untagged attachment is silently ignored by the engine even though it was uploaded and billed. Order is the contract: position N is bound to `@ImageN`, so append new refs, never insert. `@Image\\d+` / `@Video\\d+` / `@Audio\\d+` are reserved — they are never looked up as Visual DNAs.',
@@ -252,7 +252,7 @@ function createServer(opts = {}) {
   // Social Planner: on by default (the API decides which platforms each account may use and
   // 404s for none). The hosted connector passes socialPlanner:false for accounts with no open
   // platform; stdio users can hide the tools with KOLBO_SOCIAL_PLANNER=0.
-  if (opts.socialPlanner !== false && process.env.KOLBO_SOCIAL_PLANNER !== '0') registerSocialTools(server, client);
+  if (opts.socialPlanner !== false && process.env.KOLBO_SOCIAL_PLANNER !== '0') registerSocialTools(server, client, toolOptions);
   // Meeting notes (the notetaker): on by default; the API answers 404 while the feature is off for the
   // account. The hosted connector can pass meetingNotes:false; stdio users can set KOLBO_MEETING_NOTES=0.
   if (opts.meetingNotes !== false && process.env.KOLBO_MEETING_NOTES !== '0') registerMeetingTools(server, client);
