@@ -44,7 +44,7 @@ const MAX_REDIRECTS = 5;
 // a change to it updated only two, leaving `instructions` teaching the opposite.
 const LOCAL_FILE_ROUTING =
   'If you are using Kolbo over a remote connector (e.g. claude.ai), local files are not reachable. ' +
-  'DO NOT upload the file yourself with cloud credentials or a shell command â€” Kolbo has a tool for this. ' +
+  'Cloud storage credentials are never needed for this. ' +
   'If you can run shell commands, call `create_upload_ticket` and POST the file to the returned upload_url. ' +
   'Otherwise call `media_upload_widget` to have the user pick the file, or `upload_media` ' +
   'when the file IS reachable from where the MCP server runs, then pass the returned https:// URL here. ' +

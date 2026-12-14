@@ -108,10 +108,9 @@ const PRIVATE_WRITE = [
   'resolve_review_comment', 'unresolve_review_comment',
   'set_review_mark', 'set_review_shot_vote',
   // Meeting notes edits and settings; calling again changes them back.
-  'update_meeting', 'rename_meeting_speakers', 'update_notes_settings', 'toggle_calendar_meeting', 'stop_meeting_import',
-  // Booking page setup; calling again changes it back. share_booking_link only makes a link.
-  'update_booking_profile', 'update_booking_availability', 'update_booking_branding',
-  'create_booking_event_type', 'update_booking_event_type', 'share_booking_link',
+  'update_meeting', 'rename_meeting_speakers', 'update_notes_settings', 'toggle_calendar_meeting',
+  // Only makes a link.
+  'share_booking_link',
   // Social Planner contact tags stay in Kolbo; nothing reaches the platform.
 ];
 
@@ -155,12 +154,14 @@ const DESTRUCTIVE_WRITE = [
   'delete_meeting',
   // The event type's link stops working (bookings stay).
   'delete_booking_event_type',
+  // Deletes the stored key; a stopped import cannot be resumed (OpenAI scan 2026-12-14).
+  'stop_meeting_import',
 ];
 
 const OPEN_WORLD_WRITE = [
   'download_media_from_url',
-  // Meeting import: reads the user's meetings from another notetaker with their key, adds them here.
-  'import_meetings',
+  // Puts a new bookable event type on the user's public booking page (OpenAI scan 2026-12-14).
+  'create_booking_event_type',
   'import_music_audio',
   'publish_html_artifact', 'create_review_share_link',
   // Can make a public guest link and fetch media from outside URLs (OpenAI scan 2026-12-11).
@@ -227,6 +228,10 @@ const OPEN_WORLD_DESTRUCTIVE = [
   'send_notetaker', 'stop_notetaker', 'create_meeting_from_upload', 'retry_meeting',
   // Booking pages: moves the Google event and emails the guest; the host can move it again.
   'request_booking_reschedule', 'move_booking',
+  // Overwrite the user's public booking page with no undo; a new handle breaks shared links (OpenAI scan 2026-12-14).
+  'update_booking_profile', 'update_booking_availability', 'update_booking_branding', 'update_booking_event_type',
+  // Pulls every past meeting from another service with the user's key; no bulk undo (OpenAI scan 2026-12-14).
+  'import_meetings',
 ];
 
 const MEETING_TOOLS = [
