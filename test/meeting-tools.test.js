@@ -133,9 +133,9 @@ test('descriptions name the product, the price and the notes language', () => {
   }
 });
 
-test('a 404 explains the feature may be off for the account', async () => {
+test('a 404 points at the connected account, not at the feature being off', async () => {
   const { run } = harness(() => { const e = new Error('Not found'); e.status = 404; throw e; });
-  await assert.rejects(run('get_meeting_minutes'), new RegExp(`${PRODUCT} is not turned on`));
+  await assert.rejects(run('get_meeting_minutes'), (e) => /check_credits shows which account/.test(e.message) && !/not turned on/.test(e.message));
 });
 
 test('registration, safety hints, widget and the meetingNotes switch', () => {

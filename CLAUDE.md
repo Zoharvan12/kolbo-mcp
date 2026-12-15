@@ -130,7 +130,7 @@ claude.ai (web)     → HTTPS → api.kolbo.ai/mcp (OAuth) → createServer({ ap
 
 Kolbo Review uses `ui://kolbo/review.html` (`src/apps/widgets/review.js`) on `create_review_asset`, `get_review_asset`, `add_review_version` and `list_review_assets`: a player with note markers where the user posts timestamped notes, replies, resolves and sets status in chat. Every write goes through the existing review tools via `callTool`; voice memos and drawings stay in the app. Review results carry `open_url` (owner app link) beside the guest `share_url`.
 
-`check_credits` uses `ui://kolbo/credits.html` on widget hosts, showing a snapshot of total, plan, credit-pack, and redemption credits. Its structured payload includes the full `credits` object; text-only hosts keep the original text response.
+`check_credits` uses `ui://kolbo/credits.html` on widget hosts, showing a snapshot of total, plan, credit-pack, and redemption credits. Its structured payload includes the full `credits` object; text-only hosts keep the original text response. Both name the connected account's email, so an agent holding several Kolbo connections can tell them apart.
 
 Tool results render as branded, live-updating mini-apps inside claude.ai and Claude
 Desktop (MCP Apps / SEP-1865). Full design: `docs/APPS-DESIGN.md`. Rules:

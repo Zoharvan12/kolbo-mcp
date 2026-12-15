@@ -478,15 +478,17 @@ function registerModelTools(server, client, options = {}) {
   // ─── check_credits ─────────────────────────────────────────
   server.tool(
     'check_credits',
-    'Check your remaining Kolbo credit balance.',
+    'Check your remaining Kolbo credit balance, and which Kolbo account (email) this connection is signed in to.',
     {},
     async () => {
       const result = await client.get('/v1/account/credits');
 
-      const text = `Credit Balance:\n- Total: ${result.credits.total}\n- Plan credits: ${result.credits.plan_credits}\n- Credit pack: ${result.credits.credit_pack}\n- Redemption: ${result.credits.redemption}`;
+      const email = result.account?.email;
+      const text = `${email ? `Account: ${email}\n` : ''}Credit Balance:\n- Total: ${result.credits.total}\n- Plan credits: ${result.credits.plan_credits}\n- Credit pack: ${result.credits.credit_pack}\n- Redemption: ${result.credits.redemption}`;
       return ui() ? uiResult(UI.credits, text, {
         widget: 'credits',
         credits: result.credits,
+        ...(email && { account: { email } }),
       }) : { content: [{ type: 'text', text }] };
     }
   );

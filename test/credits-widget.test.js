@@ -25,3 +25,13 @@ test('check_credits preserves text and provides complete balance data to widget 
   assert.deepEqual(results[1].structuredContent.credits, credits);
   assert.equal(results[1]._meta['ui/resourceUri'], versionedUri(UI.credits));
 });
+
+test('check_credits names the connected account', async () => {
+  const client = { get: async () => ({ account: { email: 'me@example.com' }, credits: { total: 1, plan_credits: 1, credit_pack: 0, redemption: 0 } }) };
+  const server = new McpServer({ name: 'credits-test', version: '1.0' });
+  registerModelTools(server, client, { apps: true });
+  const r = await server._registeredTools.check_credits.handler({});
+  assert.match(r.content[0].text, /^Account: me@example\.com\nCredit Balance:/);
+  assert.deepEqual(r.structuredContent.account, { email: 'me@example.com' });
+  await server.close();
+});

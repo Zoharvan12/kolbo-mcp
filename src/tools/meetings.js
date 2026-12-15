@@ -75,16 +75,17 @@ function transcriptText(transcript, speakers) {
   return (transcript || []).map(seg => `[${clock(seg.start)}] ${names.get(seg.speaker) || seg.speaker || 'Speaker'}: ${seg.text || ''}`).join('\n');
 }
 
-// 404 on these routes means the meeting is not the caller's, or the feature is off for the account.
+// 404 = no such meeting on this account. The feature being off is 403 FEATURE_NOT_ENABLED, whose
+// message already names the connected account.
 async function call(fn) {
   try { return unwrap(await fn()); } catch (err) {
-    if (err && err.status === 404) err.message = `${err.message} (${PRODUCT} answers "not found" when the meeting does not exist or ${PRODUCT} is not turned on for this account yet.)`;
+    if (err && err.status === 404) err.message = `${err.message} (No such item on the connected Kolbo account. If the user can see it in the app, they may be signed in there with a different account: check_credits shows which account is connected here.)`;
     throw err;
   }
 }
 
 // ─── booking page helpers ─────────────────────────────────────
-const BOOKING_GATE = 'Booking pages are in beta: the API answers "not found" until they are on for the account, and CALENDAR_NOT_CONNECTED until Google Calendar is connected in Kolbo.';
+const BOOKING_GATE = 'Booking pages are in beta: the API answers FEATURE_NOT_ENABLED until they are on for the account, and CALENDAR_NOT_CONNECTED until Google Calendar is connected in Kolbo.';
 // Every link comes twice (meet + app); the short meet.kolbo.ai one is the product's link (agents gave out the app one).
 const LINK_RULE = 'Links come as meet (meet.kolbo.ai/...) and app (app.kolbo.ai/book/...): always give people the meet link.';
 const WEEKDAYS = ['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat'];
