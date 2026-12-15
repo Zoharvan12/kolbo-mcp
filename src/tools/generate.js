@@ -879,7 +879,7 @@ function registerGenerateTools(server, client, options = {}) {
       lyrics: z.string().optional().describe('Custom lyrics for the song. If omitted, lyrics are generated automatically from the prompt unless instrumental is true.'),
       vocal_gender: z.string().optional().describe('Preferred vocal gender: "male" or "female". Only applies when instrumental is false.'),
       negative_tags: z.string().optional().describe('Styles / sounds to EXCLUDE, comma-separated (e.g. "heavy metal, screaming, distortion"). Suno.'),
-      duration_seconds: z.number().optional().describe('Target song length in seconds. Length-capable models: ElevenLabs Music (up to 600s) Suno v6 / v6 Wild (10-360s, Custom Mode only) and Mureka V9.5 (120-300s). Suno v6 Mini does NOT honour it - it returns ~200s whatever you ask, so the control is not offered there. Omit for the model default (Suno picks its own natural length).'),
+      duration_seconds: z.number().optional().describe('Target song length in seconds. Length-capable models: ElevenLabs Music (up to 600s) Suno v6.1 / v6.1 Wild / v6 / v6 Wild (10-360s, Custom Mode only) and Mureka V9.5 (120-300s). Suno v6 Mini does NOT honour it - it returns ~200s whatever you ask, so the control is not offered there. Omit for the model default (Suno picks its own natural length).'),
       enhance_prompt: z.boolean().optional().describe('Enhance the prompt. Default: false — only pass true if the user explicitly asks to enhance/improve the prompt.'),
       preset_id: z.string().optional().describe('Preset ID from list_presets type="music" to apply a saved music style preset.'),
       // ── Suno fine controls ──
@@ -1061,8 +1061,8 @@ function registerGenerateTools(server, client, options = {}) {
     title: z.string().optional().describe('Title for the result. Generated if omitted.'),
     instrumental: z.boolean().optional().describe('Produce instrumental only, no vocals. Default: false'),
     lyrics: z.string().optional().describe('Custom lyrics. Omit to have them generated, or set instrumental.'),
-    model: z.string().optional().describe('Model identifier. Omit for the Suno default (suno-v6). Options: list_models type="music_gen" (e.g. suno-v6, suno-v6-wild, suno-v5.5, suno-v5, suno-v4.5plus).'),
-    duration_seconds: z.number().min(10).max(360).optional().describe('Target length of the RESULT in seconds (10-360). Extend: the whole song, source included; Kolbo adds song sections so it runs that long (omit = about 3 minutes). Cover: honoured on suno-v6 / suno-v6-wild; omit to keep the source length.'),
+    model: z.string().optional().describe('Model identifier. Omit for the Suno default (suno-v6.1). Options: list_models type="music_gen" (e.g. suno-v6.1, suno-v6.1-wild, suno-v6, suno-v6-wild).'),
+    duration_seconds: z.number().min(10).max(360).optional().describe('Target length of the RESULT in seconds (10-360). Extend: the whole song, source included; Kolbo adds song sections so it runs that long (omit = about 3 minutes). Cover: honoured on suno-v6.1 / suno-v6.1-wild / suno-v6 / suno-v6-wild; omit to keep the source length.'),
     negative_tags: z.string().max(1000).optional().describe('Styles / sounds to EXCLUDE, comma-separated.'),
     vocal_gender: z.string().optional().describe('"male" or "female".'),
     style_weight: z.number().min(0).max(1).optional().describe('How strongly the style is applied, 0-1.'),
@@ -1147,7 +1147,7 @@ function registerGenerateTools(server, client, options = {}) {
 
   server.tool(
     'cover_music',
-    'Re-record an existing track in a new style, keeping its musical identity — a lo-fi cover of a rock song, an acoustic take on an electronic track. Pass audio_url (with rights_confirmed) or an upload_id from import_music_audio. The source is capped at 2 minutes (trimmed). duration_seconds sets the result length on suno-v6 / suno-v6-wild; omit to keep the source length. All Suno fine controls (negative_tags, vocal_gender, weights, variety, persona / singing voice) apply. Returns the final audio URL when complete.',
+    'Re-record an existing track in a new style, keeping its musical identity — a lo-fi cover of a rock song, an acoustic take on an electronic track. Pass audio_url (with rights_confirmed) or an upload_id from import_music_audio. The source is capped at 2 minutes (trimmed). duration_seconds sets the result length on suno-v6.1 / suno-v6.1-wild / suno-v6 / suno-v6-wild; omit to keep the source length. All Suno fine controls (negative_tags, vocal_gender, weights, variety, persona / singing voice) apply. Returns the final audio URL when complete.',
     { ...musicSourceFields },
     async (args) => runMusicSourceOp('/v1/generate/music/cover', 'cover_music', args)
   );
