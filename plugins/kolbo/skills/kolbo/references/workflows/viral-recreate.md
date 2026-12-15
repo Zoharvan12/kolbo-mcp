@@ -132,7 +132,7 @@ Never call a take "works" and recommend locking it on your own read. Show only t
 - Grain, tape or VHS texture goes on as a post filter.
 - Music goes in the edit, not the takes. Use music the user has the rights to on every platform they post to.
 - **Music follows the class from step 1.** A `generator bed` reference: no music; deliver take audio only. An `added track` reference: make an instrumental with `generate_music` from the decoded genre, instruments and tempo. Don't fall back to generic stock music for a viral cut; it reads as an ad. For the closest match:
-  - split the reference with `separate_audio_stems` (mode `full`), then either `cover_music` of its music stem (it can return 2+ minutes, so trim the opening) or `generate_music` on Suno V6 with the stem in `reference_audios`;
+  - split the reference with `separate_audio_stems` (mode `full`), then either `cover_music` of its music stem (it can return 2+ minutes, so trim the opening) or `generate_music` on Suno V6.1 with the stem in `reference_audios`;
   - `cover_music` needs the user to confirm they hold the rights to the source. A third-party reel's track is not theirs, so ask before covering it and never set that confirmation on their behalf.
 - **Mix the music low under voices:** about 18–22 dB under the dialogue, EQ'd out of the voice band (cut roughly 1–4 kHz, high-pass the lows).
 - **Post the same music cut on every platform.** A version stripped to take audio for some platforms loses the timing the reel was cut to. If one platform needs different music for rights reasons, re-cut to that track rather than posting silence under the original edit.
