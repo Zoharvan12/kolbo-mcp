@@ -134,7 +134,7 @@ The SYNCI tools (`synci_search` / `synci_browse` / `synci_facets` / `synci_track
 
 ## Download a public video or audio page
 
-For a YouTube, Instagram, TikTok, Facebook, X or other supported public media page, call `download_media_from_url`. Use `output_type: "video"` (default) for MP4 or `"audio"` for MP3; choose an optional resolution through `quality`. This is a download, not AI generation. Maximum output size is 500 MB.
+For an Instagram, TikTok, Facebook, X or other supported public media page, call `download_media_from_url`. YouTube links are not supported: ask the user to upload the video file (`analyze_video` can still watch a YouTube link). Use `output_type: "video"` (default) for MP4 or `"audio"` for MP3; choose an optional resolution through `quality`. This is a download, not AI generation. Maximum output size is 500 MB.
 
 Keep the returned `job_id`. Check `get_download_status` at reasonable intervals (at least two seconds); never use `get_generation_status` for these jobs or start another download while the first is pending. Only `completed` means the returned `resultUrl` is ready. Use `cancel_download` if the user cancels. Do not repeatedly retry unavailable/private media.
 
