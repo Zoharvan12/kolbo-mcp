@@ -72,7 +72,7 @@ function registerMediaTools(server, client, options = {}) {
   registerLargeUploadTools(server, client);
 
   server.tool('download_media_from_url',
-    'Download a public YouTube, Instagram, TikTok, Facebook, X or other supported media page through Kolbo servers. Use this for social page URLs; upload_media is for existing files or direct file URLs. Returns an asynchronous download job, NOT a finished file. Call get_download_status with job_id until terminal; do not use get_generation_status or resubmit while pending. Completed video output is one MP4 with its expected audio, audio output is MP3, maximum 500 MB. Returns a cloud URL, not a local filesystem path. Private/login-restricted or unavailable media may fail.',
+    'Download a public Instagram, TikTok, Facebook, X or other supported media page through Kolbo servers. YouTube links are not supported and are refused: ask the user to upload the video file instead (analyze_video can still watch a YouTube link). Use this for social page URLs; upload_media is for existing files or direct file URLs. Returns an asynchronous download job, NOT a finished file. Call get_download_status with job_id until terminal; do not use get_generation_status or resubmit while pending. Completed video output is one MP4 with its expected audio, audio output is MP3, maximum 500 MB. Returns a cloud URL, not a local filesystem path. Private/login-restricted or unavailable media may fail.',
     { url: z.string().url(), quality: z.enum(['best','2160','1440','1080','720','480','360']).optional(), output_type: z.enum(['video','audio']).optional() },
     async ({ url, quality = 'best', output_type = 'video' }) => {
       const result = await client.post('/v1/downloads', { url, quality, outputType: output_type });

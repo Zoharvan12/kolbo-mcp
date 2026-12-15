@@ -11,11 +11,11 @@ test('URL download tools submit once and use dedicated status/cancellation route
   }]));
   registerMediaTools({ tool(name, description, schema, handler) { tools.set(name, { description, schema, handler }); } }, client);
   const start = tools.get('download_media_from_url');
-  const result = JSON.parse((await start.handler({ url: 'https://youtube.com/watch?v=fixture' })).content[0].text);
+  const result = JSON.parse((await start.handler({ url: 'https://vimeo.com/1' })).content[0].text);
   assert.equal(result.job_id, 'job-1');
   assert.equal(result.next_tool, 'get_download_status');
   assert.equal(result.status, 'pending');
-  assert.deepEqual(calls[0], { method: 'post', args: ['/v1/downloads', { url: 'https://youtube.com/watch?v=fixture', quality: 'best', outputType: 'video' }] });
+  assert.deepEqual(calls[0], { method: 'post', args: ['/v1/downloads', { url: 'https://vimeo.com/1', quality: 'best', outputType: 'video' }] });
   await tools.get('get_download_status').handler({ job_id: 'job/1' });
   await tools.get('cancel_download').handler({ job_id: 'job-1' });
   assert.equal(calls[1].args[0], '/v1/downloads/job%2F1');
