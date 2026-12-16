@@ -27,6 +27,8 @@ function registerBrainTools(server, client) {
         project_id: b.projectId, project_name: b.projectName, can_edit: b.canEdit,
         profile: b.profile || '', rules: (b.rules || []).map(ruleView), about_you_rules: (b.globalRules || []).map(ruleView),
         cast: (b.cast || []).map((c) => ({ id: c.id, name: c.name, type: c.type })),
+        ...(b.brandRules?.length ? { brand_rules: b.brandRules.map(ruleView) } : {}),
+        ...(b.playbooks?.length ? { playbooks: b.playbooks.map((p) => ({ kind: p.kind, slug: p.slug, name: p.name, description: p.description, enabled: p.enabled !== false })) } : {}),
       });
     }
   );

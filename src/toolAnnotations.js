@@ -34,7 +34,7 @@ const READ_ONLY = [
   'list_project_assets',
   'list_project_transfers', 'list_visual_dna_transfers',
   'list_session_generations',
-  'list_agents', 'list_skills', 'list_docs', 'get_doc',
+  'list_agents', 'list_skills', 'read_kolbo_skill', 'list_docs', 'get_doc',
   'get_review_storage_usage', 'list_review_assets', 'get_review_asset',
   'list_review_collections', 'list_review_comments', 'list_review_share_links',
   'get_review_grading', 'get_review_comment_mask', 'get_review_shot_votes',

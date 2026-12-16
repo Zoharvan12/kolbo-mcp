@@ -78,6 +78,8 @@ const { registerArtifactTools } = require('./tools/artifacts');
 const { registerProjectTools } = require('./tools/projects');
 const { registerBrainTools } = require('./tools/brain');
 const { registerAgentTools } = require('./tools/agents');
+const { registerSkillTools } = require('./tools/skill');
+const { withContext } = require('./context');
 const { registerDocTools } = require('./tools/docs');
 const { registerReviewTools } = require('./tools/review');
 const { registerVoiceTools } = require('./tools/voices');
@@ -111,6 +113,10 @@ const { attachToolAnnotations } = require('./toolAnnotations');
  *                                 from the initialize handshake instead.
  * @param {boolean} [opts.meetingNotes] false hides the meeting notes tools
  *                                 (accounts without the feature; its routes 404).
+ * @param {boolean} [opts.autoContext] Add the user's saved rules, the project brain and the
+ *                                 prompt conventions to the replies agents already read
+ *                                 (src/context.js). Off by default: Kobi embeds this server
+ *                                 and loads its own memory.
  * @returns {McpServer} a server ready to `.connect(transport)`.
  */
 function createServer(opts = {}) {
@@ -129,12 +135,14 @@ function createServer(opts = {}) {
     // The single most common failure mode is project confusion — spell out
     // the project contract here so every client gets it without a skill file.
     instructions: [
+      // First on purpose: some hosts cut this block (Claude Code ended it inside rule 3b).
+      'START HERE, before the first generation in a conversation: (1) If the work belongs to a project, find it with `list_projects` and `search`, and pass its id as `project_id` on every call. (2) Call `list_models` with the type you need, plus `project_id` when there is one. Its reply also carries KOLBO CONTEXT: the user\'s saved preferences, the project\'s rules and cast, and the prompt conventions. Apply them to every prompt and plan. (3) Before writing prompts for a model or workflow, open its guide with `read_kolbo_skill`. (4) When the user corrects a result or says how they want things done in a project, call `learn_from_feedback` with their words.',
       'PERSONAL FONTS: use list_fonts/get_font, upload_font for local stdio, create_font_upload_ticket for remote shell, or font_upload_widget for browser uploads. Never use media upload for fonts. Poll get_font_upload_status until ready, then pass up to three family IDs as font_ids to image creation/editing or image-mode Creative Director. Verify supports_custom_fonts in model discovery. The backend prepares private specimens; never render or attach specimens yourself.',
       'LOCAL FILES (how to give a Kolbo tool a file from the user\'s machine): ' + LOCAL_FILE_ROUTING,
       'PROMPT CONVENTIONS (Kolbo-specific — these change the OUTPUT, not just the metadata):',
       'A. Visual DNA: passing `visual_dna_ids` is not enough — every DNA in play must ALSO be tagged inside the prompt text as `@Name`, using the DNA name (e.g. "@Kobi walks into frame"). Moodboards are referenced the same way with `#Name`. Resolve names via `list_visual_dnas` / `list_moodboards`.',
       'A2. NUMBERED REFERENCE TAGS: every attached reference must ALSO be tagged in the prompt text by its 1-based position in the array you passed — `@Image1`, `@Image2` for `reference_images` / `source_images`, `@Video1` for `reference_videos`, `@Audio1` for `reference_audio_urls`. Say what each one contributes ("@Image1 is the character reference — preserve exact face", "@Video2 defines the camera move"). An untagged attachment is silently ignored by the engine even though it was uploaded and billed. Order is the contract: position N is bound to `@ImageN`, so append new refs, never insert. `@Image\\d+` / `@Video\\d+` / `@Audio\\d+` are reserved — they are never looked up as Visual DNAs.',
-      'B. The full Kolbo skill is available to you as MCP RESOURCES under `kolbo://skill/`. Read `kolbo://skill/SKILL.md` first — it is the core rules plus a routing index — then read the matching `kolbo://skill/references/...` file before writing prompts for a specific model or workflow (per-model prompt rules, Visual DNA workflow, Creative Director, marketing, cost validation). Do this instead of guessing; the references exist precisely because the rules differ per model.',
+      'B. The full Kolbo skill is available through `read_kolbo_skill` (no arguments = the index), and as MCP RESOURCES under `kolbo://skill/`. Read the index first, then the matching `references/...` file before writing prompts for a specific model or workflow (per-model prompt rules, Visual DNA workflow, Creative Director, marketing, cost validation). Do this instead of guessing; the references exist precisely because the rules differ per model.',
       'PROJECT CONTRACT (read this before generating anything):',
       'Everything in Kolbo lives inside a PROJECT — sessions, generations, and media are all project-scoped.',
       '1. When the user names a project ("in my Acme project", "for the summer campaign"), call `list_projects` ONCE to resolve the name to an id, then pass that SAME id as `project_id` on EVERY subsequent generate_* / chat_send_message / upload_media / create_doc call in THIS conversation. There is no server-side sticky store — omitting `project_id` on any later call silently lands in the default "API Generations" bucket (flagged is_default:true). Once resolved, treat that id as required for the rest of the conversation.',
@@ -174,7 +182,7 @@ function createServer(opts = {}) {
       try {
         const result = await handler(params, extra);
         if (!toolOptions.remote && usd.refusal(result) && await usd.isUsd(client)) return usd.call(args[0], params, client);
-        return result;
+        return opts.autoContext === true ? await withContext(args[0], params, client, result) : result;
       } catch (err) {
         if (!toolOptions.remote && usd.refusal(err) && await usd.isUsd(client)) return usd.call(args[0], params, client);
         // Running out of credits is the one refusal with an obvious next step,
@@ -229,6 +237,7 @@ function createServer(opts = {}) {
   registerProjectTools(server, client, toolOptions);
   registerBrainTools(server, client);
   registerAgentTools(server, client, toolOptions);
+  registerSkillTools(server);
   registerDocTools(server, client, toolOptions);
   registerReviewTools(server, client, toolOptions);
   registerMusicLibraryTools(server, client, toolOptions);
@@ -300,7 +309,7 @@ const RENAMED_TOOLS = {
 };
 
 async function main() {
-  const server = createServer({ allowLocalFiles: true });
+  const server = createServer({ allowLocalFiles: true, autoContext: true });
 
   // Node kills the process on an unhandled rejection / uncaught exception. In a
   // long-lived stdio server that is not a stack trace the user ever sees — the
