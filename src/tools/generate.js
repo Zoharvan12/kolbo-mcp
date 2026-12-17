@@ -2380,15 +2380,16 @@ function registerGenerateTools(server, client, options = {}) {
       prompt: z.string().optional().describe('Text description of the desired restyle / transformation. Required by most video-to-video models; omit for prompt-less models (VEED Subtitles, Act Two, Wan Animate, Kling Motion Control, kolbo-morphious-*, higgsfield-genjutsu-motion-transfer, higgsfield-genjutsu-object-swap).'),
       model: z.string().optional().describe('Model identifier. Use list_models type="video_to_video" to see options and check max_images / max_videos / max_elements / max_video_duration per model. Pick a SPECIFIC model — do NOT omit (omitting = Smart Select auto-pick, which we avoid); call list_models for this type and choose the model that best fits the user\'s intent.'),
       aspect_ratio: z.string().optional().describe(aspectRatioDescribe() + ' Default: matches source.'),
-      duration: z.number().optional().describe('Output duration in seconds. Must be in `supported_durations` from list_models, OR within `min_output_duration`-`max_output_duration`. When the model publishes `elements_input_plus_output_max_seconds` (Wan 3.0 / Wan 3.0 Prime video-to-video: 30), source-video seconds + duration must stay within it — a 15s source leaves at most 15s of output, 10s leaves 20s. Exceeding it is a deterministic 400. Default: matches source'),
+      duration: z.number().optional().describe('Output duration in seconds. Muse Video 2 accepts 4–30 whole seconds, default 5. Must be in `supported_durations` from list_models, OR within `min_output_duration`-`max_output_duration`. When the model publishes `elements_input_plus_output_max_seconds` (Wan 3.0 / Wan 3.0 Prime video-to-video: 30), source-video seconds + duration must stay within it — a 15s source leaves at most 15s of output, 10s leaves 20s. Exceeding it is a deterministic 400. Default: matches source'),
       enhance_prompt: z.boolean().optional().describe('Enhance the prompt. Default: false — only pass true if the user explicitly asks to enhance/improve the prompt.'),
       visual_dna_ids: z.array(z.string()).optional().describe('Array of Visual DNA profile IDs to apply for character/style consistency. **Cap: pass at most `max_visual_dna` IDs from list_models for the chosen model; if `supports_visual_dna: false`, DNA is silently ignored.**'),
       style_id: z.string().optional().describe('Morphious Styles only (kolbo-morphious-motion or kolbo-morphious-swap; Standard only, the Lite modes refuse a style): id of a look from list_morphious_styles (Kolbo catalog or a custom style the user made). Restyles the WHOLE video in that look; the style counts as reference image 1, so no reference_images are needed. Prompt optional.'),
       draft: z.boolean().optional().describe('Special Draft mode. True forces 480p Draft even if resolution says 1080p; false selects regular video. Only supported when list_models advertises draft capabilities. For Seedance 2.5 editing use model seedance-2-5-video-to-video with generate_video_from_video; the source duration and aspect ratio are preserved. Uses ordinary credits; finalize through draft_quote then draft_enhance.'),
       resolution: z.string().optional().describe('Video resolution or named tier: read supported_resolutions from list_models. For Seedance 2.5 Draft use resolution="480p-draft" on the matching public model: seedance-2-5 for creation, seedance-2-5-video-to-video for editing. Plain "480p" generates regular video, NOT Draft. Finalize an actual draft with video_tools operation="draft_quote" then "draft_enhance".'),
       reference_images: z.array(z.string()).optional().describe('Array of reference image URLs for models that support additional image inputs. **Cap: pass at most `max_images` URLs from list_models — if `max_images === 0` the model does not accept image refs.** Examples: character reference images for Kling O1/O3, style reference for Aleph/gen4_aleph, character image for WAN VACE video-edit.'),
+      reference_audio_urls: z.array(z.string().url()).max(5).optional().describe('Muse Video 2 edits and continuation only. Up to 5 HTTPS voice or music URLs. Mention them as @Audio1, @Audio2 etc. Only the first 30 seconds of each are used.'),
       reference_audios: z.array(z.string()).optional().describe('Happy Wan video edit only (happy-wan-video-to-video): up to 10 reference audio URLs (wav/mp3 work on every route), each 2-45 s, 45 s in total. Validated before credits; other models reject or ignore it.'),
-      reference_videos: z.array(z.string()).optional().describe('Array of additional reference video URLs for models that support multiple video inputs. **Cap: pass at most `max_videos` URLs from list_models — if `max_videos <= 1` only the source_video is accepted.** Example: WAN 2.6 reference-to-video accepts 1–3 reference videos.'),
+      reference_videos: z.array(z.string()).optional().describe('Muse Video 2 edits allow four extra Kolbo-hosted videos, each at least 4s and 30s total including source. Continue takes only the source. Array of additional reference video URLs for models that support multiple video inputs. **Cap: pass at most `max_videos` URLs from list_models — if `max_videos <= 1` only the source_video is accepted.** Example: WAN 2.6 reference-to-video accepts 1–3 reference videos.'),
       elements: z.array(z.string()).optional().describe('Array of element image URLs. **Cap: pass at most `max_elements` URLs from list_models — if `max_elements === 0` the model does not accept elements.** Elements are style or character reference assets alongside the main video.'),
       sound_enabled: z.boolean().optional().describe('Enable (`true`) or disable (`false`) AI-generated synced audio on the output video. Honored by `sound_generation_type: "native"` models (Kling O3/V3, Veo 3.1, PixVerse V6). Omit to use `sound_enabled_by_default`. Enabling sound may apply `sound_credit_multiplier` to cost.'),
       // VEED Subtitles (model: veed/subtitles) — burns styled subtitles into the video
@@ -2422,7 +2423,7 @@ function registerGenerateTools(server, client, options = {}) {
       project_id: projectIdField,
       session_id: sessionIdField
     },
-    async ({ source_video, prompt, model, aspect_ratio, duration, keep_original_sound, last_frame_url, enhance_prompt = false, visual_dna_ids, style_id, resolution, draft, sound_enabled, reference_images, reference_videos, reference_audios, elements, preset, source_language, translation_language, srt_content, srt_file_url, vocabulary, customization, enhancement_model, target_fps, slowdown_factor, output_format, project_id, session_id }) => {
+    async ({ source_video, prompt, model, aspect_ratio, duration, keep_original_sound, last_frame_url, enhance_prompt = false, visual_dna_ids, style_id, resolution, draft, sound_enabled, reference_images, reference_videos, reference_audios, reference_audio_urls, elements, preset, source_language, translation_language, srt_content, srt_file_url, vocabulary, customization, enhancement_model, target_fps, slowdown_factor, output_format, project_id, session_id }) => {
       if (draft === true) resolution = '480p-draft';
       else if (draft === false && resolution?.endsWith('-draft')) resolution = resolution.slice(0, -6);
       model = await canonicalModelId(client, model, 'video_to_video'); // lenient id resolution ("z-image" → "z-image/turbo")
@@ -2434,7 +2435,7 @@ function registerGenerateTools(server, client, options = {}) {
       if (isUrl) {
         startResponse = await client.post('/v1/generate/video-from-video', {
           video_url: source_video, prompt, model, aspect_ratio, duration, keep_original_sound, last_frame_url, enhance_prompt, visual_dna_ids, style_id, resolution, draft, sound_enabled,
-          reference_images, reference_videos, reference_audios, elements, preset, source_language, translation_language,
+          reference_images, reference_videos, reference_audios, reference_audio_urls, elements, preset, source_language, translation_language,
           srt_content, srt_file_url, vocabulary, customization,
           enhancement_model, target_fps, slowdown_factor, output_format,
           project_id, session_id
@@ -2462,6 +2463,7 @@ function registerGenerateTools(server, client, options = {}) {
         if (sound_enabled !== undefined) form.append('sound_enabled', String(sound_enabled));
         if (reference_images) form.append('reference_images', JSON.stringify(reference_images));
         if (reference_videos) form.append('reference_videos', JSON.stringify(reference_videos));
+        if (reference_audio_urls) form.append('reference_audio_urls', JSON.stringify(reference_audio_urls));
         if (reference_audios) form.append('reference_audios', JSON.stringify(reference_audios));
         if (elements) form.append('elements', JSON.stringify(elements));
         if (keep_original_sound !== undefined) form.append('keep_original_sound', String(keep_original_sound));
@@ -2480,6 +2482,7 @@ function registerGenerateTools(server, client, options = {}) {
         prompt: prompt || (preset ? `Subtitles preset: ${preset}` : undefined),
         settings: videoSettings({ duration, resolution, draft, aspect_ratio, mode: preset ? 'subtitles' : 'restyle', enhance_prompt, visual_dna_ids }),
         reference_images: [...(reference_images || []), ...(elements || [])],
+        reference_audio: reference_audio_urls || [],
         // The source clip IS the primary reference for a restyle — showing the
         // extra references while hiding the video being transformed was backwards.
         reference_videos: [
@@ -2500,6 +2503,7 @@ function registerGenerateTools(server, client, options = {}) {
         prompt: prompt || (preset ? `Subtitles preset: ${preset}` : undefined),
         settings: videoSettings({ duration, resolution, draft, aspect_ratio, mode: preset ? 'subtitles' : 'restyle', enhance_prompt, visual_dna_ids }),
         reference_images: [...(reference_images || []), ...(elements || [])],
+        reference_audio: reference_audio_urls || [],
         reference_videos: [
           ...(isUrl ? [source_video] : []),
           ...(reference_videos || [])
