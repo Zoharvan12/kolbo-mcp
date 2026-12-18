@@ -13,6 +13,9 @@ const { modelTypeForEditOperation, assertExecutableEditModel } = require('./edit
 const { withLocalRehost, rehostLocalPaths } = require('./local-rehost');
 const { validateVideoPrompt } = require('./video-prompt');
 
+// The voice POST /v1/generate/speech uses when the call names none (kolbo-api utils/sdkVoiceId.js).
+const DEFAULT_SPEECH_VOICE = 'Sarah';
+
 // ─── Cinematic Dimensions schema (shared by generate_image + generate_image_edit) ───
 // Kolbo's "Cinema mode": eight independent photographic dimensions, each an OPTIONAL
 // preset id fetched from list_cinematic_presets. Any dimension left unset = "Auto" (the
@@ -1332,7 +1335,7 @@ function registerGenerateTools(server, client, options = {}) {
     'Convert text to speech using Kolbo AI. SCOPE: narration, voiceover, and standalone audio (ads, explainers, audiobooks, announcements). This is NOT the route for character dialogue in a film you are generating with Seedance 2/2.5 — those models PERFORM quoted dialogue natively (synced voices, lip movement, room tone), so sending scene dialogue here just adds a second, unsynced voice track. Default provider is ElevenLabs. To pick a specific voice by language/gender, call list_voices first and pass the returned voice_id (or a voice display name — both work). Every voice belongs to a provider (ElevenLabs, Cartesia, DeepDub, MiniMax, Google/Gemini, OpenAI, Zonos) and each provider exposes its own expressive/style controls below — the engine ignores any control that does not apply to the chosen voice\'s provider, so it is safe to pass only what you need. Returns the final audio URL when complete.',
     {
       text: z.string().describe('The text to convert to speech'),
-      voice: z.string().optional().describe('Voice ID or display name — MUST come from a `list_voices` result, never constructed. Google/Gemini ids in particular are not validated provider-side: an id that is not in the catalog is silently mapped to another voice (or a default one) and the audio comes back in a voice nobody asked for. Do not pattern-match a locale onto an id you saw for another language. Default: "Rachel"'),
+      voice: z.string().optional().describe('Voice ID or display name — MUST come from a `list_voices` result, never constructed. Google/Gemini ids in particular are not validated provider-side: an id that is not in the catalog is silently mapped to another voice (or a default one) and the audio comes back in a voice nobody asked for. Do not pattern-match a locale onto an id you saw for another language. Omit it for the default voice, Sarah (ElevenLabs, warm adult female); any non-ElevenLabs `model` needs an explicit voice.'),
       model: z.string().optional().describe('Model identifier. Use list_models type="text_to_speech" to see options. Default: eleven_v4 (ElevenLabs V4). To choose which ElevenLabs model speaks a given ElevenLabs voice (stock or a cloned voice), use `eleven_model` instead. ElevenLabs V4/V3 voices follow inline audio tags in the text: delivery ([whispers], [shouting], [sarcastic]), reactions ([laughs], [sighs], [clears throat]), pauses ([pause], [long pause]) and, on V4, free-form directions like [Low, steady voice, restrained urgency]. Tags are always English, even in Hebrew text. SSML such as <break> is NOT supported. Cartesia voices (stock and Cartesia clones) take square-bracket tags too, converted server-side: any emotion from the `emotion` list ([happy], [sarcastic], [sad]; lasts until the next emotion tag; acts in English text only), [laughter], [pause] / [short pause] / [long pause], [slower] / [faster] / [normal speed], [softer] / [louder] / [normal volume]. Common ElevenLabs tags are mapped ([laughs] → laughter, [warmly] → affectionate, [whispers] → softer); other brackets are dropped, never read aloud.'),
       turbo: z.boolean().optional().describe('ElevenLabs V4 voices ONLY. Turbo: faster generation at half the credits, slightly lower quality. Rejected (TURBO_UNSUPPORTED) for any voice not on ElevenLabs V4. Default false.'),
       eleven_model: z.enum(['eleven_v4', 'eleven_v3', 'eleven_multilingual_v2']).optional().describe("ElevenLabs voices ONLY (stock voices and the user's own cloned/character ElevenLabs voices). Which ElevenLabs model speaks: eleven_v4 (default for new voices, most expressive, audio tags, Stability/Similarity/Turbo), eleven_v3 (audio tags), eleven_multilingual_v2 (no audio tags; supports `style`). Omit = the voice's own default. Same price for all. Rejected with 400 ELEVEN_MODEL_UNSUPPORTED for non-ElevenLabs voices. `turbo` requires eleven_v4."),
@@ -1387,7 +1390,7 @@ function registerGenerateTools(server, client, options = {}) {
       // voice ids collapse to their last segment provider-side, so a made-up
       // "en-US-Chirp3-HD-<Name>" either speaks as some other catalog entry's
       // voice or falls back to a default one — with the card naming neither.
-      const voiceRecord = await voiceInfo(client, voice).catch(() => null);
+      const voiceRecord = await voiceInfo(client, voice || DEFAULT_SPEECH_VOICE).catch(() => null);
       const unknownVoice = voice && !voiceRecord && !/^custom_/i.test(voice)
         ? `Voice "${voice}" is not in the Kolbo voice catalog. Call list_voices and pass a voice_id it returns — an unrecognised id is NOT rejected, it is silently mapped to a different voice, so the audio will not be the voice you named.`
         : null;
@@ -1408,7 +1411,7 @@ function registerGenerateTools(server, client, options = {}) {
         tool: 'generate_speech', kind: 'audio', gen, client, model, prompt: text,
         voice: voiceRecord,
         settings: {
-          voice: voice || 'Rachel',
+          voice: voice || DEFAULT_SPEECH_VOICE,
           style: selected_style || emotion || style_instructions_preset_id || style_instructions,
           speaking_speed,
           language,
@@ -1437,7 +1440,7 @@ function registerGenerateTools(server, client, options = {}) {
         model: result.result?.model || model,
         voice: ranVoice,
         settings: {
-          voice: (ranVoice && ranVoice.name) || voice || 'Rachel',
+          voice: (ranVoice && ranVoice.name) || voice || DEFAULT_SPEECH_VOICE,
           style: selected_style || emotion || style_instructions_preset_id || style_instructions,
           speaking_speed,
           language,
