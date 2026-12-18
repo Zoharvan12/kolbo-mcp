@@ -200,7 +200,7 @@ async function main() {
   {
     const res = await jsonRequest('POST', '/v1/generate/speech', {
       text: 'hello world',
-      voice: 'Rachel'
+      voice: 'Sarah'
     });
     classifyGenerationResponse(res, 'POST /v1/generate/speech');
   }
