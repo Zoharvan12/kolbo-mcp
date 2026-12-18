@@ -5,7 +5,17 @@
 
 # Seedance 2.5 — Prompt Rules
 
-Load this file when the user wants a **Seedance 2.5** video (they said "2.5" / "25", or they need longer than 15s, more than ~10 shots, or a large cast of references). Also load `models/seedance.md` for the shared craft layer.
+Load this file when the user wants a **Seedance 2.5** video (they said "2.5" / "25", "2.6" / "26", or they need longer than 15s, more than ~10 shots, or a large cast of references). Also load `models/seedance.md` for the shared craft layer.
+
+## Seedance 2.6 (added 2026-12-18)
+
+Everything in this file applies to **Seedance 2.6** as well: the Locked Intro, the Multishot and Total lines, the reference tags, the no-music line and the language rules. Only these points differ:
+
+- **Identifiers:** `seedance-2-6` (text, first frame, first and last frame, references), `seedance-2-6-video-to-video` (edit), `seedance-2-6-extend` (continue a clip).
+- **Resolutions: 720p, 1080p and 4K.** There is no 480p and **no Draft**. To test an idea cheaply, block it on Seedance 2.5 Draft, then render the approved prompt on 2.6. 4K costs about four times 720p, so use it only when the user chose it.
+- **Prompt cap 15,000 characters**, half of 2.5. Measured 2026-12-18: an instruction on the last line was followed at 15,000 characters and ignored at 20,000. A longer prompt is not refused, its end is silently lost.
+- **Duration 4-30 s**, whole seconds. References: up to 30 images, 10 videos (30 s in total) and 10 audio clips (30 s in total). Edit and extend need a source clip of 4-30 s.
+- **Price:** read it from `list_models`. Attached videos are billed as their seconds plus the output seconds, the same as 2.5.
 
 **Kolbo MCP routing:** preserve the selected mode. `generate_video` is text-to-video; `generate_elements` composes reference assets; `generate_video_from_image` animates an opening still; `generate_first_last_frame` connects supplied opening/landing frames. Discover the compatible Seedance 2.5 variant using that tool's model type. Frames use ordinary motion/transition prose, not the Elements Locked Intro. An uploaded frame is `@Image1` (landing frame `@Image2`), never an invented DNA name.
 

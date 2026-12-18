@@ -150,11 +150,11 @@ More video operations through the tools: background removal, watermark and burne
 
 Confirm with `list_models` before naming a model, and never quote a price from memory. A model the user names always wins.
 
-- **Video:** Happy Wan (newest; first pick for dialogue and acting, several people, one take up to 45 s, real-looking vertical social clips, 2D animation), Seedance 2.5 (fights, action, film-like sound, one exact staging instruction; no Hebrew speech; cheap 480p Draft tier for testing), MAGI-2 (best value, stylised 3D, many takes on a small budget). Also current: FLUX 3 and FLUX 3 Max video, Kling 3.0, Veo 3.1, Wan 3.0, Topview T1, Sora 2. Which model won which kind of shot: `references/models/happy-wan.md`.
+- **Video:** Happy Wan (newest; first pick for dialogue and acting, several people, one take up to 45 s, real-looking vertical social clips, 2D animation), Seedance 2.5 (fights, action, film-like sound, one exact staging instruction; no Hebrew speech; cheap 480p Draft tier for testing), Seedance 2.6 (newest Seedance: fast action, up to 4K, 4 to 30 s, no Draft), MAGI-2 (best value, stylised 3D, many takes on a small budget). Also current: FLUX 3 and FLUX 3 Max video, Kling 3.0, Veo 3.1, Wan 3.0, Topview T1, Sora 2. Which model won which kind of shot: `references/models/happy-wan.md`.
 - **Images:** GPT Image 2.6 (newest GPT Image; Sunburst for precision detail, Flare for fast everyday work; also GIFs and SVG), Nano Banana 3 (newest Nano Banana: 8K, no background, mask edits, layered SVG), FLUX 3, Midjourney v8.1 (artistic concepts), MIRAGE FILM 2 (cinematic locations).
 - **Image editing:** GPT Image 2.6 edit, Nano Banana 3 edit, Grok Imagine 2.0, Meta Muse Image (up to 10 references), Qwen Image 3, P Image (cheap tests).
 - **Swap and motion in existing video:** Kolbo Morphious (Happy Wan and Magi 2 engines): Motion Transfer and Object Swap.
-- **Video edit / extend:** Happy Wan video to video, Seedance 2.5 Video Edit and Extend, MAGI-2 Video Edit, FLUX 3 Edit and Extend, Grok Imagine Extend (cheapest extend).
+- **Video edit / extend:** Happy Wan video to video, Seedance 2.6 and 2.5 Video Edit and Extend, MAGI-2 Video Edit, FLUX 3 Edit and Extend, Grok Imagine Extend (cheapest extend).
 - **Upscale:** images: Magnific (Creative for added detail, Precision for faithful), Topaz (best, expensive), P Image Upscale (fast, cheap). Video: Topaz (best, slow), Magnific Video, Flux Video Upscale, P Video Upscale.
 - **Reframe:** images: Zoom Out (most flexible). Video: LTX Reframe, Luma Ray 3.2 Reframe.
 - **Sound for video:** Kling Video to Audio (best), Mirelo SFX 2.0 (full synced sound design), Sonilo.
