@@ -147,24 +147,39 @@ if (fs.existsSync(skillMd)) {
   );
 }
 
-/* ------------------------------------ 3. one number, stated the same everywhere */
+/* --------------------------- 3. one number per model, stated the same everywhere */
 //
-// Drift usually starts as one surface being updated and the others not. Any
-// prompt-cap figure that appears anywhere must agree with every other one.
+// Drift usually starts as one surface being updated and the others not. Every
+// prompt-cap figure stated for a model must agree with every other one for it.
+//
+// Per MODEL since 2026-12-18: Seedance 2.6 takes 15,000 characters and 2.5 takes
+// 30,000, both true and both in seedance25.md. The nearest heading above a figure
+// names its model ("## Seedance 2.6 ..."); without one it is about Seedance 2.5.
 
 const CAP_RE = /prompt[^.\n]{0,40}?cap[^.\n]{0,40}?([\d,]{4,7})\s*characters/gi;
-const caps = new Map();
+const DEFAULT_CAP_MODEL = 'seedance-2-5';
+const capModel = (text, index) => {
+  const heading = [...text.slice(0, index).matchAll(/^#{1,6} .*$/gm)].pop()?.[0] || '';
+  const version = heading.match(/Seedance\s+(\d(?:\.\d)?)/i)?.[1];
+  return version ? `seedance-${version.replace('.', '-')}` : DEFAULT_CAP_MODEL;
+};
+const capsByModel = new Map(); // model identifier → Map(cap → files)
 for (const s of surfaces) {
   for (const m of s.text.matchAll(CAP_RE)) {
     const n = Number(m[1].replace(/,/g, ''));
     if (!Number.isFinite(n)) continue;
+    const model = capModel(s.text, m.index);
+    if (!capsByModel.has(model)) capsByModel.set(model, new Map());
+    const caps = capsByModel.get(model);
     if (!caps.has(n)) caps.set(n, []);
     caps.get(n).push(s.file);
   }
 }
-if (caps.size > 1) {
-  const detail = [...caps.entries()].map(([n, files]) => `    ${n} in ${files.join(', ')}`).join('\n');
-  assert.fail(`\n  CONFLICTING prompt caps stated across surfaces:\n${detail}\n`);
+for (const [model, caps] of capsByModel) {
+  if (caps.size > 1) {
+    const detail = [...caps.entries()].map(([n, files]) => `    ${n} in ${files.join(', ')}`).join('\n');
+    assert.fail(`\n  CONFLICTING prompt caps stated for ${model}:\n${detail}\n`);
+  }
 }
 
 /* ------------------------------------------- 4. the catalog is the authority */
@@ -173,13 +188,12 @@ if (caps.size > 1) {
 // agreed number is TRUE — 30,000 was perfectly consistent for months. Only the
 // live catalog settles that.
 
-// The cap the DOCS actually state, extracted above — not a constant restated
+// The caps the DOCS actually state, extracted above — not constants restated
 // here. Comparing a hardcoded copy against the catalog is theatre: the docs
 // could drift to any number and both sides of the assertion would still agree.
 // This check shipped that way for one revision, and its own regression test
 // caught it — a 12,000 in the docs passed clean.
-const DOCUMENTED_CAP = caps.size === 1 ? [...caps.keys()][0] : null;
-const CAP_MODEL = 'seedance-2-5';
+const DOCUMENTED_CAPS = [...capsByModel].map(([model, caps]) => [model, [...caps.keys()][0]]);
 
 async function verifyAgainstCatalog() {
   const Client = require('../src/client');
@@ -196,15 +210,18 @@ async function verifyAgainstCatalog() {
   const res = await client.get('/v1/models?type=elements&limit=500');
   const byId = new Map((res.models || []).map((m) => [m.identifier, m]));
 
-  const model = byId.get(CAP_MODEL);
-  if (!model) {
-    console.log(`[doctrine-parity] ${CAP_MODEL} not in the catalog right now — skipping the cap check.`);
-  } else if (DOCUMENTED_CAP === null) {
+  if (!DOCUMENTED_CAPS.length) {
     console.log('[doctrine-parity] no prompt cap stated in any surface — nothing to verify.');
-  } else {
+  }
+  for (const [id, cap] of DOCUMENTED_CAPS) {
+    const model = byId.get(id);
+    if (!model) {
+      console.log(`[doctrine-parity] ${id} not in the catalog right now — skipping its cap check.`);
+      continue;
+    }
     assert.strictEqual(
-      DOCUMENTED_CAP, model.max_prompt_length,
-      `\n  ${CAP_MODEL}: the docs state ${DOCUMENTED_CAP} characters, the catalog says ${model.max_prompt_length}.\n`
+      cap, model.max_prompt_length,
+      `\n  ${id}: the docs state ${cap} characters, the catalog says ${model.max_prompt_length}.\n`
       + '  The catalog wins. Update every surface that states it, not just the one you noticed.\n',
     );
   }
