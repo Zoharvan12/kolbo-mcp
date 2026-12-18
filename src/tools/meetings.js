@@ -191,7 +191,7 @@ function registerMeetingTools(server, client) {
 
   server.tool(
     'get_meeting',
-    `Read one ${PRODUCT} meeting: status, the notes (overview, keywords, outline with timestamps in seconds, decisions, action items with owner and due date), speakers with talk time, participants, linked or suggested project, the recording link, minutes used and credits charged. The transcript is left out (transcript_segments says how long it is): call get_meeting_transcript for it. While the notetaker is still in the call or writing notes, status is not "done"; call again later. ${LANGUAGE}`,
+    `Read one ${PRODUCT} meeting: status, the notes (overview, keywords, outline with timestamps in seconds, decisions, action items with owner and due date), speakers with talk time, participants, linked or suggested project, the recording link, the public link when it is shared, minutes used and credits charged. The transcript is left out (transcript_segments says how long it is): call get_meeting_transcript for it. While the notetaker is still in the call or writing notes, status is not "done"; call again later. ${LANGUAGE}`,
     { meeting_id: meetingId },
     async ({ meeting_id }) => {
       const r = await call(() => client.get(`/v1/meetings/${enc(meeting_id)}`)) || {};
@@ -344,6 +344,24 @@ function registerMeetingTools(server, client) {
       const r = await call(() => client.patch(`/v1/meetings/${enc(meeting_id)}`, body)) || {};
       return text({ meeting: meetingView(r.meeting || r) });
     }
+  );
+
+  server.tool(
+    'share_meeting',
+    `Make a public link to one ${PRODUCT} meeting, or change what its link shows. Anyone with the link can open it without an account. It shows the summary, the transcript and the recording unless include_transcript or include_recording is false. Calling it again keeps the same link. Use it only when the user asks to share the meeting, tell them that anyone with the link can see it, and give them the url. The meeting's notes must be ready. unshare_meeting turns the link off.`,
+    {
+      meeting_id: meetingId,
+      include_transcript: z.boolean().optional().describe('Show the transcript on the page. A new link shows it; omit to keep the current choice.'),
+      include_recording: z.boolean().optional().describe('Show the recording on the page. A new link shows it; omit to keep the current choice.'),
+    },
+    async ({ meeting_id, include_transcript, include_recording }) => text(await call(() => client.put(`/v1/meetings/${enc(meeting_id)}/share`, compact({ enabled: true, include_transcript, include_recording }))))
+  );
+
+  server.tool(
+    'unshare_meeting',
+    `Turn off the public link of a ${PRODUCT} meeting. The link stops working at once; sharing again makes a new one. get_meeting shows the current link under share.`,
+    { meeting_id: meetingId },
+    async ({ meeting_id }) => text(await call(() => client.put(`/v1/meetings/${enc(meeting_id)}/share`, { enabled: false })))
   );
 
   server.tool(

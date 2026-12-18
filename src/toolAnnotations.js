@@ -164,6 +164,8 @@ const OPEN_WORLD_WRITE = [
   'create_booking_event_type',
   'import_music_audio',
   'publish_html_artifact', 'create_review_share_link',
+  // A public page with a meeting's notes, transcript and recording.
+  'share_meeting',
   // Can make a public guest link and fetch media from outside URLs (OpenAI scan 2026-12-11).
   'create_review_album', 'blender_capture_viewport',
   // Public showcase link for a project / catalog submission.
@@ -195,7 +197,7 @@ const OPEN_WORLD_DESTRUCTIVE = [
   'cancel_booking',
   // trigger and steps replace the whole value; removed steps are gone (OpenAI scan 2026-12-11).
   'update_social_automation',
-  'share_doc', 'revoke_review_share_link', 'unpublish_project',
+  'share_doc', 'revoke_review_share_link', 'unpublish_project', 'unshare_meeting',
   // Replaces the whole story; live on the public page when the project is published.
   'update_project_story',
   'blender_apply_operations', 'blender_import_media', 'blender_render',
@@ -236,7 +238,7 @@ const OPEN_WORLD_DESTRUCTIVE = [
 
 const MEETING_TOOLS = [
   'list_meetings', 'get_meeting', 'get_meeting_transcript', 'list_upcoming_meetings', 'get_notes_settings',
-  'get_meeting_minutes', 'ask_meetings', 'draft_from_meeting', 'update_meeting', 'rename_meeting_speakers',
+  'get_meeting_minutes', 'ask_meetings', 'draft_from_meeting', 'update_meeting', 'share_meeting', 'unshare_meeting', 'rename_meeting_speakers',
   'update_notes_settings', 'toggle_calendar_meeting', 'delete_meeting', 'send_notetaker', 'stop_notetaker',
   'create_meeting_from_upload', 'retry_meeting', 'import_meetings', 'get_meeting_import', 'stop_meeting_import',
   'get_booking_page', 'check_booking_handle', 'update_booking_profile', 'update_booking_availability',
