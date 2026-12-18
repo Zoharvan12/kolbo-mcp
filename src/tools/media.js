@@ -164,7 +164,7 @@ function registerMediaTools(server, client, options = {}) {
   // Optional large-file args (filename + size_bytes + purpose) switch it to the
   // presigned multipart path: up to 5 GB, straight to storage, resumable.
   const largeArgs = {
-    purpose: z.enum(LARGE_PURPOSES).optional().describe('LARGE FILES (over 500 MB, up to 5 GB, e.g. a 4K video): what the file is for. social-publish = publish-only (temp: never in the media library, deleted 7 days after the post; pass the upload_id to publish_social_post). review / shorts-source / transcription / video-tool = persistent media library item counted in the user\'s storage. Setting it (with filename + size_bytes) returns presigned part URLs instead of a ticket.'),
+    purpose: z.enum(LARGE_PURPOSES).optional().describe('LARGE FILES (over 500 MB, up to 5 GB, e.g. a 4K video): what the file is for. social-publish = publish-only (temp: never in the media library, deleted 7 days after the post; pass the upload_id to publish_social_post). review / shorts-source / transcription / video-tool = persistent media library item counted in the user\'s storage. meeting = a meeting recording for create_meeting_from_upload, any size: kept private, not in the media library. Setting it (with filename + size_bytes) returns presigned part URLs instead of a ticket.'),
     retention: z.enum(['temp', 'persistent']).optional().describe('Optional check on purpose: temp alone means social-publish; persistent needs a purpose.'),
     filename: z.string().max(255).optional().describe('Large upload: original filename with extension.'),
     size_bytes: z.number().int().positive().optional().describe('Large upload: exact file size in bytes.'),
@@ -221,8 +221,14 @@ function registerMediaTools(server, client, options = {}) {
           purpose: purpose || (retention ? undefined : 'video-tool'), retention, filename,
           review_asset_id, review_asset_name, project_id,
         });
-        const hint = out.retention === 'temp' ? { hint: 'Pass upload_id in media_ids of publish_social_post. Not in the media library; deleted 7 days after the post.' } : {};
+        const hint = out.retention === 'temp' ? { hint: 'Pass upload_id in media_ids of publish_social_post. Not in the media library; deleted 7 days after the post.' }
+          : out.purpose === 'meeting' ? { hint: 'Pass upload_id to create_meeting_from_upload. The recording is private, not in the media library.' } : {};
         return { content: [{ type: 'text', text: JSON.stringify({ ...out, ...hint }, null, 2) }] };
+      }
+
+      // Everything below stores the file in the public media library: never a private recording.
+      if (purpose === 'meeting') {
+        throw new Error('purpose meeting needs a local file path on a local install. Otherwise use create_upload_ticket with purpose "meeting", filename and size_bytes.');
       }
 
       if (source && ownedUrl(source)) {

@@ -60,6 +60,24 @@ test('finish_large_upload routes status / complete / cancel', async () => {
   assert.equal(calls[2].method, 'delete');
 });
 
+test('a meeting recording starts as a private upload and points at create_meeting_from_upload', async () => {
+  const { tools, calls } = harness(() => ({ data: {
+    upload_id: 'm1', purpose: 'meeting', retention: 'persistent', size: 1000, part_size: 16777216, part_count: 1, parts: parts(1), parts_expire_in: 43200,
+  } }));
+  const out = JSON.parse((await tools.get('create_upload_ticket').handler({ purpose: 'meeting', filename: 'call.mp3', size_bytes: 1000 })).content[0].text);
+  assert.equal(calls[0].args[1].purpose, 'meeting');
+  assert.match(out.how_to_upload.then, /create_meeting_from_upload/);
+  assert.doesNotMatch(out.how_to_upload.then, /carries media_id/);
+});
+
+test('upload_media never puts a private recording in the public library', async () => {
+  const { tools, calls } = harness(() => ({}));
+  const upload = tools.get('upload_media').handler;
+  await assert.rejects(upload({ source: 'https://example.com/call.mp3', purpose: 'meeting' }), /create_upload_ticket/);
+  await assert.rejects(upload({ source_base64: 'AAAA', filename: 'call.mp3', purpose: 'meeting' }), /create_upload_ticket/);
+  assert.equal(calls.length, 0);
+});
+
 test('publish_social_post tells agents a large upload id is a valid media id', () => {
   const src = require('fs').readFileSync(require.resolve('../src/tools/social'), 'utf8');
   assert.match(src, /upload_id of a social-publish large upload/);
