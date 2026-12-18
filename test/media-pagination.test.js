@@ -37,6 +37,20 @@ test('list_media preserves every row in large pages for text and widget consumer
   assert.match(calls[1], /page=2/);
 });
 
+test('list_media filters by session, also on the following pages of the widget', async () => {
+  let list, schema;
+  const calls = [];
+  registerMediaTools({ tool(name, ...args) { if (name === 'list_media') { list = args.at(-1); schema = args.at(-2); } } }, {
+    async get(url) { calls.push(url); return { media: [], pagination: { page: 1, page_size: 50, total_items: 0, has_next: false } }; },
+  });
+  assert.ok(schema.session_id.isOptional());
+  const result = await list({ session_id: '6b06e6e1979bb3d025c8132d' });
+  assert.equal(calls[0], '/v1/media?session_id=6b06e6e1979bb3d025c8132d');
+  assert.equal(result.structuredContent.query.session_id, '6b06e6e1979bb3d025c8132d');
+  await list({});
+  assert.equal(calls[1], '/v1/media');
+});
+
 test('widget reaches page three when later pages omit totals and stops on has_next false', async () => {
   let list;
   registerMediaTools({ tool(name, ...args) { if (name === 'list_media') list = args.at(-1); } }, {

@@ -153,7 +153,7 @@ function registerProjectTools(server, client) {
   // ─── list_session_generations ──────────────────────────────
   server.tool(
     'list_session_generations',
-    "Read-only. Lists one session's generations. Each entry is one generation with its prompt and all of its outputs. The returned ids are the inputs of move_generations_to_session and split_session; a generation always moves with its outputs. Moving or splitting selected generations works for image, image-to-video, lipsync and video-to-video sessions; move other types whole with move_session.",
+    "Read-only. Lists one session's generations. Each entry is one generation with its prompt and all of its outputs. The returned ids are the inputs of move_generations_to_session and split_session; a generation always moves with its outputs and the uploads only it used. session.total_media_count is all media filed under the session, uploads included; list them with list_media and session_id. Moving or splitting selected generations works for image, image-to-video, lipsync and video-to-video sessions; move other types whole with move_session.",
     {
       session_id: z.string().describe('The session ObjectId to inspect.'),
       type: z.string().optional().describe('Optional session type hint to speed up the lookup. Omit if unsure.')
@@ -184,7 +184,7 @@ function registerProjectTools(server, client) {
   // ─── move_generations_to_session ───────────────────────────
   server.tool(
     'move_generations_to_session',
-    'Move SELECTED generations out of one session and into another EXISTING session — the way to merge scattered work ("put these shots into my Hero Sequence session", "these three belong with the earlier batch"). Only the chosen generations and THEIR OWN output media move; shared uploads and reference images stay with the source session, so nothing another generation still depends on is dragged away. The destination must be a session of the SAME kind, and may live in a different project as long as you can edit both. Get the generation ids from `list_session_generations` and the destination id from `list_sessions`. Running generations cannot be moved — wait for them to finish.',
+    'Move SELECTED generations out of one session and into another EXISTING session — the way to merge scattered work ("put these shots into my Hero Sequence session", "these three belong with the earlier batch"). The chosen generations move with their outputs and the uploads and reference files they used. A file that a generation left behind still uses stays in the source session and leaves with the last generation that uses it. The destination must be a session of the SAME kind, and may live in a different project as long as you can edit both. Get the generation ids from `list_session_generations` and the destination id from `list_sessions`. Running generations cannot be moved — wait for them to finish.',
     {
       session_id: z.string().describe('Source session ObjectId — the session the generations are in now.'),
       generation_ids: z.array(z.string()).describe('Generation ids to move, from `list_session_generations`. Whole entries only.'),
@@ -216,7 +216,7 @@ function registerProjectTools(server, client) {
   // ─── split_session ─────────────────────────────────────────
   server.tool(
     'split_session',
-    'Carve selected generations out of a session into a BRAND NEW named session, atomically. Use when one session has grown into several distinct pieces of work ("separate the product shots from the lifestyle ones", "give the approved takes their own session"). Creates the new session and moves the chosen generations plus their output media into it in one transaction — nothing half-lands. The new session goes in the same project unless you pass `project_id`. Get the generation ids from `list_session_generations` first.',
+    'Carve selected generations out of a session into a BRAND NEW named session, atomically. Use when one session has grown into several distinct pieces of work ("separate the product shots from the lifestyle ones", "give the approved takes their own session"). Creates the new session and moves the chosen generations into it, with their outputs and the uploads and reference files they used (a file that a generation left behind still uses stays), in one transaction — nothing half-lands. The new session goes in the same project unless you pass `project_id`. Get the generation ids from `list_session_generations` first.',
     {
       session_id: z.string().describe('Source session ObjectId to split.'),
       generation_ids: z.array(z.string()).describe('Generation ids to move into the new session, from `list_session_generations`.'),
@@ -546,7 +546,7 @@ function registerProjectTools(server, client) {
       const text = JSON.stringify({
         sessions,
         pagination: result.pagination || null,
-        _hint: 'Each row has project_id — pass it on every later generate/chat/upload in this conversation. Empty leftover sessions after a move: delete_session.'
+        _hint: 'Each row has project_id — pass it on every later generate/chat/upload in this conversation. Empty leftover sessions after a move: delete_session (its media files stay in the library).'
       }, null, 2);
 
       return listResult(text, {
@@ -588,7 +588,7 @@ function registerProjectTools(server, client) {
 
   server.tool(
     'delete_session',
-    'Soft-delete a session (trash). Use for empty leftover sessions after `move_session` / `move_generations_to_session` / `split_session`, or when the user asks to remove a session. Does not permanently wipe media on its own — restore with `restore_session` if they change their mind.',
+    'Soft-delete a session (trash). Use for empty leftover sessions after `move_session` / `move_generations_to_session` / `split_session`, or when the user asks to remove a session. Its media files are NOT deleted: they stay in the media library, so an emptied session is safe to delete even if its total_media_count is above 0. Restore with `restore_session` if they change their mind.',
     {
       session_id: z.string().describe('Session ObjectId from `list_sessions`.'),
       type: z.string().optional().describe('Optional session type hint to speed up the lookup. Omit if unsure.')
