@@ -13,6 +13,8 @@
  *                    publish_social_post.
  *   review, shorts-source, transcription, video-tool = persistent: a media library
  *                    item the user owns, counted against their storage.
+ *   meeting        = a meeting recording for create_meeting_from_upload: private storage, never a
+ *                    media library item or a public link; deleted after 7 days if no meeting uses it.
  */
 const fs = require('fs');
 const path = require('path');
@@ -20,7 +22,7 @@ const https = require('https');
 const { z } = require('zod');
 const { assertLocalPathAllowed } = require('../localPathPolicy');
 
-const LARGE_PURPOSES = ['social-publish', 'review', 'shorts-source', 'transcription', 'video-tool'];
+const LARGE_PURPOSES = ['social-publish', 'review', 'shorts-source', 'transcription', 'video-tool', 'meeting'];
 const PART_PAGE = 25;
 const PARALLEL_PARTS = 4;
 const PART_RETRIES = 4;
@@ -34,7 +36,7 @@ function resolvePurpose({ purpose, retention }) {
     return purpose;
   }
   if (retention === 'temp') return 'social-publish';
-  throw new Error('Large uploads need a purpose: social-publish (temp), review, shorts-source, transcription or video-tool (persistent)');
+  throw new Error('Large uploads need a purpose: social-publish (temp), review, shorts-source, transcription or video-tool (persistent), meeting (private recording for create_meeting_from_upload)');
 }
 
 const pageOf = (parts) => parts.slice(0, PART_PAGE).map(p => ({ part_number: p.part_number, url: p.url }));
@@ -65,7 +67,8 @@ async function startLargeUpload(client, args) {
       example: `dd if=FILE of=part.bin bs=1M skip=$(( (n-1)*${u.part_size / 1048576} )) count=${u.part_size / 1048576} status=none && curl -sf -X PUT -T part.bin "<url>"`,
       more_parts: u.part_count > PART_PAGE ? `Only the first ${PART_PAGE} part URLs are listed. Call finish_large_upload {upload_id, action:"status", part_numbers:[26,...,50]} for the next URLs.` : undefined,
       step_2: 'Call finish_large_upload {upload_id, action:"complete"}. If it says parts are missing, call action "status" (it lists missing parts with fresh URLs), PUT those, and complete again. Nothing restarts from zero.',
-      then: u.retention === 'temp'
+      then: u.purpose === 'meeting' ? 'Pass upload_id to create_meeting_from_upload. The recording is private: no media library item and no public link.'
+        : u.retention === 'temp'
         ? 'Pass upload_id in media_ids of publish_social_post / cross_post_social. The file is not in the media library and is deleted 7 days after the post.'
         : 'The result carries media_id and url (a media library item, counted in the user\'s storage).',
     },
@@ -131,7 +134,7 @@ async function uploadLargeFromFd(client, fd, filePath, args) {
 function registerLargeUploadTools(server, client) {
   server.tool(
     'finish_large_upload',
-    'Status, complete or cancel a large upload started by create_upload_ticket (with filename + size_bytes) or upload_media (purpose). action "status": parts already stored, missing parts, and fresh part URLs (pass part_numbers to page through them); use it to resume after a failure. action "complete": assembles the file and checks its size and type; a temp (social-publish) upload_id can then be used as a media id in publish_social_post, a persistent one returns media_id + url. action "cancel": drops an unfinished upload, or an unused temp file.',
+    'Status, complete or cancel a large upload started by create_upload_ticket (with filename + size_bytes) or upload_media (purpose). action "status": parts already stored, missing parts, and fresh part URLs (pass part_numbers to page through them); use it to resume after a failure. action "complete": assembles the file and checks its size and type; a temp (social-publish) upload_id can then be used as a media id in publish_social_post, a persistent one returns media_id + url, and a meeting one goes to create_meeting_from_upload (private, no url). action "cancel": drops an unfinished upload, or an unused temp file.',
     {
       upload_id: z.string().min(1).max(64),
       action: z.enum(['status', 'complete', 'cancel']),
