@@ -21,7 +21,7 @@ const { listResult } = require('../apps');
 const PRODUCT = 'Kolbo Meetings';
 const DEFAULT_BOT_NAME = "Kolbo's Notetaker";
 const PRICING = `${PRODUCT} counts every recorded or uploaded minute against the user's free monthly meeting minutes (see get_meeting_minutes), then charges 3 credits a minute.`;
-const LANGUAGE = 'Notes are written in the user\'s Kolbo app language, whatever language was spoken.';
+const LANGUAGE = 'Notes are written in the language the meeting was held in (the user\'s Kolbo app language only when the talk has no clear one).';
 
 const SOURCES = ['bot', 'extension', 'phone', 'upload', 'import'];
 const IMPORT_SOURCES = ['fireflies'];
@@ -414,7 +414,7 @@ function registerMeetingTools(server, client) {
   // ─── create from a meeting ──────────────────────────────────
   server.tool(
     'draft_from_meeting',
-    `Draft something from a ${PRODUCT} meeting using the meeting and Kobi's memory. kind: quote (items and quantities that were discussed; a price is filled only when it was said in the meeting or Kobi knows it, otherwise left empty), creative_directions (a brief), fixes (every change that was asked for, as a checklist), follow_up_email (recap, decisions, next steps). Returns markdown (and items for a quote) for the user to edit; nothing is sent or saved. Written in the user's Kolbo app language. To keep it, save it with create_doc.`,
+    `Draft something from a ${PRODUCT} meeting using the meeting and Kobi's memory. kind: quote (items and quantities that were discussed; a price is filled only when it was said in the meeting or Kobi knows it, otherwise left empty), creative_directions (a brief), fixes (every change that was asked for, as a checklist), follow_up_email (recap, decisions, next steps). Returns markdown (and items for a quote) for the user to edit; nothing is sent or saved. Written in the meeting's language. To keep it, save it with create_doc.`,
     {
       meeting_id: meetingId,
       kind: z.enum(DRAFT_KINDS).describe('quote | creative_directions | fixes | follow_up_email'),

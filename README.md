@@ -328,7 +328,7 @@ Instagram and Facebook Pages, plus comment-only automations on Threads and Linke
 | `list_social_conversations` / `get_social_conversation` / `send_social_message` | Instagram Direct and Facebook Messenger inbox (all accounts merged when `account_id` is omitted); replies only within 24 h of the person's last message (`WINDOW_CLOSED`) |
 
 **Kolbo Meetings (meeting notetaker + booking pages)**
-Kolbo Meetings (was Kolbo Notes). Meeting notes from a notetaker in Zoom, Google Meet or Teams, the Chrome extension, the phone or an uploaded recording: transcript with speaker names, overview, outline, decisions and action items, saved to Kobi's memory. Every minute counts against the user's free monthly meeting minutes, then 3 credits a minute. Notes are written in the user's app language. Hide the tools with `KOLBO_MEETING_NOTES=0`.
+Kolbo Meetings (was Kolbo Notes). Meeting notes from a notetaker in Zoom, Google Meet or Teams, the Chrome extension, the phone or an uploaded recording: transcript with speaker names, overview, outline, decisions and action items, saved to Kobi's memory. Every minute counts against the user's free monthly meeting minutes, then 3 credits a minute. Notes are written in the language the meeting was held in. Hide the tools with `KOLBO_MEETING_NOTES=0`.
 
 | Tool | Description |
 |------|-------------|

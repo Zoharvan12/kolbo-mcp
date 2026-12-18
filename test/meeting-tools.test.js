@@ -129,7 +129,7 @@ test('descriptions name the product, the price and the notes language', () => {
   }
   for (const name of ['send_notetaker', 'create_meeting_from_upload']) {
     assert.match(tools.get(name).description, /free monthly meeting minutes.*3 credits a minute/, name);
-    assert.match(tools.get(name).description, /app language/, name);
+    assert.match(tools.get(name).description, /language the meeting was held in/, name);
   }
 });
 
