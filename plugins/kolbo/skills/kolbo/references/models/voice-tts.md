@@ -11,7 +11,7 @@ voice's provider**, so you never need to branch on provider yourself.
 
 ## Pick the voice first
 Call `list_voices` (filter by `provider`, `language`, `gender`) and pass the
-returned `voice_id` — or a display name like `"Rachel"`. Cloned/custom voices
+returned `voice_id` — or a display name like `"Sarah"`. Cloned/custom voices
 resolve by name too. The voice determines the provider, which determines which
 controls below take effect.
 
@@ -27,7 +27,7 @@ and the character speaks as `voice: "dna_<id>"` (`references/workflows/visual-dn
 | Param | Type | Notes |
 |---|---|---|
 | `text` | string (required) | The words to speak. |
-| `voice` | string | Voice id or display name. Default `"Rachel"`. |
+| `voice` | string | Voice id or display name. Omitted = Sarah (ElevenLabs V4, warm adult female). Any other engine in `model` needs an explicit voice (`VOICE_REQUIRED`). |
 | `model` | string | From `list_models type="text_to_speech"`. Default `eleven_v4`. Usually inferred from the voice — only needed to force a specific engine. |
 | `turbo` | bool | ElevenLabs V4 voices only: faster, **half the credits**, slightly less expressive. Rejected (`TURBO_UNSUPPORTED`) for any other voice, including clones made before V4. `model: "eleven_v4_turbo"` is accepted as an alias. |
 | `language` | string | BCP-47 code, e.g. `"en-US"`, `"he-IL"`, `"es-ES"`. |
@@ -119,7 +119,7 @@ generate_speech(text="[excited] We won the finals! [laughter] I still can't beli
 ## Examples
 Neutral ElevenLabs read:
 ```
-generate_speech(text="Welcome to Kolbo.", voice="Rachel")
+generate_speech(text="Welcome to Kolbo.", voice="Sarah")
 ```
 Whispered, conspiratorial Gemini delivery:
 ```
