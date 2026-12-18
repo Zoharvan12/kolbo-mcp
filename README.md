@@ -208,7 +208,7 @@ Every generation tool also accepts an optional `project_id` arg that routes the 
 | `media_upload_widget` | Open an in-chat upload card so claude.ai users can upload LOCAL files (image / video / audio / document) — chat attachments are unreachable from remote MCP, so this is the way to bring them in. Returns stable CDN URLs |
 | `create_upload_ticket` | Get a short-lived upload ticket and POST local files yourself — no upload card, no user interaction. For agents with shell access (Claude Code, Codex, Cursor, CI) talking to Kolbo over a remote connector |
 | `upload_media` | Upload a local file (path or URL), or inline `source_base64` + `filename`, → stable Kolbo CDN URL for reuse |
-| `list_media` | Browse media library — filter by `project_id`, `folder_id`, `type`, `category` (ai / uploaded / edited / favorites / training-lab), `source_type`, `sort`, `search`, pagination |
+| `list_media` | Browse media library — filter by `project_id`, `folder_id`, `session_id`, `type`, `category` (ai / uploaded / edited / favorites / training-lab), `source_type`, `sort`, `search`, pagination |
 | `list_media_folders` | List the user's media folders (owned + shared) — discover `folder_id` values to pass to `list_media` |
 | `create_media_folder` | Create a new folder (name, optional description / color / icon) |
 | `update_media_folder` | Rename / recolor / re-icon a folder (owner only) |
@@ -368,7 +368,7 @@ Booking pages (beta, on for selected accounts): a free cal.com-style page at `me
 | `move_session` | Move ONE session (generation, chat, transcription…) and ALL its generations + media to another project |
 | `bulk_move_sessions` | Move up to 100 sessions into one project in a single call — mixed types allowed, per-session failures reported |
 | `list_session_generations` | A session's generations as complete groups (prompt + all its outputs) — the ids the two organize tools below take |
-| `move_generations_to_session` | Move selected generations (and only THEIR output media) into another existing session |
+| `move_generations_to_session` | Move selected generations into another existing session, with their outputs and the uploads they used (a file a remaining generation still uses stays) |
 | `split_session` | Carve selected generations out into a brand-new named session, atomically |
 | `undo_session_organization` | Reverse a move/split within 15 minutes, using the `operation_id` it returned |
 | `create_doc` / `list_docs` / `get_doc` / `update_doc` / `share_doc` / `delete_doc` | AI Docs (Magic Pad): author project-scoped HTML documents, edit them, get public share links |
@@ -385,7 +385,7 @@ Booking pages (beta, on for selected accounts): a free cal.com-style page at `me
 | `create_video_editor_session` / `export_video_editor_session` | Build an editable timeline from Kolbo-hosted clips, audio and text, then export it to MP4. No new media is generated; identical snapshots reuse the same export job |
 | `get_creative_director_status` | Re-check a Creative Director batch by generation_id until all parallel scenes finish (use after a `_timed_out` Director run) |
 | `list_sessions` | Enumerate sessions across all types, filterable by project, `type`, and `types[]` |
-| `rename_session` / `delete_session` / `restore_session` | Rename a session; soft-delete leftovers after a move; restore from trash |
+| `rename_session` / `delete_session` / `restore_session` | Rename a session; soft-delete leftovers after a move (media files stay in the library); restore from trash |
 | `add_project_context` / `list_project_context` / `delete_project_context` / `get_project_profile` / `regenerate_project_profile` | Project knowledge base (RAG): feed scripts/URLs/notes, read the synthesized living brief |
 | `list_project_assets` / `link_project_asset` / `unlink_project_asset` / `update_project_asset` | Project cast: tag Visual DNAs / moodboards onto a project, write each DNA's description and purpose note |
 | `create_moodboard` / `update_moodboard` / `delete_moodboard` | Build/edit moodboards from image URLs (AI style analysis → master prompt) |
