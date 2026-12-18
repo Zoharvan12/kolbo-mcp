@@ -62,6 +62,21 @@ Measured on a human editor's final cut of a 2-minute emotional short against a t
 - Grade the whole film as one, on a single adjustment layer over ungraded clips. The editor's Resolve chain, in order, was: primary balance (gamma), lens distortion, a small push-in transform to hide the edges, mist or sharpen, tilt-shift edge blur, vignette, Film Look Creator, then the 1917 film LUT at reduced mix. Read a human's grade with `davinci_run_script` (`GetNodeGraph`, then `GetNodeLabel` / `GetLUT` / `GetToolsInNode` per node); slider values are not exposed. The result here was warmer, saturation +20-35 %, blacks near 0 and highlights pulled down.
 - QC the generated takes for obvious defects (a wrong photo, a broken prop) and regenerate them before cutting.
 
+### Dialogue and fight scenes
+Measured on the founder's own final cut of a 73-second film made from 57 takes (2026-11-07). Starting points for a first assembly, not laws:
+- Cut 4 to 8 frames after a line's last word, and onto the first word of the reply.
+- Hold 1 to 2.7 s of silence before a provocation or a key line. Waiting makes the tension.
+- Cut reactions and inserts to half their generated length or less: 10-41 frames in the final, from 60-81.
+- A good multi-shot take keeps its own cuts (96-99% of it reached the film). A weak one gives a single shot, sometimes 9 frames of impact. Use that and move on.
+- Pick per beat from every version made, older ones included. Performance beats version number.
+- Move lines and reactions out of their generated order when it plants a setup or pays one off.
+- Fights live on contrast: a 9-frame hit next to a 5-second slow motion, not one even speed.
+- Before asking for a new shot, try a punch-in on a wide (1.05x to 1.7x when the resolution holds). Found-footage looks are the exception: no digital zoom.
+- A slow take can take a 10-16% speed-up when motion and voice still sound natural. Don't speed up when the user only asked for a tighter cut.
+- Try the scene with only its own world sound before generating a score. In this film the muffled club outside beat five rounds of fight music.
+- Raw night exteriors come out milky. Pull the blacks down first, match shots to each other, then put one look over the whole film.
+- End on a face. Look through all takes for that reaction.
+
 ## 8. Before you deliver
 - Watch the render at full speed with sound, then check a contact sheet: no black frames, no text off the frame,
   no text over a face, every planned sound present, loudness about -14 LUFS.

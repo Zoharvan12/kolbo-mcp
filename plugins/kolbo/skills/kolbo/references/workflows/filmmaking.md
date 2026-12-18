@@ -29,11 +29,11 @@ Read [routing.md](references/filmmaking/routing.md) for the full decision rules.
 | Premise, outline, screenplay, weak scene | Development | `scene-engine.md`, then `workflows.md` |
 | Character, location, prop, state, voice, or production preparation | Pre-production | `asset-preproduction.md`, `production-bible.md`; add `acting-direction.md` for recurring characters |
 | One generation-ready video prompt | Direction | `prompt-contracts.md`, selected craft references, then the model adapter |
-| Narrative film / drama / dialogue scene on Seedance | Direction | `directing-document.md` (winning-film format, one take per prompt, forbid table), `acting-direction.md`, then `seedance25.md` |
+| Narrative film / drama / dialogue scene on Seedance | Direction | `directing-document.md` (winning-film format, one take per prompt, forbid table), `acting-direction.md`, `failure-catalog.md` (script check, then its pre-payment check on every call), then `seedance25.md` |
 | Connected dialogue or performance | Direction | `acting-direction.md`, `blocking-continuity.md`, `audio-dialogue-music.md`, model adapter |
 | Music video, dance, singing, or exact song | Direction | `audio-dialogue-music.md`, `cinematography.md`, `blocking-continuity.md`, model adapter |
 | Difficult action, transformation, scale, vehicle, creature, water, or impossible gravity | Direction | `physics-action.md`, `blocking-continuity.md`, `cinematography.md`, model adapter |
-| Broken result or prompt | Audit | `validation.md` plus only the craft/model references implicated by the failure |
+| Broken result or prompt | Audit | `failure-catalog.md` (symptom, cause, fix), `validation.md` plus only the craft/model references implicated by the failure |
 | Revise one failed behavior without losing what worked | Workbench | `validation.md` and the relevant craft reference |
 | Multi-scene, episode, commercial, music video, or feature workflow | Production | `production-bible.md`, `workflows.md`, `validation.md` |
 
@@ -46,7 +46,8 @@ Craft packs named in the table above (load only what the shot needs):
 [physics-action.md](references/filmmaking/physics-action.md) ·
 [audio-dialogue-music.md](references/filmmaking/audio-dialogue-music.md) ·
 [seedance25-craft.md](references/filmmaking/seedance25-craft.md) (live-action Seedance 2.5 takes that read as filmed footage)
-[directing-document.md](references/filmmaking/directing-document.md)
+[directing-document.md](references/filmmaking/directing-document.md) ·
+[failure-catalog.md](references/filmmaking/failure-catalog.md)
 
 For Seedance 2.5, always read [seedance-2-5.md](references/models/seedance25.md) before final compilation. Treat capability numbers as a dated adapter snapshot and verify them against current provider/catalog truth when real money or production delivery depends on them.
 
@@ -129,6 +130,8 @@ Validate the revised approach on one representative shot before another batch, w
 Do not keep polishing adjectives when the shot is physically or structurally overconstrained.
 
 ## Validate
+
+Before every paid film call, run the pre-payment check in [failure-catalog.md](references/filmmaking/failure-catalog.md), section 1.
 
 Read [validation.md](references/filmmaking/validation.md). At minimum check:
 
