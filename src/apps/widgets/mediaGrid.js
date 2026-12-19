@@ -274,7 +274,7 @@ function fetchNextPage(btn) {
     }
   }
 
-  window.kolbo.callTool(state.page_tool, args).then(function (res) {
+  window.kolbo.callTool(state.page_tool, args, 30000).then(function (res) {
     var sc = structured(res);
     if (res && res.isError) {
       btn.disabled = false;
@@ -314,6 +314,7 @@ function fetchNextPage(btn) {
   }).catch(function () {
     btn.disabled = false;
     btn.innerHTML = ICONS.chevronRight;
+    btn.title = 'Could not load more — try again';
   });
 }
 

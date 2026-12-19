@@ -6,7 +6,7 @@
 const { z } = require('zod');
 const FormData = require('form-data');
 const { pollUntilDone, waitWindowMs } = require('../polling');
-const { resolveToBuffer, pollOrTimedOut, creditFields, projectIdField, sessionIdField, inlineImageBlocks, linkFields, uiGenerating, asyncGenerating, uiCompleted, appsEnabled } = require('./_shared');
+const { resolveToBuffer, pollOrTimedOut, INLINE_WAIT_MS, creditFields, projectIdField, sessionIdField, inlineImageBlocks, linkFields, uiGenerating, asyncGenerating, uiCompleted, appsEnabled } = require('./_shared');
 const { ownedUrl } = require('./owned-url');
 const { UI, uiResult, canonicalModelId, assertModelSupportsType, modelInfo, voiceInfo, resolveCatalogAspectRatio } = require('../apps');
 const { modelTypeForEditOperation, assertExecutableEditModel } = require('./editModelCatalog');
@@ -299,7 +299,10 @@ function registerGenerateTools(server, client, options = {}) {
   // one wait=true status call in flight. Text-only hosts never take this branch.
   const ui = () => appsEnabled(server, options);
   const returnsImmediately = () => ui() || !!options.asyncGenerations;
-  const submittedResult = (params) => ui() ? uiGenerating(params) : asyncGenerating(params);
+  // Over the connector the whole call shares one 60s host timeout with the submit.
+  const submittedResult = (params) => ui()
+    ? uiGenerating({ ...params, wait_ms: options.apps === true ? Math.min(WAIT_WINDOW_MS, INLINE_WAIT_MS) : WAIT_WINDOW_MS })
+    : asyncGenerating(params);
   const jsonText = (value) => ({ content: [{ type: 'text', text: JSON.stringify(value, null, 2) }] });
 
   // How long the STATUS tools may block inside one tool call before handing
@@ -2570,13 +2573,13 @@ function registerGenerateTools(server, client, options = {}) {
         startResponse = await client.postMultipart('/v1/transcribe', form);
       }
 
-      // Claude Code desktop never services the card's own status polls (production
-      // access log, 2026-12-19: zero card reads), so a card handed back as
+      // Claude's desktop app often never answers the card's own status polls (production
+      // access log, 2026-12-19), so a card handed back as
       // "generating" spins forever, also every time the chat is reopened. Wait here
       // for as long as the status tool may, and hand back the FINISHED card; only a
       // job that outlives the window gets the live one. Codex polls fine.
       if (ui() && !process.env.CODEX_INTERNAL_ORIGINATOR_OVERRIDE) {
-        const poll = await pollOrTimedOut(client, startResponse.generation_id, { interval: 5000, timeout: WAIT_WINDOW_MS });
+        const poll = await pollOrTimedOut(client, startResponse.generation_id, { interval: 5000, timeout: WAIT_WINDOW_MS, keepAfter: INLINE_WAIT_MS });
         if (poll.result) {
           const r = poll.result.result || {};
           const payload = {

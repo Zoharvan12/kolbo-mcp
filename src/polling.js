@@ -24,6 +24,7 @@ class GenerationFailedError extends Error {
     super(`Generation failed: ${reason || 'unknown error'} (generation_id="${generationId}")`);
     this.name = 'GenerationFailedError';
     this.generationId = generationId;
+    this.reason = reason;
   }
 }
 
@@ -80,7 +81,8 @@ async function pollUntilDone(client, generationId, options = {}) {
         }
         const backoff = Math.min(interval * Math.pow(1.5, Math.min(transientFailures - 1, 5)), 30000);
         await progress.tick(); // same keepalive as the normal path — backoff waits up to 30s
-        await progress.wait(backoff);
+        // Never past the deadline: a 40s window ran to 62s here, over the host's 60s.
+        await progress.wait(Math.max(0, Math.min(backoff, timeout - (Date.now() - startTime))));
         continue;
       }
       // Non-transient (auth, 4xx other than 408/425/429) — bubble up.
