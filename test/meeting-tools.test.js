@@ -218,3 +218,25 @@ test('import: sends the key once, never returns it, and explains the next step',
   assert.equal(TOOL_ANNOTATIONS.get_meeting_import.readOnlyHint, true);
   assert.equal(TOOL_ANNOTATIONS.import_meetings.openWorldHint, true);
 });
+
+test('import: Fathom sends scope and the recording email, the other sources never do', async () => {
+  const calls = [];
+  const { run, tools } = harness((method, path, body) => {
+    calls.push(body);
+    return { success: true, data: { job: { id: 'j1', source: body.source, status: 'done', more: false, counts: { total: 0, imported: 0, skipped: 0, failed: 0, summarized: 0 } } } };
+  });
+  const schema = tools.get('import_meetings').schema;
+  for (const s of ['fathom', 'fireflies', 'timeless']) assert.equal(schema.source.safeParse(s).success, true, s);
+  assert.equal(schema.scope.safeParse('team').success, false);
+  const key = 'a-secret-key-123';
+  const out = JSON.parse((await run('import_meetings', { source: 'fathom', api_key: key, recorded_by: 'me@example.com' })).content[0].text);
+  await run('import_meetings', { source: 'fathom', api_key: key, scope: 'all', recorded_by: 'me@example.com' });
+  const other = JSON.parse((await run('import_meetings', { source: 'timeless', api_key: key, scope: 'mine', recorded_by: 'me@example.com' })).content[0].text);
+  assert.deepEqual(calls, [
+    { source: 'fathom', api_key: key, recorded_by: 'me@example.com' },
+    { source: 'fathom', api_key: key, scope: 'all' },
+    { source: 'timeless', api_key: key },
+  ]);
+  assert.match(out.hint, /recorded_by/);
+  assert.doesNotMatch(other.hint, /recorded_by/);
+});
