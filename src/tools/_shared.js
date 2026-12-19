@@ -439,7 +439,11 @@ const progress = require('../progress');
  * @returns {Promise<{result: object}|{timedOut: object}>}
  *   Callers do: `const poll = await pollOrTimedOut(...); if (poll.timedOut) return poll.timedOut; const result = poll.result;`
  */
-async function pollOrTimedOut(client, generationId, pollOpts) {
+async function pollOrTimedOut(client, generationId, { keepAfter, ...pollOpts } = {}) {
+  // `keepAfter` (ms): a caller abort up to then is the user's Stop and cancels the
+  // job; later it may be a host giving up on a long call, which must never cancel a
+  // job the user is paying for.
+  const keep = keepAfter && setTimeout(() => progress.untrackGeneration(generationId), keepAfter);
   try {
     return { result: await pollUntilDone(client, generationId, pollOpts) };
   } catch (err) {
@@ -459,6 +463,8 @@ async function pollOrTimedOut(client, generationId, pollOpts) {
         }]
       }
     };
+  } finally {
+    clearTimeout(keep);
   }
 }
 
@@ -972,37 +978,63 @@ async function uiGenerating(p) {
   return uiResult(UI.generation, text, structured);
 }
 
-// Fast single images finish inside one tool call, so hand back the FINISHED card.
-// Some hosts (Claude Code desktop, 2026-11-18) never service the card's own
-// get_generation_status polls, and a card that only learns its result by polling
-// sits on "Generating" forever. Under the 60s host request timeout; longer jobs
-// (video, music) keep the poll path.
+// Images and audio finish inside one tool call (production, 2026-12: 96-100% within
+// 170s), so hand back the FINISHED card. Claude's desktop app often never answers the
+// card's own get_generation_status reads, and a card that only learns its result by
+// polling sits on "Generating" forever, again on every reopen of the chat. Video, 3D
+// and Creative Director mostly outlive any window and keep the live card, which says
+// so when the host is silent. `wait_ms` is the caller's transport window.
 const INLINE_WAIT_MS = 40000;
+const INLINE_KINDS = new Set(['image', 'audio']);
 async function completeInline(p, structured) {
-  if (p.kind !== 'image' || structured.generation_ids || !p.gen.generation_id) return null;
+  if (!INLINE_KINDS.has(p.kind) || !p.gen.generation_id) return null;
   if (structured.poll_tool !== 'get_generation_status') return null;
   if (process.env.CODEX_INTERNAL_ORIGINATOR_OVERRIDE) return null; // Codex polls fine
-  try {
-    const done = await pollUntilDone(p.client, p.gen.generation_id, { interval: 3000, timeout: INLINE_WAIT_MS });
-    const r = done.result || {};
-    const urls = preferOwnedUrls(Array.isArray(r.urls) ? r.urls : []);
-    if (!urls.length) return null;
-    const cf = creditFields(done);
-    const card = {
-      ...structured, ...r, ...cf,
-      phase: 'completed', widget: 'generation', kind: structured.kind, tool: p.tool, urls,
-      model: structured.model, model_name: structured.model_name, model_icon: structured.model_icon,
-      settings: structured.settings, visual_dnas: structured.visual_dnas, moodboards: structured.moodboards,
-    };
-    delete card.status_args; delete card.poll_tool;
-    const text = JSON.stringify({ state: 'completed', generation_id: p.gen.generation_id, session_id: p.gen.session_id,
-      result: r, ...cf, _hint: 'FINAL â€” the image is done and shown on the card. Do not poll.' }, null, 2);
-    return uiResult(UI.generation, text, card);
-  } catch (err) {
-    // timeout / failure / transient: fall back to the live polling card
-    progress.untrackGeneration(p.gen.generation_id);
-    return null;
+  const ids = structured.generation_ids || [p.gen.generation_id];
+  const opts = {
+    interval: Math.max(3000, ids.length * 1000), // a big batch stays near 60 reads a minute
+    timeout: p.wait_ms || INLINE_WAIT_MS,
+    keepAfter: INLINE_WAIT_MS,
+  };
+  // One entry per id, never a rejection: the other jobs of a set keep their results.
+  const settled = await Promise.all(ids.map((id) => pollOrTimedOut(p.client, id, opts).then(
+    (r) => (r.timedOut ? null : { generation_id: id, state: 'completed', ...creditFields(r.result), result: r.result.result || {} }),
+    (err) => {
+      if (err && err.name === 'GenerationFailedError') return { generation_id: id, state: 'failed', error: err.reason || 'Generation failed' };
+      progress.untrackGeneration(id); // transient / auth: the live card takes over
+      return null;
+    })));
+  if (settled.some((g) => !g)) return null;
+  for (const g of settled) if (g.result) g.result.urls = preferOwnedUrls(g.result.urls) || [];
+  // Completed without media (e.g. MIDI data): the status tool knows those shapes.
+  if (settled.some((g) => g.result && !g.result.urls.length)) return null;
+
+  const ok = settled.filter((g) => g.result);
+  const ran = ok.length && !p.model && ok[0].result.model; // Smart Select: show what really ran
+  const chip = ran ? await modelChipFields(p.client, ran)
+    : { model: structured.model, model_name: structured.model_name, model_icon: structured.model_icon };
+  const batch = ids.length > 1;
+  const r = (ok[0] && ok[0].result) || {};
+  const card = {
+    ...structured, ...(batch ? {} : r), ...(batch ? {} : creditFields(ok[0] || {})), ...chip,
+    phase: 'completed', widget: 'generation', kind: structured.kind, tool: p.tool,
+    settings: structured.settings, visual_dnas: structured.visual_dnas, moodboards: structured.moodboards,
+    // The card builds a finished set from these with the code its own polls use.
+    ...(batch ? { generations: settled } : {}),
+  };
+  if (!ok.length) {
+    card.phase = 'failed';
+    card.error = batch ? `All ${ids.length} generations failed: ${settled[0].error}` : settled[0].error;
   }
+  delete card.status_args; delete card.poll_tool;
+  const text = JSON.stringify({
+    state: card.phase, generation_id: p.gen.generation_id, session_id: p.gen.session_id,
+    ...(batch ? { batch: true, generations: settled } : ok.length ? { result: r, ...creditFields(ok[0]) } : { error: card.error }),
+    ...(p.failed_submissions && p.failed_submissions.length ? { failed_submissions: p.failed_submissions } : {}),
+    ...(p.warning ? { _warning: p.warning } : {}),
+    _hint: 'FINAL: the outcome is shown on the card. Do not poll.',
+  }, null, 2);
+  return uiResult(UI.generation, text, card);
 }
 
 /**
@@ -1361,6 +1393,7 @@ module.exports = {
   guessContentType,
   resolveToBuffer,
   pollOrTimedOut,
+  INLINE_WAIT_MS,
   creditFields,
   projectIdField,
   sessionIdField,

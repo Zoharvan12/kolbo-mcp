@@ -24,6 +24,7 @@ class GenerationFailedError extends Error {
     super(`Generation failed: ${reason || 'unknown error'} (generation_id="${generationId}")`);
     this.name = 'GenerationFailedError';
     this.generationId = generationId;
+    this.reason = reason;
   }
 }
 

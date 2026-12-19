@@ -106,7 +106,7 @@ function fetchNextPage(btn) {
   if (!state || !state.page_tool || !state.next_args || btn.disabled) return;
   btn.disabled = true;
   btn.innerHTML = '<span class="k-spin"></span>';
-  window.kolbo.callTool(state.page_tool, state.next_args).then(function (res) {
+  window.kolbo.callTool(state.page_tool, state.next_args, 30000).then(function (res) {
     var sc = structured(res);
     var next = sc ? listPayload(sc) || sc : null;
     var more = (next && next.items) || [];
@@ -122,7 +122,7 @@ function fetchNextPage(btn) {
     if (sc.total != null) state.total = sc.total;
     page = page + 1;
     render();
-  }).catch(function () { btn.disabled = false; btn.innerHTML = ICONS.chevronRight; });
+  }).catch(function () { btn.disabled = false; btn.innerHTML = ICONS.chevronRight; btn.title = 'Could not load more — try again'; });
 }
 
 function apply(result) {

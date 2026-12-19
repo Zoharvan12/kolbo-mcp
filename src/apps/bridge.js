@@ -20,7 +20,7 @@
  *   .ready(fn)                 — fn(hostContext) after handshake
  *   .onToolResult(fn)          — fn(result) for ui/notifications/tool-result
  *   .onThemeChange(fn)         — fn(hostContext) on host-context-changed
- *   .callTool(name, args)      — Promise<CallToolResult>
+ *   .callTool(name, args, ms)  — Promise<CallToolResult>; ms: give up sooner than 240s
  *   .sendMessage(text)         — append a user chat message (returns Promise)
  *   .insertText(text)          — paste into the host composer, do not send
  *   .openLink(url)             — open external URL
@@ -63,23 +63,23 @@ const BRIDGE_JS = `
     error.code = 'KOLBO_HOST_TIMEOUT';
     return error;
   }
-  function boundedCall(run) {
+  function boundedCall(run, ms) {
     return new Promise(function (resolve, reject) {
-      var timer = setTimeout(function () { reject(timeoutError()); }, REQUEST_TIMEOUT_MS);
+      var timer = setTimeout(function () { reject(timeoutError()); }, ms || REQUEST_TIMEOUT_MS);
       Promise.resolve().then(run).then(function (value) {
         clearTimeout(timer); resolve(value);
       }, function (error) { clearTimeout(timer); reject(error); });
     });
   }
 
-  function request(method, params) {
+  function request(method, params, ms) {
     return new Promise(function (resolve, reject) {
       var id = nextId++;
       var timer = setTimeout(function () {
         delete pending[id];
         queue = queue.filter(function (item) { return item.id !== id; });
         reject(timeoutError());
-      }, REQUEST_TIMEOUT_MS);
+      }, ms || REQUEST_TIMEOUT_MS);
       pending[id] = { resolve: resolve, reject: reject, timer: timer };
       var msg = { jsonrpc: '2.0', id: id, method: method, params: params || {} };
       if (initialized || method === 'ui/initialize') post(msg);
@@ -226,7 +226,7 @@ const BRIDGE_JS = `
     onToolResult: function (f) { toolResultFns.push(f); if (latestResult) deliver(f, [latestResult]); },
     onToolInput: function (f) { toolInputFns.push(f); if (latestInput) deliver(f, latestInput); },
     onThemeChange: function (f) { themeFns.push(f); },
-    callTool: function (name, args) { return request('tools/call', { name: name, arguments: args || {} }); },
+    callTool: function (name, args, ms) { return request('tools/call', { name: name, arguments: args || {} }, ms); },
     sendMessage: function (text) {
       return request('ui/message', { role: 'user', content: [{ type: 'text', text: text }] });
     },
@@ -307,9 +307,9 @@ const BRIDGE_JS = `
       }
     };
     var oaCall = function (method) { return typeof oa[method] === 'function'; };
-    window.kolbo.callTool = function (name, args) {
+    window.kolbo.callTool = function (name, args, ms) {
       if (!oaCall('callTool')) return Promise.reject(new Error('host cannot call tools'));
-      return boundedCall(function () { return oa.callTool(name, args || {}); }).then(function (r) {
+      return boundedCall(function () { return oa.callTool(name, args || {}); }, ms).then(function (r) {
         // The SDK resolves with the CallToolResult (content + structuredContent);
         // some builds unwrap to the structured payload — normalise either.
         if (r && (r.structuredContent || r.content)) return r;

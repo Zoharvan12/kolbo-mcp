@@ -181,8 +181,8 @@ function who(c) {
 function initials(n) { return String(n).split(/\\s+/).filter(Boolean).slice(0, 2).map(function (p) { return p[0]; }).join('').toUpperCase() || '?'; }
 function topNotes(list) { return (list || []).filter(function (c) { return !c.parent_note_id; }); }
 function openCount(id) { var l = S.comments[id]; return l ? topNotes(l).filter(function (c) { return !c.resolved; }).length : null; }
-function call(name, args) {
-  return Promise.resolve(window.kolbo.callTool(name, args)).then(function (res) {
+function call(name, args, ms) {
+  return Promise.resolve(window.kolbo.callTool(name, args, ms)).then(function (res) {
     var sc = structured(res);
     if ((res && res.isError) || (sc && sc.success === false)) throw new Error((sc && (sc.error || sc.message)) || 'Request failed');
     return sc || {};
@@ -192,11 +192,11 @@ function call(name, args) {
 function loadComments(id, force) {
   if (!id || S.loading[id] || (S.comments[id] && !force)) return;
   S.loading[id] = true;
-  call('list_review_comments', { asset_id: id }).then(function (sc) {
+  call('list_review_comments', { asset_id: id }, 30000).then(function (sc) {
     S.comments[id] = sc.comments || [];
   }).catch(function (e) {
     S.comments[id] = []; // ponytail: no auto-retry; renderNotes re-calls loadComments, so a failure left unset looped forever
-    if (id === A().id) msg('Could not load notes: ' + e.message, true);
+    if (id === A().id) msg('Could not load notes: ' + (e.code === 'KOLBO_HOST_TIMEOUT' ? 'this app is not answering the card. Open the review in Kolbo to see them.' : e.message), true);
   })
     .then(function () { S.loading[id] = false; if (A() && A().id === id) renderNotes(); renderStrip(); });
 }

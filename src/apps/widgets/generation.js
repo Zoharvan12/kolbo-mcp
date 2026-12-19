@@ -253,6 +253,7 @@ function boot(sc) {
   // for however long that phase lingered. Default anything unrecognized to
   // "still working" instead of assuming it's done.
   if (sc.phase === 'failed') renderError(sc.error || 'Generation failed');
+  else if (sc.phase === 'completed' && isBatch(sc) && Array.isArray(sc.generations)) handleBatchStatus(sc, { all_done: true, generations: sc.generations });
   else if (sc.phase === 'completed') renderResult(sc);
   else renderGenerating(sc);
   window.kolbo.notifySize();
@@ -761,6 +762,11 @@ function renderGenerating(sc) {
     renderResult(hit);
     return;
   }
+  paintGenerating(sc);
+  schedulePoll(sc);
+}
+
+function paintGenerating(sc) {
   setPhaseChip('Generating', true);
   var n = Math.min(sc.count || 1, isBatch(sc) ? 8 : 4);
   var kind = displayKind(sc);
@@ -774,7 +780,25 @@ function renderGenerating(sc) {
   // Grid class caps at n4 — the auto-fill rule handles any larger batch count.
   el('stage').innerHTML = '<div class="k-gen-grid n' + gridCols(n, kind) + '">' + cells + '</div>';
   renderStopButton(sc);
-  schedulePoll(sc);
+}
+
+/* ---------- silent host ----------
+   Claude's desktop app often accepts a card's tools/call and never answers it. Say so
+   instead of spinning for hours; polling goes on, and any answer brings the card back. */
+var SILENT_HOST_MS = 30000, hostSilent = false;
+function showSilentHost(sc) {
+  if (cancelRequested || !state || state.phase === 'completed' || state.phase === 'failed') return;
+  hostSilent = true;
+  setPhaseChip('No updates here', false);
+  el('stage').innerHTML = '<div class="k-error">' + ICONS.clock + ' This app is not sending updates to the card. Your result may already be ready in Kolbo.</div>';
+  el('actions').innerHTML = '<button class="k-btn primary" id="silent-open">' + ICONS.open + ' Open in Kolbo</button>';
+  el('silent-open').onclick = function () { window.kolbo.openLink(kolboUrl(sc)); };
+  window.kolbo.notifySize();
+}
+function hostAnswered(sc) {
+  if (!hostSilent) return;
+  hostSilent = false;
+  if (!cancelRequested && state && state.phase !== 'completed' && state.phase !== 'failed') paintGenerating(sc);
 }
 
 /* ---------- cancel ----------
@@ -828,7 +852,7 @@ function stopNow(sc, spec) {
   // finished return cancelled:false — only resume polling if ALL did.
   var call = spec.batch
     ? Promise.all(spec.batch.map(function (id) {
-        return window.kolbo.callTool('cancel_generation', { generation_id: id })
+        return window.kolbo.callTool('cancel_generation', { generation_id: id }, SILENT_HOST_MS)
           .then(function (r) { return structured(r) || {}; })
           .catch(function () { return {}; });
       })).then(function (sts) {
@@ -839,21 +863,22 @@ function stopNow(sc, spec) {
           credits_refunded: refund || undefined
         };
       })
-    : window.kolbo.callTool(spec.tool, spec.args).then(function (r) { return structured(r) || {}; });
+    : window.kolbo.callTool(spec.tool, spec.args, SILENT_HOST_MS).then(function (r) { return structured(r) || {}; });
     call.then(function (st) {
       if (!st || st.cancelled !== true) {
         // Empty host ack used to land here as {} and the card painted
         // cancelled while the job kept running. Only an explicit cancel counts.
-        cancelRequested = false;
-        renderStopButton(sc);
-        return schedulePoll(sc);
+        return resumeAfterStop(sc);
       }
       renderCancelled(st.credits_refunded);
-  }).catch(function () {
-    cancelRequested = false;
-    renderStopButton(sc);
-    schedulePoll(sc);
-  });
+  }).catch(function () { resumeAfterStop(sc); });
+}
+// Nothing was cancelled. A status read still in flight after the whole stop attempt
+// means the host is not answering; its own reply, if any, resumes the polling.
+function resumeAfterStop(sc) {
+  cancelRequested = false;
+  renderStopButton(sc);
+  if (pollInFlight) showSilentHost(sc); else schedulePoll(sc);
 }
 
 function renderCancelled(creditsRefunded) {
@@ -946,8 +971,12 @@ function poll(sc) {
   var args = Object.assign({}, sc.status_args || { generation_id: sc.generation_id }, { wait: false });
   delete args.wait_seconds;
   pollInFlight = true;
+  var answered = false;
+  var silentTimer = setTimeout(function () { if (!answered) showSilentHost(sc); }, SILENT_HOST_MS);
   window.kolbo.callTool(sc.poll_tool || 'get_generation_status', args).then(function (res) {
     pollInFlight = false;
+    answered = true; clearTimeout(silentTimer);
+    hostAnswered(sc);
     if (cancelRequested || (state && (state.phase === 'completed' || state.phase === 'failed'))) return;
     var st = structured(res) || {};
     var stateName = st.state || st.phase || st.status;
@@ -1012,6 +1041,7 @@ function poll(sc) {
     }
   }).catch(function (error) {
     pollInFlight = false;
+    answered = true; clearTimeout(silentTimer);
     if (cancelRequested || (state && (state.phase === 'completed' || state.phase === 'failed'))) return;
     if (++pollErrors >= MAX_POLL_ERRORS) return renderTrackingIssue('Tracking paused after repeated connection errors. The generation may still be running.');
     schedulePoll(sc);
@@ -1080,6 +1110,7 @@ function handleBatchStatus(sc, st) {
   renderResult(done);
   // After renderResult — it resets the chip, so setting this first erased it.
   if (failedCount) setPhaseChip(failedCount + ' failed', false);
+  if (sc.generations) return; // arrived finished: the model already has these urls
   try {
     window.kolbo.updateModelContext(
       'Batch generation completed (' + (sc.tool || '') + '): ' + scenes.length + ' of ' + gens.length + ' succeeded.' +
