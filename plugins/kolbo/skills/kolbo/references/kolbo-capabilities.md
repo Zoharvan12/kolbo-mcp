@@ -158,7 +158,7 @@ Confirm with `list_models` before naming a model, and never quote a price from m
 - **Upscale:** images: Magnific (Creative for added detail, Precision for faithful), Topaz (best, expensive), P Image Upscale (fast, cheap). Video: Topaz (best, slow), Magnific Video, Flux Video Upscale, P Video Upscale.
 - **Reframe:** images: Zoom Out (most flexible). Video: LTX Reframe, Luma Ray 3.2 Reframe.
 - **Sound for video:** Kling Video to Audio (best), Mirelo SFX 2.0 (full synced sound design), Sonilo.
-- **Lipsync on existing video:** Sync-3.
+- **Lipsync on existing video:** Sync-3. With several faces in the shot, choose the speaker's face.
 - **Music:** Suno v6.1 (main), Suno v6.1 Wild, Suno v6, Google Lyria 3.5, Mureka V9.5 (lyrics-first).
 - **Voice:** ElevenLabs V4 (expressive, Hebrew, multilingual, cloning), Google TTS (performance directed by prompt), MiniMax (332 voices).
 - **3D:** Meshy v7, Tripo H3.1, 3D World (WorldLabs Marble).
