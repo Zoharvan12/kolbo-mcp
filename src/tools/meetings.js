@@ -112,7 +112,7 @@ const EVENT_TYPE_FIELDS = (creating) => {
       id: z.string().max(40).optional(), label: z.string().min(1).max(200),
       type: z.enum(['short', 'long', 'dropdown', 'phone']), required: z.boolean().optional(),
       options: z.array(z.string().min(1).max(100)).max(20).optional(),
-    })).max(10).describe('Extra questions (name and email are always asked).')),
+    })).max(10).describe('Extra questions (name and email are always asked). The list replaces the current questions: to add one, send the existing ones too.')),
     notetaker: opt(z.enum(['follow', 'always', 'never']).describe('follow = the user\'s auto-join setting; always / never for these bookings.')),
     project_id: opt(z.string().max(64).nullable().describe('Project the meetings and notes go to.')),
     prep_brief: opt(z.boolean().describe('Kobi writes a prep brief before each call.')),
@@ -471,7 +471,7 @@ function registerMeetingTools(server, client) {
       display_name: z.string().min(1).max(80).optional().describe('Name guests see.'),
       welcome: z.string().max(500).optional().describe('Short welcome line on the page.'),
       time_zone: z.string().min(1).max(64).optional().describe('IANA time zone of the weekly hours, e.g. "Asia/Jerusalem".'),
-      busy_calendar_ids: z.array(z.string().min(1).max(256)).max(20).optional().describe('Google calendar ids whose events count as busy (list_booking_calendars).'),
+      busy_calendar_ids: z.array(z.string().min(1).max(256)).max(20).optional().describe('Google calendar ids whose events count as busy (list_booking_calendars). The list replaces the current one.'),
       target_calendar_id: z.string().min(1).max(256).optional().describe('Google calendar id that receives new bookings.'),
     },
     async (args) => text(await call(() => client.put('/v1/meetings/booking/profile', compact(args))))
@@ -479,11 +479,11 @@ function registerMeetingTools(server, client) {
 
   server.tool(
     'update_booking_availability',
-    `Set the weekly hours and date overrides of the user's booking page; pass only what changes. weekly maps sun..sat to lists of {start, end} in 24 h "HH:MM" (an empty list = day off). overrides replace whole days: {date: "YYYY-MM-DD", intervals: [...]} (empty intervals = off that day). Guests only ever see free times, never what is on the calendar. (${PRODUCT} booking pages)`,
+    `Set the weekly hours and date overrides of the user's booking page; pass only what changes: weekdays and dates you leave out stay as they are. weekly maps sun..sat to lists of {start, end} in 24 h "HH:MM" (an empty list = closed that weekday). overrides set single dates: {date: "YYYY-MM-DD", intervals: [...]} (empty intervals = off that day, null = remove the date so the weekly hours apply again). Guests only ever see free times, never what is on the calendar. (${PRODUCT} booking pages)`,
     {
       time_zone: z.string().min(1).max(64).optional().describe('IANA time zone the hours are in.'),
       weekly: z.object(Object.fromEntries(WEEKDAYS.map((d) => [d, z.array(INTERVAL).max(10).optional()]))).optional().describe('Weekly hours per weekday (sun, mon, tue, wed, thu, fri, sat).'),
-      overrides: z.array(z.object({ date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/), intervals: z.array(INTERVAL).max(10) })).max(200).optional().describe('Date overrides; each replaces that whole day.'),
+      overrides: z.array(z.object({ date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/), intervals: z.array(INTERVAL).max(10).nullable().describe('Hours on that date; [] = day off, null = remove the override.') })).max(200).optional().describe('Dates to add, change or remove; other dates stay.'),
     },
     async (args) => text(await call(() => client.put('/v1/meetings/booking/availability', compact(args))))
   );

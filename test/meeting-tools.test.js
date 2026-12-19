@@ -178,6 +178,7 @@ test('booking tools call their SDK routes with snake_case bodies (Kolbo Meetings
     ['check_booking_handle', { handle: 'dana' }, ['get', '/v1/meetings/booking/handle/check?handle=dana']],
     ['update_booking_profile', { handle: 'dana', time_zone: 'Asia/Jerusalem' }, ['put', '/v1/meetings/booking/profile', { handle: 'dana', time_zone: 'Asia/Jerusalem' }]],
     ['update_booking_availability', { weekly: { mon: [{ start: '09:00', end: '17:00' }] } }, ['put', '/v1/meetings/booking/availability', { weekly: { mon: [{ start: '09:00', end: '17:00' }] } }]],
+    ['update_booking_availability', { overrides: [{ date: '2028-03-01', intervals: null }] }, ['put', '/v1/meetings/booking/availability', { overrides: [{ date: '2028-03-01', intervals: null }] }]],
     ['update_booking_branding', { accent_color: '#8b5cf6' }, ['put', '/v1/meetings/booking/branding', { accent_color: '#8b5cf6' }]],
     ['list_booking_calendars', {}, ['get', '/v1/meetings/booking/calendars']],
     ['list_booking_event_types', {}, ['get', '/v1/meetings/booking/event-types']],
