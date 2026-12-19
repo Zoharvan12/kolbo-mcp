@@ -24,7 +24,7 @@ const PRICING = `${PRODUCT} counts every recorded or uploaded minute against the
 const LANGUAGE = 'Notes are written in the language the meeting was held in (the user\'s Kolbo app language only when the talk has no clear one).';
 
 const SOURCES = ['bot', 'extension', 'phone', 'upload', 'import'];
-const IMPORT_SOURCES = ['fireflies'];
+const IMPORT_SOURCES = ['fathom', 'fireflies', 'timeless'];
 const DRAFT_KINDS = ['quote', 'creative_directions', 'fixes', 'follow_up_email'];
 const LIVE = new Set(['scheduled', 'joining', 'waiting_room', 'in_call', 'processing']);
 const STATUS_LABEL = {
@@ -137,7 +137,9 @@ function importView(job) {
       : `Importing: ${c.imported || 0} imported${Number.isFinite(c.total) ? ` of ${c.total}${c.total_more ? '+' : ''}` : ''}, notes written for ${c.summarized || 0}. Call get_meeting_import again in a minute.`;
     if (job.waiting_until) hint += ` The source asked us to slow down; it continues by ${job.waiting_until}.`;
   } else if (job.status === 'done') {
-    hint = job.more
+    hint = job.source === 'fathom' && !c.imported && !c.skipped && !c.failed
+      ? 'No meetings were found. Ask the user whether recorded_by is the email they record with in Fathom, or run it again with scope "all".'
+      : job.more
       ? 'This run stopped at its limit and older meetings remain. Run import_meetings again with the same key to continue; meetings already imported are skipped.'
       : 'Done. The meetings are in list_meetings { source: "import" }, and ask_meetings can answer about them.';
   } else if (job.status === 'failed') {
@@ -285,15 +287,20 @@ function registerMeetingTools(server, client) {
   // The key is sent once over the API, stored encrypted only while the job runs, never returned.
   server.tool(
     'import_meetings',
-    `Bring the user's past meetings from another notetaker (Fireflies today) into ${PRODUCT}: each one arrives with its transcript, speakers, date and recording link, gets ${PRODUCT} notes, and Kobi can search and answer about it like any other meeting. Free: no meeting minutes, no credits. Needs the user's own API key from that service (Fireflies: Integrations, then Fireflies API). Ask the user for the key and use it only here; never repeat it back, log it or store it anywhere. Kolbo keeps it encrypted only while the import runs and deletes it when the import ends. Meetings already imported are skipped, so running it again is safe. One import at a time; it runs in the background, so follow it with get_meeting_import. Leave from out to import everything, or pass a date to import only meetings since then.`,
+    `Bring the user's past meetings from another notetaker (Fathom, Fireflies or Timeless) into ${PRODUCT}: each one arrives with its transcript, speakers and date (and its recording, except from Fathom), gets ${PRODUCT} notes, and Kobi can search and answer about it like any other meeting. Free: no meeting minutes, no credits. Needs the user's own API key from that service (Fathom: Settings, then API Access, at fathom.video/customize; Fireflies: Integrations, then Fireflies API; Timeless: my.timeless.day/api-token). Ask the user for the key and use it only here; never repeat it back, log it or store it anywhere. Kolbo keeps it encrypted only while the import runs and deletes it when the import ends. Meetings already imported are skipped, so running it again is safe. One import at a time; it runs in the background, so follow it with get_meeting_import. Leave from out to import everything, or pass a date to import only meetings since then.`,
     {
-      source: z.enum(IMPORT_SOURCES).describe('The notetaker to import from: fireflies.'),
+      source: z.enum(IMPORT_SOURCES).describe('The notetaker to import from: fathom, fireflies or timeless.'),
       api_key: z.string().min(8).max(500).describe("The user's API key for that service. Sent once, kept encrypted only while the import runs, never returned."),
       from: z.string().max(40).optional().describe('ISO 8601 date: import only meetings since then. Omit for all of them.'),
       project_id: z.string().max(64).optional().describe('Link every imported meeting to this project (id from list_projects).'),
+      scope: z.enum(['mine', 'all']).optional().describe('Fathom only. mine (default): only meetings the user recorded, needs recorded_by. all: also meetings recorded by others in their Fathom team.'),
+      recorded_by: z.string().max(254).optional().describe('Fathom only, required unless scope is all: the email the user records with in Fathom. Ask the user; do not guess it.'),
     },
-    async ({ source, api_key, from, project_id }) => {
-      const body = { source, api_key, ...(from ? { from } : {}), ...(project_id ? { project_id } : {}) };
+    async ({ source, api_key, from, project_id, scope, recorded_by }) => {
+      const body = {
+        source, api_key, ...(from ? { from } : {}), ...(project_id ? { project_id } : {}),
+        ...(source === 'fathom' ? { ...(scope ? { scope } : {}), ...(recorded_by && scope !== 'all' ? { recorded_by } : {}) } : {}),
+      };
       const r = await call(() => client.post('/v1/meetings/import', body)) || {};
       return text(importView(r.job));
     }

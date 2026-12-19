@@ -336,7 +336,7 @@ Kolbo Meetings (was Kolbo Notes). Meeting notes from a notetaker in Zoom, Google
 | `ask_meetings` | Ask a question across all meetings or one; answers cite the meeting and the second in the recording |
 | `send_notetaker` / `stop_notetaker` | Send the notetaker into a call now or at a set time; make it leave (or cancel a scheduled one) |
 | `create_meeting_from_upload` / `retry_meeting` | Notes from a recording: pass the `upload_id` of an upload with purpose `meeting` (the recording stays private), or the `media_url` of a file already in Kolbo (on claude.ai, upload it with `media_upload_widget` first); re-run a failed meeting |
-| `import_meetings` / `get_meeting_import` / `stop_meeting_import` | Bring past meetings from another notetaker (Fireflies) with the user's API key: transcript, speakers, date, recording link, then notes. Free. Follow progress, or stop it |
+| `import_meetings` / `get_meeting_import` / `stop_meeting_import` | Bring past meetings from another notetaker (Fathom, Fireflies or Timeless) with the user's API key: transcript, speakers, date, recording (not from Fathom), then notes. Free. Follow progress, or stop it |
 | `update_meeting` / `rename_meeting_speakers` / `delete_meeting` | Rename, link or unlink a project; name the speakers; delete a meeting with its recording and memory entry |
 | `share_meeting` / `unshare_meeting` | A public link to one meeting: summary, transcript and recording, each part can be left out; turn the link off |
 | `get_notes_settings` / `update_notes_settings` | Bot name, auto-join mode (all / organizer / manual), email recap, Drive sync, save to memory, project suggestions |
