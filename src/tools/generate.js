@@ -2237,14 +2237,14 @@ function registerGenerateTools(server, client, options = {}) {
       temperature: z.number().min(0).max(1).optional().describe('Sync-3 only: expressiveness 0 (subtle) .. 1 (energetic).'),
       occlusion_detection_enabled: z.boolean().optional().describe('Sync-3 only: handle objects passing in front of the face.'),
       active_speaker_detection: z.object({
-        auto_detect: z.boolean().optional().describe('Auto-detect and sync the active speaker.'),
+        auto_detect: z.boolean().optional().describe('true = the model picks the speaker itself. Leave it out or false when you pass coordinates.'),
         v3: z.boolean().optional().describe('Use Sync.so v3 detection engine.'),
-        frame_number: z.number().int().min(0).optional().describe('Frame index the coordinates refer to.'),
-        coordinates: z.array(z.number().int()).length(2).optional().describe('[x, y] PIXEL point on the speaker face (source-video resolution).'),
+        frame_number: z.number().int().min(0).optional().describe('Frame index the coordinates refer to (seconds × fps). Pick a frame where the speaker\'s mouth is visible.'),
+        coordinates: z.array(z.number().int()).length(2).optional().describe('[x, y] PIXEL point on the speaker\'s mouth or cheek, in source-video resolution. Never the ear, hair or back of the head.'),
         bounding_boxes: z.array(z.array(z.number().int())).optional().describe('Per-frame face boxes [x1,y1,x2,y2].'),
         bounding_boxes_url: z.string().optional().describe('URL to a JSON file with per-frame boxes.'),
         face_image: z.string().optional().describe('Base64-encoded reference face image.')
-      }).optional().describe('Sync-3 only: choose which speaker gets synced in a multi-person video. Use auto_detect:true for automatic, or coordinates + frame_number to pin a specific face.'),
+      }).optional().describe('Sync-3 only: choose which speaker gets synced in a multi-person video. With two or more faces visible ALWAYS pin the speaker with coordinates + frame_number: automatic detection picks the most visible face, which is often the listener. A speaker seen only from behind cannot be synced. When the result carries a warning that the face was rejected, check whose mouth moves before using the clip.'),
       // Seed Audio 1.5 dubbing (additive; ignored by every other model)
       script: z.string().max(2048).optional().describe('seed-audio-1.5-dub only: what the new voice says (up to 2048 chars). Speaker lines for multi-speaker scenes; emotion directions in [brackets] work.'),
       output_format: z.enum(['mp3', 'wav']).optional().describe('seed-audio-1.5-dub only: format of the generated voice track before it is mixed into the video (default mp3; the delivered file is the video).'),
@@ -2333,7 +2333,10 @@ function registerGenerateTools(server, client, options = {}) {
         if (emotion) form.append('emotion', emotion);
         if (temperature !== undefined) form.append('temperature', String(temperature));
         if (occlusion_detection_enabled !== undefined) form.append('occlusion_detection_enabled', String(occlusion_detection_enabled));
-        if (active_speaker_detection) form.append('active_speaker_detection', JSON.stringify(active_speaker_detection));
+        // A point without the flag is a chosen face: say so, or an older server ignores it and picks the speaker itself.
+        const speaker = active_speaker_detection?.coordinates && active_speaker_detection.auto_detect === undefined
+          ? { ...active_speaker_detection, auto_detect: false } : active_speaker_detection;
+        if (speaker) form.append('active_speaker_detection', JSON.stringify(speaker));
         for (const [k, v] of Object.entries(seedFields)) {
           if (v !== undefined) form.append(k, typeof v === 'string' ? v : JSON.stringify(v));
         }
@@ -2368,6 +2371,7 @@ function registerGenerateTools(server, client, options = {}) {
         thumbnail_url: result.result?.thumbnail_url || null,
         duration: result.result?.duration || null,
         model: result.result?.model || null,
+        ...(result.result?.warning && { warning: result.result.warning }),
         ...(result.result?.subtitles_url && { subtitles_url: result.result.subtitles_url }),
         ...(result.result?.source_subtitles_url && { source_subtitles_url: result.result.source_subtitles_url })
       }, null, 2));
@@ -3056,7 +3060,7 @@ function registerGenerateTools(server, client, options = {}) {
   // ─── video_tools ────────────────────────────────────────────
   server.tool(
     'video_tools',
-    'Apply a targeted AI edit to an existing video. Covers both mechanical edits (upscale, reframe, remove watermark, remove background) and creative operations (generate audio, face swap, extend, lipsync, inpaint, retake, magic edit). Returns the edited video URL when complete.',
+    'Apply a targeted AI edit to an existing video. Covers both mechanical edits (upscale, reframe, remove watermark, remove background) and creative operations (generate audio, face swap, extend, lipsync, inpaint, retake, magic edit). For lip sync prefer generate_lipsync with Sync-3: this operation cannot choose which face speaks. Returns the edited video URL when complete.',
     {
       video_url: z.string().describe('URL of the source video to edit.'),
 
