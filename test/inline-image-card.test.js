@@ -80,6 +80,13 @@ test('tools pass the transport window on', async () => {
   } finally { delete process.env.KOLBO_MCP_WAIT_MS; }
 });
 
+test('failing status reads cannot push the wait past its window', async () => {
+  const t0 = Date.now();
+  const r = await pollOrTimedOut({ get: async () => { throw new TypeError('fetch failed'); } }, 'g1', { interval: 3000, timeout: 200 });
+  assert.ok(r.timedOut);
+  assert.ok(Date.now() - t0 < 1500, `took ${Date.now() - t0}ms`);
+});
+
 test('a late caller abort keeps the paid job; an early one cancels it', async () => {
   for (const [abortAt, cancelled] of [[10, 1], [120, 0]]) {
     const ac = new AbortController();

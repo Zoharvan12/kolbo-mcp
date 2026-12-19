@@ -57,7 +57,18 @@ between lines. One recording per character is easiest; a whole scene also works.
 6. Use each piece where it belongs:
    - `generate_elements` on `happy-wan-elements` (backup `wan3.0-elements`) with the line as `@AudioN`, padded to the
      whole-second clip length (see `talking-avatar-wan3.md` for the take rules), or
-   - `generate_lipsync` onto an existing shot (Sync-3 animates only that speaker).
+   - `generate_lipsync` onto an existing shot with Sync-3 (`fal-ai/sync-lipsync/v3`), never
+     `video_tools` lipsync: that one cannot choose a face. With one face in the shot nothing else is
+     needed. **With two or more faces pin the speaker, or the listener's mouth may move:**
+     1. Extract a frame where the speaker's mouth is visible.
+     2. Pass `active_speaker_detection: {auto_detect: false, coordinates: [x, y], frame_number: N}`:
+        the point on the mouth or cheek in source-video pixels (never the ear, hair or back of the
+        head), N = seconds x fps.
+     3. A speaker seen only from behind or in far profile cannot be synced. Lay the voice over that shot
+        and sync the angle that shows the face.
+     4. If the result carries `warning` (the face was not usable), the speaker was picked automatically.
+     5. Before using the clip, crop each face and compare the mouths with the source at the same times:
+        the speaker's must differ, everyone else's must match. Never say "only X speaks" from full frames.
 
 A take where the user is the character goes in as is, with no conversion.
 

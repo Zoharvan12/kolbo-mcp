@@ -339,7 +339,10 @@ async function main() {
       get: async (url) => (url === '/v1/models' ? { models: [] } : { state: 'processing' }),
     };
     const server = new McpServer({ name: 'preset-smoke', version: '1.0.0' });
+    const savedWait = process.env.KOLBO_MCP_WAIT_MS;
+    process.env.KOLBO_MCP_WAIT_MS = '50'; // the fake jobs never finish; read at registration
     registerGenerateTools(server, client, { apps: true });
+    if (savedWait === undefined) delete process.env.KOLBO_MCP_WAIT_MS; else process.env.KOLBO_MCP_WAIT_MS = savedWait;
 
     if (!server._registeredTools.generate_image.inputSchema.shape.preset_id) {
       throw new Error('generate_image schema lost preset_id');
@@ -721,6 +724,7 @@ async function main() {
     }
     for (let i = 0; i < 3; i++) {
       const sc = (await uiGenerating({
+      wait_ms: 50, // the fake job never finishes
         tool: 'generate_speech', kind: 'audio', client, model: 'google_tts',
         prompt: 'hello', voice, gen: { generation_id: `g${i}` },
       })).structuredContent;
@@ -754,6 +758,7 @@ async function main() {
       async get(p) { return this.request('GET', p); },
     };
     const sc = (await uiGenerating({
+      wait_ms: 50, // the fake job never finishes
       tool: 'generate_image', kind: 'image', client, model: 'gpt-image-2',
       prompt: 'bible sheet', gen: { generation_id: 'g-chip' },
       settings: { visual_dna_ids: ['dna_rock'], preset_id: 'bible-1', resolution: '4K' },
@@ -791,6 +796,7 @@ async function main() {
     // Seedance icon, never "Smart Select".
     const { uiGenerating } = require('../src/tools/_shared');
     const sc = (await uiGenerating({
+      wait_ms: 50, // the fake job never finishes
       tool: 'video_tools', kind: 'video', client, prompt: '',
       gen: { generation_id: 'g-draft' }, settings: { mode: 'draft_enhance' },
     })).structuredContent;
@@ -805,6 +811,7 @@ async function main() {
       async request() { return { models: [{ identifier: 'midjourney', name: 'Midjourney', avatar: 'mj.svg', images_per_request: 4 }] }; },
     };
     const mj = (await uiGenerating({
+      wait_ms: 50, // the fake job never finishes
       tool: 'generate_image', kind: 'image', client: mjClient, model: 'midjourney', prompt: 'a',
       gen: { generation_id: 'g-mj' }, count: 2, generation_ids: ['g1', 'g2'],
     })).structuredContent;
