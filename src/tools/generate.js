@@ -2566,6 +2566,34 @@ function registerGenerateTools(server, client, options = {}) {
         startResponse = await client.postMultipart('/v1/transcribe', form);
       }
 
+      // Claude Code desktop never services the card's own status polls (production
+      // access log, 2026-12-19: zero card reads), so a card handed back as
+      // "generating" spins forever, also every time the chat is reopened. Wait here
+      // for as long as the status tool may, and hand back the FINISHED card; only a
+      // job that outlives the window gets the live one. Codex polls fine.
+      if (ui() && !process.env.CODEX_INTERNAL_ORIGINATOR_OVERRIDE) {
+        const poll = await pollOrTimedOut(client, startResponse.generation_id, { interval: 5000, timeout: WAIT_WINDOW_MS });
+        if (poll.result) {
+          const r = poll.result.result || {};
+          const payload = {
+            state: 'completed',
+            generation_id: startResponse.generation_id,
+            ...creditFields(poll.result),
+            text: r.text || '',
+            srt_url: r.srt_url || undefined,
+            word_by_word_srt_url: r.word_by_word_srt_url || undefined,
+            txt_url: r.txt_url || undefined,
+            duration: r.duration || undefined,
+            ...linkFields('transcribe_audio', startResponse),
+            _hint: 'FINAL: the transcript is complete and shown on the card. Do not poll.',
+          };
+          return uiResult(UI.transcript, JSON.stringify(payload, null, 2), {
+            ...payload, widget: 'transcript', phase: 'completed',
+            audio_url: isUrl ? source : (r.audio_url || undefined),
+          });
+        }
+      }
+
       if (ui()) {
         return uiResult(UI.transcript, JSON.stringify({
           status: 'submitted',

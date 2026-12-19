@@ -160,6 +160,12 @@ Desktop (MCP Apps / SEP-1865). Full design: `docs/APPS-DESIGN.md`. Rules:
   submit → `if (ui()) return uiGenerating({...})` → blocking-poll fallback. List tools:
   build text → `if (ui()) return uiResult(UI.mediaGrid, text, structured)`. The widget
   path must NEVER change the text payload.
+- **`transcribe_audio` waits inside the call** (up to the status tool's window: 180s stdio,
+  45s remote) and returns the FINISHED card. Claude Code desktop accepts a card's own
+  `tools/call` and never answers it, so a card handed back as `generating` spins forever
+  and spins again on every reopen of the chat (production access log, 2026-12-19: zero
+  card reads). Single images do the same for 40s (`completeInline`). When a read stays
+  unanswered for 30s the transcript card says so and offers Open in Kolbo.
 - **Every result path of a TOOL_WIDGETS tool must attach structuredContent.** The
   generation/transcript widgets also recover completed legacy text-JSON results so a
   host-capability mismatch cannot leave an eternal Preparing card. This is not

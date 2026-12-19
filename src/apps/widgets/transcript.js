@@ -36,7 +36,15 @@ const BODY = `
 const SCRIPT = `
 el('logo').innerHTML = KOLBO_LOGO + '<span>Kolbo</span>';
 el('kolbo-link').onclick = function (e) { e.preventDefault(); window.kolbo.openLink((state && state.open_url) || 'https://app.kolbo.ai'); };
-var state = null, pollTimer = null, originArgs = {};
+var state = null, pollTimer = null, originArgs = {}, gotResult = false;
+
+function showBusy() {
+  el('phase-chip').style.display = '';
+  el('phase-chip').innerHTML = '<span class="k-spin"></span>Transcribing';
+  el('stage').innerHTML = '<div class="k-skel video" style="min-height:80px"></div>';
+  el('stage').classList.remove('k-empty');
+  window.kolbo.notifySize();
+}
 
 function boot(sc) {
   if (!sc) return;
@@ -44,13 +52,8 @@ function boot(sc) {
   state = sc;
   el('credits').textContent = sc.credits_used != null ? fmtCredits(sc.credits_used) : '';
   if (sc.phase === 'generating') {
-    el('phase-chip').style.display = '';
-    el('phase-chip').innerHTML = '<span class="k-spin"></span>Transcribing';
-    el('stage').innerHTML = '<div class="k-skel video" style="min-height:80px"></div>';
-    el('stage').classList.remove('k-empty');
-    clearTimeout(pollTimer);
+    showBusy();
     pollTimer = setTimeout(poll, 5000);
-    window.kolbo.notifySize();
     return;
   }
   if (sc.phase === 'failed') {
@@ -88,6 +91,19 @@ function boot(sc) {
 
 var pollStart = 0, pollErrors = 0;
 var MAX_POLL_MS = 35 * 60 * 1000, MAX_POLL_ERRORS = 30;
+// Some hosts accept a card's tool call and never answer it. A status read takes
+// about a second, so after this long say so instead of spinning. The request stays
+// open and polling goes on: a late answer still finishes the card.
+var SILENT_HOST_MS = 30000, hostSilent = false;
+function showSilentHost() {
+  hostSilent = true;
+  el('phase-chip').style.display = '';
+  el('phase-chip').textContent = 'No updates here';
+  el('stage').innerHTML = '<div class="k-error">' + ICONS.clock + ' This app is not sending updates to the card. Your transcript may already be ready in Kolbo.</div>';
+  el('actions').innerHTML = '<button class="k-btn primary" id="transcript-open">' + ICONS.open + ' Open in Kolbo</button>';
+  el('transcript-open').onclick = function () { window.kolbo.openLink((state && state.open_url) || 'https://app.kolbo.ai'); };
+  window.kolbo.notifySize();
+}
 function poll() {
   if (!pollStart) pollStart = Date.now();
   if ((Date.now() - pollStart) > MAX_POLL_MS) {
@@ -96,8 +112,13 @@ function poll() {
   // Quick status read; see schedulePoll in the generation widget for why.
   var args = Object.assign({}, state.status_args || { generation_id: state.generation_id }, { wait: false });
   delete args.wait_seconds;
+  var answered = false;
+  var silentTimer = setTimeout(function () {
+    if (!answered && state && state.phase === 'generating') showSilentHost();
+  }, SILENT_HOST_MS);
   window.kolbo.callTool(state.poll_tool || 'get_generation_status', args)
     .then(function (res) {
+      answered = true; clearTimeout(silentTimer);
       var st = structured(res) || {};
       var s = st.state || st.phase;
       if ((res && res.isError) || st.success === false || (st.error && !s)) {
@@ -109,8 +130,13 @@ function poll() {
         boot(Object.assign({}, state, r, { phase: 'completed', credits_used: st.credits_used }));
       } else if (s === 'failed' || s === 'cancelled') {
         boot(Object.assign({}, state, { phase: 'failed', error: st.error }));
-      } else { pollErrors = 0; pollTimer = setTimeout(poll, pollDelay()); }
+      } else {
+        pollErrors = 0;
+        if (hostSilent) { hostSilent = false; el('actions').innerHTML = ''; showBusy(); }
+        pollTimer = setTimeout(poll, pollDelay());
+      }
     }).catch(function (error) {
+      answered = true; clearTimeout(silentTimer);
       if (state && state.phase !== 'generating') return;
       if (++pollErrors >= MAX_POLL_ERRORS) return trackingIssue('Tracking paused after repeated connection errors. The transcription may still be running.');
       pollTimer = setTimeout(poll, pollDelay());
@@ -141,6 +167,7 @@ function trackingIssue(msg) {
 }
 
 window.kolbo.onToolResult(function (result) {
+  gotResult = true;
   var sc = result.structuredContent || structured(result);
   // Only boot on a real widget contract (phase present). A text-JSON
   // fallback like { status: 'submitted' } has no phase and would render a
@@ -167,7 +194,8 @@ window.kolbo.onToolResult(function (result) {
   if (card) card.style.display = 'none';
   window.kolbo.notifySize();
 });
-window.kolbo.onToolInput(function (args) { originArgs = args || {}; });
+// The call itself waits for the transcript, so show progress while it runs.
+window.kolbo.onToolInput(function (args) { originArgs = args || {}; if (!gotResult) showBusy(); });
 `;
 
 function transcriptWidgetHtml() {
