@@ -431,7 +431,7 @@ function registerMeetingTools(server, client) {
 
   server.tool(
     'get_meeting_minutes',
-    `How many free ${PRODUCT} meeting minutes the user has this month: free_minutes, used_minutes, remaining_minutes, when they reset (resets_at, with the billing cycle) and credits_per_minute after that (3). Every capture path counts the same: notetaker, Chrome extension, phone or upload.`,
+    `How many free ${PRODUCT} meeting minutes the user has this month: free_minutes, used_minutes, remaining_minutes, when they reset (resets_at, with the billing cycle) and credits_per_minute after that (3). chrome_store_url is where to add the free Chrome recorder (${PRODUCT} for Chrome): it records the meeting tab and the microphone, with no bot in the call; give this link when the user asks how to install it. Every capture path counts the same: notetaker, Chrome extension, phone or upload.`,
     {},
     async () => text(await call(() => client.get('/v1/meetings/minutes')))
   );
