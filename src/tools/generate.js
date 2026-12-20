@@ -1639,16 +1639,20 @@ function registerGenerateTools(server, client, options = {}) {
       // One status check (or blocking poll) per id. Never let one bad id
       // reject the whole batch — surface it as a failed entry instead.
       const checkOne = async (id) => {
+        // include=request: the inputs the server stored. The only source for a
+        // local file's uploaded URL, so without it a video-to-video card never
+        // shows the video it transformed.
+        const statusUrl = `/v1/generate/${encodeURIComponent(id)}/status?include=request`;
         try {
           if (wait) {
             // Widgets use this long-wait path. A 15s API check cadence keeps
             // completion responsive without multiplying backend traffic for
             // every card left open in a host conversation. The window itself is
             // bounded by the transport — see WAIT_WINDOW_MS above.
-            const result = await pollUntilDone(client, id, { interval: 15000, timeout: windowMs });
+            const result = await pollUntilDone(client, id, { interval: 15000, timeout: windowMs, statusUrl });
             return { generation_id: id, ...result };
           }
-          const result = await client.get(`/v1/generate/${encodeURIComponent(id)}/status`);
+          const result = await client.get(statusUrl);
           return { generation_id: id, ...result };
         } catch (err) {
           if (err.timedOut) {
@@ -1669,6 +1673,8 @@ function registerGenerateTools(server, client, options = {}) {
       // marks a widget poll.
       process.stderr.write(`[kolbo] get_generation_status ids=${ids.length} wait=${wait ? (wait_seconds || WAIT_WINDOW_S) + 's' : 'no'}${wait_seconds ? ' (widget)' : ''} ${Date.now() - statusStarted}ms states=${results.map(r => r.state).join(',')}\n`);
       await Promise.all(results.map(addDisplayNames));
+      // Card-only: kept out of the text payload, which callers already parse.
+      const inputs = results.map((r) => { const q = r.request || {}; delete r.request; return q; });
 
       const pending = results.filter(r => r.state !== 'completed' && r.state !== 'failed' && r.state !== 'cancelled');
       const unresolved = results.filter(r => r.state === 'unknown');
@@ -1755,9 +1761,9 @@ function registerGenerateTools(server, client, options = {}) {
           // the live card merges this payload over its submit-time state, so
           // the finished card shows every reference, including server-side
           // additions (DNA stills, merged sources) the tool call never named.
-          reference_images: res.reference_images,
-          reference_videos: res.reference_videos,
-          reference_audio: res.reference_audio,
+          reference_images: res.reference_images || inputs[0].reference_images,
+          reference_videos: res.reference_videos || inputs[0].reference_videos,
+          reference_audio: res.reference_audio || inputs[0].reference_audio_urls,
           ...(res.preset ? { settings: {
             preset_id: res.preset.id,
             preset_name: res.preset.name,
