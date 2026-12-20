@@ -344,7 +344,7 @@ Kolbo Meetings (was Kolbo Notes). Meeting notes from a notetaker in Zoom, Google
 | `get_meeting_minutes` | Free minutes used and left this month, reset date, credits per minute after that |
 | `draft_from_meeting` | Draft a quote, creative directions, a fixes list or a follow-up email from a meeting |
 
-Booking pages (beta, on for selected accounts): a free cal.com-style page at `meet.kolbo.ai/<handle>` where guests pick a free time from the user's Google Calendar; the meeting gets a Meet link, the notetaker and a Kobi prep brief.
+Booking pages: a free cal.com-style page at `meet.kolbo.ai/<handle>` where guests pick a free time from the user's Google Calendar; the meeting gets a Meet link, the notetaker and a Kobi prep brief.
 
 | Tool | Description |
 |------|-------------|

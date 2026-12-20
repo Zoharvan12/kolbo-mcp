@@ -85,7 +85,7 @@ async function call(fn) {
 }
 
 // ─── booking page helpers ─────────────────────────────────────
-const BOOKING_GATE = 'Booking pages are in beta: the API answers FEATURE_NOT_ENABLED until they are on for the account, and CALENDAR_NOT_CONNECTED until Google Calendar is connected in Kolbo.';
+const BOOKING_GATE = 'The API answers CALENDAR_NOT_CONNECTED until Google Calendar is connected in Kolbo.';
 // Every link comes twice (meet + app); the short meet.kolbo.ai one is the product's link (agents gave out the app one).
 const LINK_RULE = 'Links come as meet (meet.kolbo.ai/...) and app (app.kolbo.ai/book/...): always give people the meet link.';
 const WEEKDAYS = ['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat'];
