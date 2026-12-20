@@ -553,7 +553,7 @@ Registered by default; every route answers 404 while the feature is off for the 
 | `list_bookings` / `get_booking` | `GET /v1/meetings/booking/bookings?view&limit&cursor`, `GET /v1/meetings/booking/bookings/:id` |
 | `cancel_booking` / `request_booking_reschedule` / `move_booking` | `POST /v1/meetings/booking/bookings/:id/cancel`, `/request-reschedule`, `/move` |
 
-Booking pages (kolbo-api `docs/kolbo-meetings-booking-api.md`, specs kolbo-forge T-0116/T-0117) are a beta behind the `meetings-booking` flag on top of `kolbo-notes`; off = 404, Google Calendar not connected = `409 CALENDAR_NOT_CONNECTED`. Guest routes (`/api/public/booking/*`) are public and need Turnstile, so there are no MCP tools for the guest side.
+Booking pages (kolbo-api `docs/kolbo-meetings-booking-api.md`, specs kolbo-forge T-0116/T-0117) are open to everyone since 2026-12-20 (flags `meetings-booking` + `kolbo-notes`; off = 404), Google Calendar not connected = `409 CALENDAR_NOT_CONNECTED`. Guest routes (`/api/public/booking/*`) are public and need Turnstile, so there are no MCP tools for the guest side.
 
 **Discovery & Account** (`src/tools/models.js`, `src/tools/projects.js`)
 | Tool | Route |
