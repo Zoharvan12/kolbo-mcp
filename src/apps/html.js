@@ -134,8 +134,19 @@ window.kolbo.ready(function (ctx) { applyTheme(ctx); window.kolbo.notifySize(); 
 window.kolbo.onThemeChange(applyTheme);
 
 // Model chip: real icon when the API provided one, brand monogram fallback.
+// The old icon host (kolbo-general-media.*.digitaloceanspaces.com) no longer resolves,
+// and every card saved before the move still carries it, so those chips fell back
+// to a letter. The same file lives on cdn.kolbo.ai.
+function liveIconUrl(url) {
+  var u = String(url || '');
+  var at = u.indexOf('/models_icons/');
+  var host = u.split('/')[2] || '';
+  return /^https?:/i.test(u) && /digitaloceanspaces[.]com$/i.test(host) && at > 0
+    ? 'https://cdn.kolbo.ai' + u.slice(at) : url;
+}
 function modelChipHTML(name, iconUrl) {
   if (!name) return '';
+  iconUrl = liveIconUrl(iconUrl);
   var inner = iconUrl
     ? '<img src="' + esc(iconUrl) + '" data-mono="' + esc(name) + '" alt="">'
     : monogram(name);
