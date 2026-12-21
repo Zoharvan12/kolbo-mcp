@@ -495,8 +495,9 @@ function referenceHTML(sc) {
         ? '<button type="button" class="k-ref-more k-peek-hit" title="Show all ' + visual + ' references" aria-label="Show all ' + visual + ' references"' + peek + '>+' + (visual - shown) + '</button>'
         : '<span hidden' + peek + '></span>';
     } else if (refs[i].kind === 'video') {
-      // #t=0.1 so the poster is a real frame, not a black canvas.
-      h += '<video class="k-ref-thumb k-peek-hit" src="' + url + '#t=0.1" muted playsinline preload="metadata" title="'
+      // Plays in a silent loop so the input's motion is readable at a glance.
+      // #t=0.1 so it is a real frame, not black, wherever autoplay is refused.
+      h += '<video class="k-ref-thumb k-peek-hit" src="' + url + '#t=0.1" autoplay loop muted playsinline title="'
         + title + '"' + peek + ' onerror="this.style.display=\\'none\\'"></video>';
     } else if (refs[i].kind === 'audio') {
       h += '<span class="k-ref-audio" title="' + title + '"><span>' + ICONS.sound + (SOURCE_AUDIO_TOOLS[sc.tool] ? ' Source audio' : ' audio ref') + '</span><audio controls preload="none" src="' + url + '"></audio></span>';
