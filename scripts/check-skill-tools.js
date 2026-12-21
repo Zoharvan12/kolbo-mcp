@@ -7,11 +7,19 @@
  *
  * Two directions, both real failures:
  *   PHANTOM  — skill names a tool the server does not register (agent breaks)
- *   UNTAUGHT — server registers a tool the skill never mentions (dead feature)
+ *   UNTAUGHT — a tool in tool-contract.json the skill never names (dead feature)
  *
  * Usage: node scripts/check-skill-tools.js [--skill <dir>]
- * Exit 1 on any phantom. Untaught tools warn only — not everything needs a
- * routing row, but a long list means the skill has drifted behind the server.
+ * Exit 1 on either. UNTAUGHT warned only until 2026-12-21, when 138 of 434 tools
+ * (Social Planner, Kolbo Meetings, booking, Avatar Studio...) had no guide and
+ * Kobi could not route to them. Every tool now needs its exact name in backticks
+ * somewhere in the skill; a family pattern like `bulk_*_media` does not count.
+ * A renamed tool (RENAMED_TOOLS in src/index.js) counts once its new name is named.
+ *
+ * skill/ is generated from kolbo-code packages/opencode/skills/kolbo/. So a new
+ * tool ships as: merge its code here WITHOUT a version bump, then its guide in
+ * kolbo-code; that sync runs this check before it tags and publishes both. Not in
+ * PR CI on purpose: a tool's own PR here cannot carry its guide.
  */
 
 const fs = require('fs');
@@ -51,6 +59,14 @@ function inspectServer() {
   process.env.KOLBO_API_KEY = process.env.KOLBO_API_KEY || 'check-skill-dummy';
   const { createServer } = require(path.join(PKG_ROOT, 'src', 'index.js'));
   const reg = createServer()._registeredTools || {};
+  const listed = Object.keys(reg);
+  // Renamed tools stay callable as non-enumerable aliases of the new registration.
+  const renamedTo = new Map();
+  for (const name of Object.getOwnPropertyNames(reg)) {
+    if (reg.propertyIsEnumerable(name)) continue;
+    const target = listed.find(t => reg[t] === reg[name]);
+    if (target) renamedTo.set(name, target);
+  }
   // Arg names share the snake_case shape of tool names (`media_urls`,
   // `upload_url`), so name-shape alone can't tell them apart. Harvest the real
   // arg names off the schemas and exclude them — precise, and self-maintaining
@@ -74,7 +90,7 @@ function inspectServer() {
       }
     }
   }
-  return { tools: new Set(Object.keys(reg)), args };
+  return { tools: new Set(listed), renamedTo, args };
 }
 
 function walk(dir, out = []) {
@@ -93,7 +109,7 @@ function main() {
     process.exit(0);
   }
 
-  const { tools: registered, args: argNames } = inspectServer();
+  const { tools: registered, renamedTo, args: argNames } = inspectServer();
   const files = walk(SKILL_DIR);
 
   // Only trust backticked identifiers — prose mentions a tool's name loosely
@@ -135,15 +151,15 @@ function main() {
     phantoms.push({ name, where: [...where] });
   }
 
-  const mentionedNames = new Set([...mentions.keys()]);
-  const untaught = [...registered]
-    .filter(t => !mentionedNames.has(t) && !UNTAUGHT_OK.has(t))
-    .filter(t => ![...mentionedNames].some(n => n.includes('*') &&
-      new RegExp('^' + n.split('*').map(s => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('.*') + '$').test(t)));
+  const contractPath = path.join(PKG_ROOT, 'tool-contract.json');
+  const contract = fs.existsSync(contractPath) ? JSON.parse(fs.readFileSync(contractPath, 'utf8')).tools : [];
+  const untaught = [...new Set([...registered, ...contract])].sort()
+    .filter(t => !UNTAUGHT_OK.has(t) && !mentions.has(renamedTo.get(t) || t))
+    .map(t => renamedTo.has(t) ? `${t} (renamed to ${renamedTo.get(t)})` : t);
 
   console.log(`Skill tree:        ${path.relative(PKG_ROOT, SKILL_DIR) || SKILL_DIR}`);
   console.log(`Markdown files:    ${files.length}`);
-  console.log(`Registered tools:  ${registered.size}\n`);
+  console.log(`Registered tools:  ${registered.size} (+${renamedTo.size} renamed)\n`);
 
   if (phantoms.length) {
     console.log(`\x1b[31mPHANTOM — skill names ${phantoms.length} tool(s) the server does NOT register:\x1b[0m`);
@@ -155,14 +171,17 @@ function main() {
   }
 
   if (untaught.length) {
-    console.log(`\x1b[33m⚠ ${untaught.length} registered tool(s) never mentioned in the skill:\x1b[0m`);
+    console.log(`\x1b[31mUNTAUGHT — ${untaught.length} tool(s) named nowhere in the skill:\x1b[0m`);
     console.log('  ' + untaught.join(', '));
-    console.log('  (Not fatal — but the LLM has no routing guidance for these.)\n');
+    console.log('\n  The agent cannot use a feature the skill never mentions. Name each one in');
+    console.log('  backticks in its guide in kolbo-code packages/opencode/skills/kolbo/ (SKILL.md');
+    console.log('  routing and tool rows, plus a references/workflows/ file) and merge it: the sync');
+    console.log('  mirrors it here and releases. Never edit skill/ here by hand.\n');
   } else {
-    console.log('\x1b[32m✓ Every registered tool appears somewhere in the skill.\x1b[0m\n');
+    console.log('\x1b[32m✓ Every tool is named in the skill.\x1b[0m\n');
   }
 
-  process.exit(phantoms.length ? 1 : 0);
+  process.exit(phantoms.length || untaught.length ? 1 : 0);
 }
 
 main();
