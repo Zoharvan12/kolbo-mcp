@@ -336,6 +336,8 @@ video::-webkit-media-controls-fullscreen-button { display: none !important; }
 .k-gen .k-input-media { gap: 4px; }
 .k-gen .k-input-media .k-ref-thumb { width: 30px; height: 30px; border-radius: 8px; }
 .k-gen .k-input-media .k-ref-thumb + .k-ref-thumb { margin-left: -2px; }
+/* Video inputs play in a loop, so they get room to be watched. */
+.k-input-media video.k-ref-thumb, .k-gen .k-input-media video.k-ref-thumb { width: auto; height: 56px; min-width: 40px; max-width: 100px; }
 .k-ref-more { min-width: 30px; height: 30px; padding: 0 6px; border-radius: 8px; border: 1px solid var(--border-strong);
   background: var(--panel); color: var(--text); font: inherit; font-size: 11px; font-weight: 600; }
 .k-gen .k-template { gap: 8px; font-size: 12px; font-weight: 600; color: var(--text); }

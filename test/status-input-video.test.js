@@ -30,5 +30,5 @@ test('a finished video-to-video card shows the input video', async () => {
   w.deliver({ widget: 'generation', phase: 'generating', kind: 'video', tool: 'generate_video_from_video', generation_id: 'g1' });
   w.scrollIntoView(); w.drain(0);
   for (let i = 0; i < 4; i++) await new Promise((r) => setImmediate(r));
-  assert.match(w.html('chips'), /<video class="k-ref-thumb[^>]*source\.mp4/);
+  assert.match(w.html('chips'), /<video class="k-ref-thumb[^>]*source\.mp4[^>]* autoplay loop muted playsinline/);
 });
