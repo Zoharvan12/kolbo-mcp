@@ -63,6 +63,21 @@ URLs to any generation tool.
 curl -X POST "<upload_url>" -H "Authorization: Bearer <token>" -F "file=@/abs/path/clip.mp3"
 ```
 
+**Files over 500 MB (up to 5 GB), or a meeting recording of any size:** pass `purpose`,
+`filename` and `size_bytes` to `create_upload_ticket`. It returns presigned part URLs instead
+of a ticket: PUT each part, then `finish_large_upload({ upload_id, action: "complete" })`.
+`action: "status"` lists the parts already stored and fresh URLs for the missing ones (resume
+after a failure); `action: "cancel"` drops an unfinished upload. The purpose decides where the
+file goes:
+
+| `purpose` | Result |
+|---|---|
+| `social-publish` | Temporary, never in the library: pass the `upload_id` as a media id to `publish_social_post` (`social-planner.md`). Deleted 7 days after the post. |
+| `review`, `shorts-source`, `transcription`, `video-tool` | A library item (counts in storage); `complete` returns `media_id` + `url`. `review` can also add a Review version (`review_asset_id`) or a new asset (`review_asset_name` + `project_id`). |
+| `meeting` | Private recording for `create_meeting_from_upload` (`meetings.md`), no url, not in the library. |
+
+On a local install `upload_media` with `purpose` does the parts and the completion itself.
+
 Do **not** fall back to `upload_media`'s `source_base64` for anything but a tiny file —
 it pushes the whole file through the model's context, twice. And do not reach for
 cloud credentials or a bucket of your own; the ticket is the sanctioned path.
@@ -126,8 +141,9 @@ fails to open (exit 26).
 The SYNCI tools (`synci_search` / `synci_browse` / `synci_facets` / `synci_track_audio` / `synci_track_lyrics` / `synci_track_related` / `analyze_script_for_music` / `synci_acquire_track` / `synci_import_track`) front **SYNCI**, a commercially licensed catalog — not free stock.
 
 - Discovery and previews are free but **watermarked** — there is no unwatermarked URL until you pay.
-- `synci_acquire_track` **CHARGES CREDITS** for the clean master. Confirm with the user first, and pass a stable `requestId` so a retry doesn't buy the track twice.
+- `synci_acquire_track` **CHARGES CREDITS** for the clean master, unless the user is a subscriber, an organization member or already bought the track (`cleanAccess` / `cleanTrackCredits` on the search result). Confirm with the user first, and pass a stable `request_id` so a retry doesn't buy the track twice.
 - `synci_import_track` charges the same way AND also copies the clean track into the media library.
+- Full flow: `music-library.md`.
 - `analyze_script_for_music` turns a script into search terms for `synci_search`.
 - Use this family when the user needs music cleared for commercial use. When free stock will do, use `search_stock_media` with `mediaType: "music"` instead.
 

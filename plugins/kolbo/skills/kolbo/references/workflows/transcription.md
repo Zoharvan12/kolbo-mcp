@@ -10,6 +10,7 @@ Pick the route from the question and coverage needed. For long recordings or ite
 Image (jpg/png/webp)?                         → Read directly (native vision, up to 10 per pass)
 Long recording / cuts / verified content or audiovisual investigation? → prepare_video_inspection → inspect_video → targeted evidence analysis/ASR
 One-off short video or YouTube question?      → analyze_video
+Question about an audio track or a video's sound (music, mood, effects, timing)? → analyze_audio
 User wants the transcript/SRT as deliverable? → transcribe_audio, return the URLs
 Precise answer about one specific frame?      → inspect_video kind=frame at a source timestamp
 File is only reachable locally and >100MB?    → split with ffmpeg, or HYBRID below
@@ -25,6 +26,18 @@ Agentic Gemini can navigate selected frames/audio/transcript. It remains bounded
 - Sync — returns `analysis`, `model`, `usage`, `credits_used`. Billed by real token usage; long videos are still cheap under agentic navigation.
 - Local file → `create_upload_ticket` / `upload_media` / `media_upload_widget` first, then pass the URL.
 - It does not return SRT files. For subtitles or word timings use `transcribe_audio`.
+
+## `analyze_audio`: understand a track or a video's sound
+
+For questions about sound rather than picture: speech, music, sound effects, mood and timing
+("When does the music change mood?", "Is there a voice under the music?").
+
+- `audio_url` (public https audio) **or** `video_url` (its sound is analyzed), plus an optional
+  `prompt` with the question. Omit `prompt` for a full analysis. Pass `project_id` like any
+  billed call.
+- Billed by the analyzer's real usage. YouTube links are not supported: use `analyze_video`.
+- A transcript or subtitle file is `transcribe_audio`, not this.
+- Local file → `create_upload_ticket` / `media_upload_widget` first, then pass the URL.
 
 ## Why `upload_media` → chat is **not** the default for video questions (use `analyze_video`)
 

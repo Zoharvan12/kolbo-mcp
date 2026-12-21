@@ -36,6 +36,7 @@ Links: the app is https://app.kolbo.ai. Every tool below has its direct link.
 | A repeatable pipeline: connect models and run it again and again | **Flow** | https://app.kolbo.ai/flow |
 | Feedback and approval from a client or team on videos and images | **Review** | https://app.kolbo.ai/review |
 | Publish and schedule posts to Instagram, YouTube, LinkedIn, X, Facebook, Threads | **Social Planner** | https://app.kolbo.ai/social-planner |
+| Notes, transcript and action items from a meeting (a notetaker joins the call, or upload a recording), a booking link people use to book a call | **Kolbo Meetings** | https://app.kolbo.ai/meetings |
 | Free stock footage, photos, music, sound effects, 3D models | **Stock Library** | https://app.kolbo.ai/stock-library?source=all&view=all |
 | Chat with every top AI model in one place, with files and memory | **Kobi** (chat) | https://app.kolbo.ai/chat |
 | Create from the phone without an app | **Kobi on WhatsApp & Telegram** | https://app.kolbo.ai/kolbo-bot |
@@ -134,7 +135,8 @@ More video operations through the tools: background removal, watermark and burne
 |---|---|---|
 | Projects | Every generation, session and file lives in a project; projects can be shared (view or edit), transferred, and published as a public page | https://app.kolbo.ai |
 | Review | Share media with clients or a team, collect comments on the frame, approvals, albums | https://app.kolbo.ai/review |
-| Social Planner | Schedule and publish to Instagram, YouTube, LinkedIn, X, Facebook, Threads; Instagram comment-to-DM automations | https://app.kolbo.ai/social-planner |
+| Social Planner | Schedule and publish to Instagram, YouTube, LinkedIn, X, Facebook, Threads; answer comments and DMs; comment-to-DM automations and broadcasts; post analytics | https://app.kolbo.ai/social-planner |
+| Kolbo Meetings | A notetaker for Zoom, Google Meet and Teams (or a Chrome recorder, or an uploaded recording): transcript, notes, action items, then a quote, brief or follow-up email from the meeting; booking pages where people book a call on your calendar | https://app.kolbo.ai/meetings |
 | Media library | All images, videos, audio, chats and published pages | https://app.kolbo.ai/media |
 | Stock Library | Free stock photos, video, music, sound effects, vectors, 3D models | https://app.kolbo.ai/stock-library?source=all&view=all |
 | Community | Open projects by Kolbo creators, to learn from and copy | https://app.kolbo.ai/community |
