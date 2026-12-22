@@ -36,6 +36,12 @@ const BODY = `
 .k-gen #stage > .k-viewer { overflow: hidden; }
 /* Two rows of portrait tiles must still fit the height a host gives a card. */
 .k-gen .k-gen-grid:not(.n1) > div { max-height: 300px; }
+/* A tile for a file with no picture: a player for a song, the cube for a 3D model. */
+.k-cell-file { display: flex; align-items: center; justify-content: center; padding: 12px; color: #fff; }
+.k-cell-file > svg { width: 32px; height: 32px; opacity: 0.7; }
+.k-cell-file .k-wave-bars i:not(.on) { background: rgba(255, 255, 255, 0.28); }
+.k-cell-file .k-wave-time { color: rgba(255, 255, 255, 0.8); }
+@media (max-width: 520px) { .k-cell-file .k-wave-time, .k-cell-file .k-wave-bars i:nth-child(even) { display: none; } }
 </style>
 <div class="k-card k-gen" id="card">
   <div class="k-head">
@@ -387,9 +393,9 @@ function displayKind(sc) {
     // A finished prompts[] batch is kind:'scenes' whatever it generated, so an
     // image batch wore a "video" chip. Read the media the scenes actually hold;
     // before there is any, Creative Director's own mode says which it will be.
-    var holds = function (key) { return (sc.scenes || []).some(function (x) { return x && x[key] && x[key].length; }); };
-    if (holds('video_urls')) return 'video';
-    if (holds('image_urls')) return 'image';
+    var held = sceneItems(sc).map(function (it) { return it.type; });
+    if (!sc.batch && held.indexOf('video') >= 0) return 'video';
+    if (held.length) return held.every(function (k) { return k === held[0]; }) ? held[0] : '';
     var mode = (sc.settings || {}).mode;
     return mode === 'image' || mode === 'video' ? mode : kind === 'status' ? '' : 'video';
   }
@@ -482,6 +488,12 @@ function refKind(url, fallback) {
   if (REF_VIDEO_RE.test(url)) return 'video';
   if (REF_AUDIO_RE.test(url)) return 'audio';
   return fallback;
+}
+// What a finished file is. The set it came in may hold others: one status check can cover
+// a picture, a song and a 3D model.
+function fileKind(url, fallback) {
+  if (/\\.(glb|gltf|fbx|obj|usdz)(\\?|#|$)/i.test(url)) return '3d';
+  return refKind(url, /^(video|audio|3d)$/.test(fallback) ? fallback : 'image');
 }
 function collectRefs(sc) {
   var out = [];
@@ -660,7 +672,12 @@ function isBatch(sc) { return !!(sc && sc.generation_ids && sc.generation_ids.le
 // shot and far too small to scrub once <video controls> appears. Images stay
 // 4-up — they read fine as contact-sheet tiles.
 function gridCols(count, kind) {
-  return Math.min(count, kind === 'video' ? 2 : 4);
+  return Math.min(count, kind === 'video' || kind === 'audio' ? 2 : 4);
+}
+
+// A set of several kinds takes the columns its players need.
+function widestKind(kinds) {
+  return kinds.indexOf('video') >= 0 ? 'video' : kinds.indexOf('audio') >= 0 ? 'audio' : kinds[0];
 }
 
 // Batch prompts routinely share a long identical preamble (a locked global
@@ -769,7 +786,12 @@ function liveFromStatus(sc) {
   var ids = sc.items.map(function (it) { return it && it.id; });
   if (ids.some(function (id) { return !id; })) return sc;
   if (!sc.items.some(function (it) { return !isTerminal(it.state); })) return sc;
-  var kind = sc.kind === 'status' || !sc.kind ? kindFromTool(sc.tool, {}) : sc.kind;
+  // The tool that checks says nothing about what it checked; the files that are there do.
+  var kind = sc.kind;
+  if (kind === 'status' || !kind) {
+    var there = sc.items.filter(function (it) { return it.url; })[0];
+    kind = kindFromTool(sc.tool, { urls: [there && there.url] });
+  }
   var live = Object.assign({}, sc, {
     phase: 'generating', kind: kind, items: undefined,
     count: ids.length, poll_tool: 'get_generation_status', generation_id: ids[0]
@@ -1185,8 +1207,8 @@ function handleBatchStatus(sc, st) {
     scenes.push({
       scene_number: cellIndex(g, i) + 1,
       title: capAt(sc, cellIndex(g, i)),
-      image_urls: sc.kind === 'video' ? [] : urls,
-      video_urls: sc.kind === 'video' ? urls : [],
+      image_urls: fileKind(urls[0], sc.kind) === 'video' ? [] : urls,
+      video_urls: fileKind(urls[0], sc.kind) === 'video' ? urls : [],
       playback_urls: r.playback_urls,
       generation_id: g.generation_id
     });
@@ -1231,6 +1253,16 @@ function endedTileHTML(st, error) {
     (error ? '<span class="k-fail-why" dir="auto" title="' + esc(error) + '">' + esc(error) + '</span>' : '');
 }
 
+// One finished file in a grid, drawn as what it is.
+// The controls attribute is not optional: this is a FINISHED result the user is meant to
+// play, and without it a video tile was a muted poster until the whole set had finished.
+function tileMediaHTML(kind, url, play, label, poster) {
+  if (kind === 'video') return '<video class="k-cell-fill"' + playSrc(play || url, url) + (poster ? ' poster="' + esc(poster) + '"' : '') + ' controls playsinline preload="metadata"></video>';
+  if (kind === 'audio') return '<div class="k-cell-fill k-cell-file"><audio src="' + esc(url) + '" controls preload="none"></audio></div>';
+  if (kind === '3d') return '<div class="k-cell-fill k-cell-file">' + ICONS.cube + '</div>';
+  return '<img class="k-cell-fill k-peek-hit" src="' + esc(url) + '" alt="" loading="lazy"' + peekAttrs(url, 'image', label) + '>';
+}
+
 function fillBatchCell(sc, i, g) {
   var cell = el('stage').querySelector('[data-cell="' + i + '"]');
   if (!cell || cell.getAttribute('data-done')) return;
@@ -1242,12 +1274,8 @@ function fillBatchCell(sc, i, g) {
   if (g.state === 'failed') cell.classList.add('fail');
   var cap = captionHTML(capAt(sc, i), sc.prompts && sc.prompts[i]);
   if (sc.prompts && sc.prompts[i]) cell.title = sc.prompts[i];
-  // The controls attribute is not optional here: this cell is a FINISHED result
-  // the user is meant to watch, and without it the tile was a muted poster with
-  // no way to play, seek or unmute until the whole batch finished and repainted.
-  cell.innerHTML = (g.state !== 'completed' ? endedTileHTML(g.state, g.error) : sc.kind === 'video'
-    ? '<video class="k-cell-fill"' + playSrc(playableAt(r, r.urls || [], 0), u) + (r.thumbnail_url ? ' poster="' + esc(r.thumbnail_url) + '"' : '') + ' controls playsinline preload="metadata"></video>'
-    : '<img class="k-cell-fill" src="' + esc(u) + '" alt="">') + cap;
+  cell.innerHTML = (g.state !== 'completed' ? endedTileHTML(g.state, g.error)
+    : tileMediaHTML(fileKind(u, sc.kind), u, playableAt(r, r.urls, 0), capAt(sc, i), r.thumbnail_url)) + cap;
   keepMasters();
   window.kolbo.notifySize();
 }
@@ -1582,7 +1610,7 @@ function sceneItems(sc) {
     var label = sc.batch
       ? (scene.title || 'Prompt ' + scene.scene_number)
       : 'Scene ' + scene.scene_number + (scene.title ? ' — ' + scene.title : '');
-    (scene.image_urls || []).forEach(function (u) { items.push({ url: u, type: 'image', label: label, n: scene.scene_number }); });
+    (scene.image_urls || []).forEach(function (u) { items.push({ url: u, type: fileKind(u, sc.kind), label: label, n: scene.scene_number }); });
     (scene.video_urls || []).forEach(function (u, i) { items.push({ url: u, play: playableAt(scene, scene.video_urls, i), at: i, scene: scene, type: 'video', label: label, n: scene.scene_number }); });
   });
   return items;
@@ -1594,7 +1622,7 @@ function sceneItems(sc) {
 function renderBatchGrid(sc) {
   var items = sceneItems(sc);
   if (!items.length) return renderError('No completed results received');
-  var type = items[0].type;
+  var type = widestKind(items.map(function (it) { return it.type; }));
   var shape = type === 'video' ? 'video' : 'square';
   // The ones that did not make it keep their place in the grid.
   items = items.concat((sc.ended || []).map(function (x) {
@@ -1606,9 +1634,7 @@ function renderBatchGrid(sc) {
       if (it.ended) return '<div class="k-skel done ' + (it.ended === 'cancelled' ? '' : 'fail ') + shape + '">' + endedTileHTML(it.ended, it.error) + cap + '</div>';
       return '<div class="k-skel done ' + shape + '" data-focus="' + i + '"' +
         (it.label ? ' title="' + esc(it.label) + '"' : '') + '>' +
-        (it.type === 'video'
-          ? '<video class="k-cell-fill"' + playSrc(it.play, it.url) + ' controls playsinline preload="metadata"></video>'
-          : '<img class="k-cell-fill k-peek-hit" src="' + esc(it.url) + '" alt="" loading="lazy"' + peekAttrs(it.url, 'image', it.label) + '>') +
+        tileMediaHTML(it.type, it.url, it.play, it.label) +
         cap + dlBtnHTML(it.url) + '</div>';
     }).join('') + '</div>';
   keepMasters();
@@ -1638,20 +1664,16 @@ function renderStatusGrid(sc) {
   // Math.min(items.length, 4) and so put videos 3-4 up, where gridCols caps
   // them at 2 everywhere else.
   items.forEach(function (it) {
-    if (it.state === 'completed' && it.url) it.kind = refKind(it.url, 'image');
+    if (it.state === 'completed' && it.url) it.kind = fileKind(it.url, 'image');
   });
-  el('stage').innerHTML = '<div class="k-gen-grid n' + gridCols(items.length, items[0].kind) + '">' +
+  el('stage').innerHTML = '<div class="k-gen-grid n' + gridCols(items.length, widestKind(items.map(function (it) { return it.kind; }))) + '">' +
     items.map(function (it, i) {
       var cap = captionHTML(it.title);
       if (it.state === 'completed' && it.url) {
         var shape = it.kind === 'video' ? 'video' : 'square';
         return '<div class="k-skel done ' + shape + '" data-focus="' + i + '"' +
           (it.title ? ' title="' + esc(it.title) + '"' : '') + '>' +
-          (it.kind === 'video'
-            ? '<video class="k-cell-fill"' + playSrc(playableAt(it, [it.url], 0), it.url) + ' controls playsinline preload="metadata"></video>'
-            : it.kind === 'audio'
-              ? '<div class="k-cell-fill" style="display:flex;align-items:center;justify-content:center">' + ICONS.sound + '</div>'
-              : '<img class="k-cell-fill k-peek-hit" src="' + esc(it.url) + '" alt="" loading="lazy"' + peekAttrs(it.url, 'image', it.title) + '>') +
+          tileMediaHTML(it.kind, it.url, playableAt(it, [it.url], 0), it.title) +
           cap + dlBtnHTML(it.url) + '</div>';
       }
       if (it.state === 'failed' || it.state === 'cancelled') {
