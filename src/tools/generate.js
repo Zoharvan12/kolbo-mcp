@@ -3352,7 +3352,22 @@ function registerGenerateTools(server, client, options = {}) {
         reference_audio: [editBody.audio_url].filter(Boolean),
       };
 
-      if (operation === 'draft_quote') return { content: [{ type: 'text', text: JSON.stringify(gen, null, 2) }] };
+      if (operation === 'draft_quote') {
+        const text = JSON.stringify(gen, null, 2);
+        const quote = gen.data || gen;
+        if (!ui() || quote.credits == null) return { content: [{ type: 'text', text }] };
+        // Nothing runs here, so the card shows its list view: one row with the price. Those
+        // hosts hide the text from the assistant, hence the whole quote next to the row.
+        return uiResult(UI.generation, text, {
+          ...quote, widget: 'list', tool: 'video_tools', title: 'Draft quote',
+          items: [{
+            title: `Finish this draft${quote.resolution ? ` in ${quote.resolution}` : ''}`,
+            subtitle: [quote.modelName, quote.duration ? `${quote.duration}s` : ''].filter(Boolean).join(' · '),
+            badge: `${quote.credits} credits`
+          }],
+          total: 1
+        });
+      }
       const cardSettings = {
         mode: operation, duration, aspect_ratio, resolution,
         details: editDetails(operation, { scale, enhancement_model, target_fps, mode, enhancement_tier, enhancement_preset, bit_depth, scale_ratio, turbo, num_samples, preserve_speech, fps_boost, output_format }),
