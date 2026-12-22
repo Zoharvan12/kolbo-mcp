@@ -679,6 +679,15 @@ function resultText(res) {
   t = String((t && t.text) || '').replace(/\\s*\\[[A-Z]+(_[A-Z]+)+\\]/g, '').trim(); // no [ERROR_CODES] on a card
   return t.length > 300 ? t.slice(0, 299) + '…' : t;
 }
+// A result a grid or the catalog cannot draw. A failed call says why; anything else (a payload of
+// an old host, no match) folds the card away instead of leaving it on Loading.
+function noCardData(result) {
+  if (result.isError) {
+    el('stage').classList.remove('k-empty');
+    el('stage').innerHTML = '<div class="k-error">' + ICONS.warn + ' <span>' + esc(resultText(result) || 'Something went wrong. Please ask again.') + '</span></div>';
+  } else document.querySelector('.k-card').style.display = 'none';
+  window.kolbo.notifySize();
+}
 // Hosts that do not advertise MCP Apps (Kolbo Code) get plain JSON
 // ({ sessions }, { generations }, { projects }, …) with no items[].
 // Normalize those shapes so list.html and the generation fallback can

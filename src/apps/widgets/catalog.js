@@ -38,6 +38,7 @@ function boot(sc) {
   if (!sc || !sc.groups || !sc.groups.length) return false;
   if (state !== sc) group = 0;
   state = sc;
+  document.querySelector('.k-card').style.display = '';
   el('title').textContent = sc.title || 'AI Models';
   el('collapse').style.display = sc.compact ? 'none' : '';
   // Internal lookup (Claude checking caps mid-task): a full catalog card would
@@ -86,11 +87,7 @@ window.kolbo.onToolResult(function (result) {
   // that was never defined, so on any host sending no structuredContent this
   // threw a ReferenceError and the card sat on Loading instead of collapsing.
   if (boot(result.structuredContent)) return;
-  // No catalog data reached the iframe (host/version mismatch, or a filter
-  // that matched nothing) — collapse instead of showing a dead card.
-  var card = document.querySelector('.k-card');
-  if (card) card.style.display = 'none';
-  window.kolbo.notifySize();
+  if (!state) noCardData(result); // a late message never wipes a catalog that is on screen
 });
 `;
 
