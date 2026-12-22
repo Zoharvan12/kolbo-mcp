@@ -1120,6 +1120,9 @@ async function uiCompleted(p, textPayload, extraContent) {
   const settings = p.settings ? await decorateSettings(p.client, p.settings) : undefined;
   const urls = preferOwnedUrls(p.urls);
   const playback = playbackFor(urls, p.urls, p.playback_urls);
+  const moodboards = await resolveMoodboards(p.client, moodboardIds(settings));
+  // A status answer names no count: say how many came back (3D urls are formats of one model).
+  const returned = p.count == null && p.kind !== '3d' && Array.isArray(urls) ? urls.length : 0;
   const structured = {
     phase: 'completed',
     widget: 'generation',
@@ -1127,7 +1130,7 @@ async function uiCompleted(p, textPayload, extraContent) {
     tool: p.tool,
     ...chip,
     prompt: p.prompt,
-    count: await outputCount(p),
+    count: returned || await outputCount(p),
     // Omitted entirely when the caller has none. A live generation card merges
     // an incoming status payload over its own state, so an empty-but-present
     // `settings` wiped the resolution / aspect / DNA chips off the finished
@@ -1138,7 +1141,7 @@ async function uiCompleted(p, textPayload, extraContent) {
       : Array.isArray(settings?.visual_dna_ids)
         ? { visual_dnas: await resolveVisualDnas(p.client, settings.visual_dna_ids) }
         : {}),
-    moodboards: await resolveMoodboards(p.client, moodboardIds(settings)),
+    ...(moodboards.length ? { moodboards } : {}),
     ...mediaRefs(p),
     urls,
     // Omitted when no clip has a copy: a live card merges this payload over its own.

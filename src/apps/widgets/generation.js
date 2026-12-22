@@ -588,13 +588,13 @@ function moodboardChipsHTML(sc, s) {
   var boards = Array.isArray(sc.moodboards) ? sc.moodboards : [];
   if (!boards.length) {
     var ids = s.moodboard_ids || (s.moodboard_id ? [s.moodboard_id] : []);
-    if (ids.length) return chipT(ids.length > 1 ? ids.length + ' moodboards' : 'moodboard', ids.join('\\n'));
+    if (ids.length) return chip(ids.length > 1 ? ids.length + ' moodboards' : 'moodboard');
     if (s.moodboard) return chip('moodboard');
     return '';
   }
   var h = '';
   for (var i = 0; i < boards.length; i++) {
-    h += '<span class="k-chip' + (boards[i].thumbnail ? ' k-peek-hit' : '') + '" title="' + esc(boards[i].id) + '"'
+    h += '<span class="k-chip' + (boards[i].thumbnail ? ' k-peek-hit' : '') + '" title="' + esc(boards[i].name) + '"'
       + peekAttrs(boards[i].thumbnail, 'image', boards[i].name) + '>'
       + dnaFaceHTML(boards[i], 'k-dna-face') + esc(boards[i].name) + '</span>';
   }
