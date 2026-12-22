@@ -22,6 +22,7 @@ const { assertNotWebAddress, assertLocalPathAllowed } = require('../src/localPat
 const { rehostLocalPaths } = require('../src/tools/local-rehost');
 const { resolveToBuffer } = require('../src/tools/_shared');
 const { uploadLargeFromPath } = require('../src/tools/large-upload');
+const { registerMediaTools } = require('../src/tools/media');
 
 function onPlatform(t, name) {
   const real = Object.getOwnPropertyDescriptor(process, 'platform');
@@ -53,6 +54,10 @@ test('Windows: a //host address is refused before the disk or the network is tou
   await assert.rejects(rehostLocalPaths(client, { source_images: ['//files.test/share/logo.png'] }), refused);
   await assert.rejects(resolveToBuffer('//files.test/logo.png', 'image'), refused);
   await assert.rejects(uploadLargeFromPath(client, '//files.test/clip.mp4', { purpose: 'review' }), refused);
+  let upload;
+  registerMediaTools({ tool: (name, ...rest) => { if (name === 'upload_media') upload = rest.at(-1); } }, client);
+  await assert.rejects(upload({ source: '//files.test/logo.png' }), refused);
+  await assert.rejects(upload({ source: '//files.test/clip.mp4', purpose: 'review' }), refused);
   assert.deepStrictEqual(hits, []);
   // The setting that lifts the credential block is no reason to open a stranger's share.
   process.env.KOLBO_ALLOW_SENSITIVE_LOCAL_FILES = '1';

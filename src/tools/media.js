@@ -7,6 +7,7 @@ const { z } = require('zod');
 const fs = require('fs');
 const FormData = require('form-data');
 const { resolveToBuffer, guessContentType, DEFAULT_MAX_FILE_MB, compactList } = require('./_shared');
+const { assertNotWebAddress } = require('../localPathPolicy');
 const { ownedUrl } = require('./owned-url');
 const { UI, uiResult, listResult, appsEnabled } = require('../apps');
 const { LARGE_PURPOSES, startLargeUpload, uploadLargeFromPath, registerLargeUploadTools } = require('./large-upload');
@@ -217,6 +218,7 @@ function registerMediaTools(server, client, options = {}) {
 
       // A local file over the direct cap, or any upload with a large-upload purpose, goes
       // straight to storage in parts (up to 5 GB). Only a local install can read the path.
+      if (!options.remote && source) assertNotWebAddress(source); // before the disk is touched
       const local = !options.remote && source && !/^https?:\/\//i.test(source) && fs.existsSync(source);
       if (local && (purpose || retention || fs.statSync(source).size > MAX_DIRECT_BYTES)) {
         const out = await uploadLargeFromPath(client, source, {
