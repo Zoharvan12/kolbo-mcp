@@ -62,3 +62,12 @@ test('a refusal without any numbers still shows the balance and the packs', asyn
   assert.equal(sc.recommended_pack, null);
   assert.match(sc.pack_url, /category=one_time/);
 });
+
+test('the profile without prices names the reason in the card data too, not only in the text', async () => {
+  const { insufficientCreditsResult } = require('../src/tools/_shared');
+  const error = Object.assign(new Error('Insufficient credits'), { code: 'INSUFFICIENT_CREDITS', data: { balance: 4, required: 10 } });
+  const result = await insufficientCreditsResult({}, error, { commerce: false });
+  assert.equal(result.structuredContent.code, 'INSUFFICIENT_CREDITS');
+  assert.equal(json(result).code, 'INSUFFICIENT_CREDITS');
+  assert.equal(result.structuredContent.required, undefined, 'only a minimum');
+});

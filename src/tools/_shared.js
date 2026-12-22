@@ -1313,6 +1313,7 @@ async function insufficientCreditsResult(client, err, options = {}) {
     const structured = {
       widget: 'generation',
       phase: 'failed',
+      code: 'INSUFFICIENT_CREDITS', // the card must not offer Try Again for this one
       error: 'This needs more Kolbo credits than the account has left. Nothing was generated or charged.',
       balance,
       required,
