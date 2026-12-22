@@ -844,7 +844,7 @@ function renderStopButton(sc) {
         '<button class="k-btn ghost" id="stop-keep">Keep</button>' +
         '<button class="k-btn danger" id="stop-btn">' + ICONS.x + ' Stop</button>';
       el('stop-keep').onclick = idle;
-      el('stop-btn').onclick = function () { stopNow(sc, spec); };
+      el('stop-btn').onclick = function () { clearTimeout(armTimer); stopNow(sc, spec); };
       if (window.kolbo && window.kolbo.notifySize) window.kolbo.notifySize();
       armTimer = setTimeout(idle, 5000);
     };
@@ -864,8 +864,9 @@ function stopNow(sc, spec) {
   // cannot repaint the card back into "Generating".
   cancelRequested = true;
   clearTimeout(pollTimer);
-  // Batch: cancel every id; report combined refund. Entries that already
-  // finished return cancelled:false — only resume polling if ALL did.
+  // Batch: cancel every id; report combined refund. Entries that already finished
+  // return cancelled:false. Unless every id was cancelled the card goes back to
+  // polling, so results the user already has are shown, not thrown away.
   var call = spec.batch
     ? Promise.all(spec.batch.map(function (id) {
         return window.kolbo.callTool('cancel_generation', { generation_id: id }, SILENT_HOST_MS)
@@ -874,8 +875,10 @@ function stopNow(sc, spec) {
       })).then(function (sts) {
         var refund = 0;
         sts.forEach(function (s) { if (s.credits_refunded) refund += s.credits_refunded; });
+        var gone = spec.batch.filter(function (id, i) { return sts[i].cancelled === true; });
         return {
-          cancelled: sts.some(function (s) { return s.cancelled === true; }),
+          cancelled: gone.length > 0,
+          some: gone.length < spec.batch.length ? gone : null,
           credits_refunded: refund || undefined
         };
       })
@@ -884,6 +887,11 @@ function stopNow(sc, spec) {
       if (!st || st.cancelled !== true) {
         // Empty host ack used to land here as {} and the card painted
         // cancelled while the job kept running. Only an explicit cancel counts.
+        return resumeAfterStop(sc);
+      }
+      if (st.some) {
+        tellModel('The user cancelled ' + st.some.join(', ') + '.' + (st.credits_refunded ? ' ' + st.credits_refunded + ' credits refunded.' : '') +
+          ' Do not poll or retry those. The rest of the set had finished or is still running, and the card keeps following it.');
         return resumeAfterStop(sc);
       }
       renderCancelled(st.credits_refunded);
@@ -1124,10 +1132,12 @@ function handleBatchStatus(sc, st) {
       video_urls: sc.kind === 'video' ? urls : []
     });
   });
-  var failedCount = ended.length;
+  var stopped = ended.filter(function (x) { return x.state === 'cancelled'; }).length;
+  var failedCount = ended.length - stopped;
   var reason = ended.map(function (x) { return x.error; }).filter(Boolean)[0];
+  if (!scenes.length && stopped === gens.length) return renderCancelled();
   if (!scenes.length) {
-    var allFailed = 'All ' + gens.length + ' generations failed' + (reason ? ': ' + reason : '');
+    var allFailed = (stopped ? failedCount + ' failed, ' + stopped + ' cancelled' : 'All ' + gens.length + ' generations failed') + (reason ? ': ' + reason : '');
     renderError(allFailed);
     if (!sc.generations) tellModel(allFailed + '\\nIds: ' + (sc.generation_ids || []).join(', ') + '. Do not poll them again.');
     return;
@@ -1142,13 +1152,14 @@ function handleBatchStatus(sc, st) {
   el('credits').textContent = done.credits_used != null ? fmtCredits(done.credits_used) : '';
   renderResult(done);
   // After renderResult — it resets the chip, so setting this first erased it.
-  if (failedCount) setPhaseChip(failedCount + ' failed', false);
+  setPhaseChip([failedCount && failedCount + ' failed', stopped && stopped + ' cancelled'].filter(Boolean).join(', '), false);
   if (sc.generations) return; // arrived finished: the model already has these urls
   try {
     window.kolbo.updateModelContext(
       'Batch generation completed (' + (sc.tool || '') + '): ' + scenes.length + ' of ' + gens.length + ' succeeded.' +
       '\\nOutput URLs:\\n' + allUrls.join('\\n') +
       (failedCount ? '\\nFailed: ' + failedCount + (reason ? ' (' + reason + ')' : '') : '') +
+      (stopped ? '\\nCancelled: ' + stopped : '') +
       (haveCredits ? '\\nCredits used: ' + credits : ''));
   } catch (e) {}
 }
