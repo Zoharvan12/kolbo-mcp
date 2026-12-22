@@ -105,7 +105,9 @@ async function pollUntilDone(client, generationId, options = {}) {
     }
 
     if (result.state === 'cancelled') {
-      throw new GenerationFailedError(generationId, 'generation was cancelled');
+      const err = new GenerationFailedError(generationId, 'generation was cancelled');
+      err.state = 'cancelled'; // the user stopped it: callers must not report a failure
+      throw err;
     }
 
     // Still running: put a byte on the wire before going quiet again, so no

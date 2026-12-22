@@ -1003,7 +1003,7 @@ async function completeInline(p, structured) {
   const settled = await Promise.all(ids.map((id) => pollOrTimedOut(p.client, id, opts).then(
     (r) => (r.timedOut ? null : { generation_id: id, state: 'completed', ...creditFields(r.result), result: r.result.result || {} }),
     (err) => {
-      if (err && err.name === 'GenerationFailedError') return { generation_id: id, state: 'failed', error: err.reason || 'Generation failed' };
+      if (err && err.name === 'GenerationFailedError') return { generation_id: id, state: err.state || 'failed', error: err.reason || 'Generation failed' };
       progress.untrackGeneration(id); // transient / auth: the live card takes over
       return null;
     })));

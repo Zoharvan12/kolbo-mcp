@@ -1678,7 +1678,7 @@ function registerGenerateTools(server, client, options = {}) {
             return { generation_id: id, state: 'processing', _timed_out: true, note: `Still running after this ~${WAIT_WINDOW_S}s wait window — call get_generation_status again with wait=true.` };
           }
           if (err.name === 'GenerationFailedError') {
-            return { generation_id: id, state: 'failed', error: err.message };
+            return { generation_id: id, state: err.state || 'failed', error: err.message };
           }
           return { generation_id: id, state: 'unknown', error: err.message };
         }
