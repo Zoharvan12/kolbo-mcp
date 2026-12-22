@@ -136,8 +136,20 @@ function outOfCredits(sc) {
   window.kolbo.notifySize();
 }
 
-var pollStart = 0, pollErrors = 0;
+var pollStart = 0, pollErrors = 0, refusals = 0;
 var MAX_POLL_MS = 35 * 60 * 1000, MAX_POLL_ERRORS = 30;
+// Count one failed check; true when it is time to stop. The generation card's rule: a refused
+// check (no such job, signed out) will be refused again, a server error may pass.
+function shouldStopChecking(why, httpStatus) {
+  var refused = [401, 403, 404].indexOf(httpStatus) !== -1 || /not found|KOLBO_AUTH_EXPIRED/i.test(why);
+  refusals = refused ? refusals + 1 : 0;
+  return ++pollErrors >= MAX_POLL_ERRORS || refusals >= 3;
+}
+function checkFailedText(why) {
+  why = why.replace(/\\s*\\[[A-Z_]+\\]/g, '').trim();
+  if (why && !/[.!?]$/.test(why)) why += '.';
+  return why ? 'Kolbo could not check this transcription. ' + why : 'Tracking paused. The transcription may still be running.';
+}
 // Some hosts accept a card's tool call and never answer it. A status read takes
 // about a second, so after this long say so instead of spinning. The request stays
 // open and polling goes on: a late answer still finishes the card.
@@ -168,8 +180,9 @@ function poll() {
       answered = true; clearTimeout(silentTimer);
       var st = structured(res) || {};
       var s = st.state || st.phase;
-      if ((res && res.isError) || st.success === false || (st.error && !s)) {
-        if (++pollErrors >= MAX_POLL_ERRORS) return trackingIssue(st.error || 'Tracking paused. The transcription may still be running.');
+      if ((res && res.isError) || st.success === false || (st.error && !s) || s === 'unknown') {
+        var why = String(st.error || (res && res.isError ? resultText(res) : '')).slice(0, 300);
+        if (shouldStopChecking(why, st.http_status)) return trackingIssue(checkFailedText(why));
         pollTimer = setTimeout(poll, pollDelay()); return;
       }
       if (s === 'completed') {
@@ -178,7 +191,7 @@ function poll() {
       } else if (s === 'failed' || s === 'cancelled') {
         boot(Object.assign({}, state, { phase: 'failed', error: st.error }));
       } else {
-        pollErrors = 0;
+        pollErrors = refusals = 0;
         if (hostSilent) { hostSilent = false; el('actions').innerHTML = ''; showBusy(); }
         pollTimer = setTimeout(poll, pollDelay());
       }
@@ -206,7 +219,7 @@ function trackingIssue(msg) {
   // Resume tracking in place (same generation id, never a resubmit).
   el('transcript-status').onclick = function () {
     if (!state) return;
-    pollErrors = 0;
+    pollErrors = refusals = pollStart = 0;
     el('actions').innerHTML = '';
     boot(Object.assign({}, state, { phase: 'generating' }));
   };
