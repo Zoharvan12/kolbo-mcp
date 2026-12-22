@@ -626,6 +626,12 @@ function structured(res) {
     return t ? JSON.parse(t.text) : null;
   } catch (e) { return null; }
 }
+// What a result without card data says (an error, "No projects found."), cut to a short note.
+function resultText(res) {
+  var t = ((res && res.content) || []).filter(function (c) { return c.type === 'text'; })[0];
+  t = String((t && t.text) || '').trim();
+  return t.length > 300 ? t.slice(0, 299) + '…' : t;
+}
 // Hosts that do not advertise MCP Apps (Kolbo Code) get plain JSON
 // ({ sessions }, { generations }, { projects }, …) with no items[].
 // Normalize those shapes so list.html and the generation fallback can

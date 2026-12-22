@@ -60,6 +60,7 @@ function boot(sc) {
   if (sc && sc.page_tool && !list.page_tool) { list.page_tool = sc.page_tool; list.next_args = sc.next_args; list.page = sc.page; }
   state = list;
   page = 0;
+  document.querySelector('.k-card').style.display = '';
   el('title').textContent = list.title || 'List';
   render();
   return true;
@@ -144,9 +145,21 @@ function loadFailed() {
 }
 
 function apply(result) {
-  if (!result) return false;
+  if (!result) return;
   var inner = result.result || result;
-  return boot(inner.structuredContent || structured(inner) || inner);
+  if (boot(inner.structuredContent || structured(inner) || inner) || state) return;
+  // No rows. A failed call used to leave the card on Loading for good.
+  var text = resultText(inner);
+  var stage = el('stage');
+  if (inner.isError) {
+    stage.classList.remove('k-empty');
+    stage.innerHTML = '<div class="k-error">' + ICONS.warn + ' <span>' + esc(text || 'Something went wrong. Please ask again.') + '</span></div>';
+  } else if (inner.structuredContent || /^[\\[{]/.test(text)) {
+    document.querySelector('.k-card').style.display = 'none'; // data this card cannot show
+  } else if (text) {
+    stage.textContent = text;
+  } // Nothing at all: the host may send the real result later.
+  window.kolbo.notifySize();
 }
 
 function itemHTML(item) {
@@ -203,9 +216,7 @@ function wirePager() {
   };
 }
 
-window.kolbo.onToolResult(function (result) {
-  apply(result);
-});
+window.kolbo.onToolResult(apply);
 window.kolbo.ready(function (ctx) {
   var info = ctx && ctx.toolInfo;
   if (info && info.result) apply(info.result);
