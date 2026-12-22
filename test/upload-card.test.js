@@ -180,3 +180,25 @@ test('removing a waiting file frees its slot, and removing the last row brings t
   assert.equal(empty.text('rows'), '');
   assert.equal(empty.text('actions'), 'Open full-screen uploader');
 });
+
+test('a fully sent file shows "Processing" and is given time to be saved', async () => {
+  const card = open();
+  card.drop([file('movie.mp4', 3e6)]);
+  const [xhr] = card.xhrs;
+  xhr.progress(3e6, 3e6); xhr.allSent();
+  assert.match(card.text('rows'), /Processing/);
+  await card.tick(120000);
+  assert.ok(!xhr.aborted, 'the server is still saving the file');
+  await card.tick(600000);
+  assert.ok(xhr.aborted, 'a server that never answers still ends the row');
+  assert.match(card.text('rows'), /did not confirm this file.*retry/);
+});
+
+test('an upload that stops moving part way still ends after 90 seconds', async () => {
+  const card = open();
+  card.drop([file('movie.mp4', 3e6)]);
+  card.xhrs[0].progress(1e5, 3e6);
+  await card.tick(100000);
+  assert.ok(card.xhrs[0].aborted);
+  assert.match(card.text('rows'), /Upload stalled/);
+});

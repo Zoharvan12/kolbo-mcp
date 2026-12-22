@@ -59,7 +59,7 @@ el('drop-icon').innerHTML = ICONS.upload;
 el('kolbo-link').onclick = function (e) { e.preventDefault(); window.kolbo.openLink('https://app.kolbo.ai/media-library'); };
 
 var state = null;
-var items = []; // {file, kind, status, pct, url, err, id, thumb, handed: given to the chat by "Use", fatal: no retry}
+var items = []; // {file, kind, status, pct, url, err, id, thumb, handed: given to the chat by "Use", fatal: no retry, sent: every byte left, server is saving it}
 var nextItemId = 1;
 var CONCURRENCY = 2;
 var active = 0;
@@ -310,6 +310,7 @@ function pump() {
 
 function upload(it) {
   it.status = 'uploading';
+  it.sent = false;
   active++;
   render();
   var fd = new FormData();
@@ -324,11 +325,13 @@ function upload(it) {
   // kills the connection a few percent in, and the browser never reports it, so
   // the row froze at 1% with no error and no retry. Watch PROGRESS rather than
   // total elapsed time, so a genuinely slow large upload is never punished.
-  var STALL_MS = 90000;
+  // Once every byte is sent there is no more progress to watch, only a server
+  // that checks and stores the file, so that part gets a much longer limit.
+  var STALL_MS = 90000, ANSWER_MS = 600000;
   var lastTick = Date.now();
   var stalled = false;
   var watchdog = setInterval(function () {
-    if (Date.now() - lastTick < STALL_MS) return;
+    if (Date.now() - lastTick < (it.sent ? ANSWER_MS : STALL_MS)) return;
     stalled = true;
     clearInterval(watchdog);
     try { xhr.abort(); } catch (e) {}
@@ -338,12 +341,14 @@ function upload(it) {
     lastTick = Date.now();
     if (e.lengthComputable) { it.pct = Math.round((e.loaded / e.total) * 100); renderRow(it); }
   };
+  xhr.upload.onload = function () { lastTick = Date.now(); it.sent = true; renderRow(it); };
   xhr.onabort = function () {
     settle();
     if (!stalled) return;
     active--;
     it.status = 'error';
-    it.err = 'Upload stalled — the file may be too large for this connection';
+    it.err = it.sent ? 'The server did not confirm this file. Check your media library before you retry.'
+      : 'Upload stalled — the file may be too large for this connection';
     render();
     pump();
   };
@@ -382,11 +387,13 @@ function upload(it) {
 }
 
 // ---- rendering ----
+function progressHtml(it) { return '<span style="color:var(--text-muted)">' + (it.sent ? 'Processing…' : it.pct + '%') + '</span>'; }
+
 function rowHtml(it) {
   var icon = it.kind && KINDS[it.kind] ? KINDS[it.kind].icon : ICONS.file;
   var right = '';
   if (it.status === 'queued') right = '<span style="color:var(--text-muted)">queued</span>';
-  else if (it.status === 'uploading') right = '<span style="color:var(--text-muted)">' + it.pct + '%</span>';
+  else if (it.status === 'uploading') right = progressHtml(it);
   else if (it.status === 'done') right = '<span style="color:#4ade80">' + ICONS.check + ' uploaded</span>';
   else right = '<span class="k-error" style="padding:0;border:0;background:none">' + ICONS.x + ' ' + esc(it.err || 'failed') + '</span>' + (it.fatal ? '' : ' <a href="#" data-retry="' + it.id + '" style="font-size:11px">retry</a>');
   // On its way or done: nothing to take back here.
@@ -409,7 +416,7 @@ function rowHtml(it) {
 
 function renderRow(it) {
   var s = el('status-' + it.id);
-  if (s && it.status === 'uploading') s.innerHTML = '<span style="color:var(--text-muted)">' + it.pct + '%</span>';
+  if (s && it.status === 'uploading') s.innerHTML = progressHtml(it);
   var b = el('bar-' + it.id);
   if (b) b.style.width = it.pct + '%';
 }
