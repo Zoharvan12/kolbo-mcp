@@ -290,6 +290,14 @@ function addFiles(list) {
 }
 
 // ---- upload queue ----
+// The server takes a limited number of files per minute. Refused files go back
+// in line and the queue continues by itself once the server's wait is over.
+var holdTimer = 0;
+function holdQueue(seconds) {
+  clearTimeout(holdTimer);
+  holdTimer = setTimeout(function () { holdTimer = 0; pump(); }, Math.min(Math.max(Number(seconds) || 60, 1), 120) * 1000);
+}
+
 function pump() {
   if (expired()) {
     // Waiting files can never start now. Left as "queued" they kept the card on
@@ -300,6 +308,7 @@ function pump() {
     render();
     return showExpired();
   }
+  if (holdTimer) return;
   while (active < CONCURRENCY) {
     var next = null;
     for (var i = 0; i < items.length; i++) { if (items[i].status === 'queued') { next = items[i]; break; } }
@@ -365,7 +374,12 @@ function upload(it) {
       // lists all finished files. Reference only: "Use" is what starts work.
       window.kolbo.updateModelContext('Upload card: files uploaded to the Kolbo media library so far, for reference:\\n' +
         items.filter(function (i) { return i.status === 'done'; }).map(fileLine).join('\\n')).catch(function () {});
+    } else if (xhr.status === 429 && (it.waits || 0) < 3) {
+      it.waits = (it.waits || 0) + 1;
+      it.status = 'queued';
+      holdQueue(res && res.retry_after_seconds);
     } else {
+      it.waits = 0;
       it.status = 'error';
       it.err = (res && res.error) || ('Upload failed (' + xhr.status + ')');
       // The server refused the ticket before our own clock ran out: same state
@@ -392,7 +406,7 @@ function progressHtml(it) { return '<span style="color:var(--text-muted)">' + (i
 function rowHtml(it) {
   var icon = it.kind && KINDS[it.kind] ? KINDS[it.kind].icon : ICONS.file;
   var right = '';
-  if (it.status === 'queued') right = '<span style="color:var(--text-muted)">queued</span>';
+  if (it.status === 'queued') right = '<span style="color:var(--text-muted)">' + (holdTimer ? 'waiting' : 'queued') + '</span>';
   else if (it.status === 'uploading') right = progressHtml(it);
   else if (it.status === 'done') right = '<span style="color:#4ade80">' + ICONS.check + ' uploaded</span>';
   else if (!it.fatal) right = '<a href="#" data-retry="' + it.id + '" style="font-size:11px">retry</a>';
@@ -520,7 +534,8 @@ function render() {
     el('actions').innerHTML = handoverNote;
   } else {
     el('actions').style.display = '';
-    el('actions').innerHTML = (busy ? '<span style="font-size:12px;color:var(--text-muted)">Uploading…</span>' : '') +
+    var progress = holdTimer ? 'The upload limit was reached. The other files will continue by themselves.' : 'Uploading…';
+    el('actions').innerHTML = (busy ? '<span style="font-size:12px;color:var(--text-muted)">' + progress + '</span>' : '') +
       '<button class="k-btn ghost" id="btn-external">' + ICONS.open + ' Full-screen uploader</button>';
     el('btn-external').onclick = function (e) { e.preventDefault(); openExternalUploader(); };
   }

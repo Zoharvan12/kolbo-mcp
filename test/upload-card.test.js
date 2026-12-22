@@ -211,3 +211,35 @@ test('a failed row keeps the file name on its own line, with the reason under it
   assert.equal(nameLine.visibleText(), 'a-very-long-file-name-from-the-camera-roll-2026.mov 3KB retry');
   assert.match(reason.visibleText(), /^Network error/);
 });
+
+const LIMITED = { success: false, error: 'Too many uploads — the limit is 40 per 60s. Retry in 50s.', limit: 40, window_seconds: 60, retry_after_seconds: 50 };
+
+test('files over the per-minute limit wait and continue without a click', async () => {
+  const card = open({ max_files: 50 });
+  card.drop(pngs(45));
+  for (let i = 0; i < card.xhrs.length; i++) { if (i < 40) card.xhrs[i].ok(); else card.xhrs[i].reply(429, LIMITED); }
+  assert.equal(card.xhrs.length, 42, 'nothing is sent while the limit holds');
+  assert.equal(card.$$('[data-retry]').length, 0);
+  assert.match(card.text('rows'), /p45\.png 1KB waiting/);
+  assert.match(card.text('actions'), /upload limit/);
+  await card.tick(51000);
+  finishAll(card);
+  assert.equal(card.text('count-chip'), '45/45 uploaded');
+  assert.match(card.text('actions'), /^Use these 45 files/);
+});
+
+test('waiting for the limit ends: after a few refusals, or when the window expires', async () => {
+  const refused = open();
+  refused.drop([file('a.png')]);
+  for (let i = 0; i < refused.xhrs.length; i++) { refused.xhrs[i].reply(429, LIMITED); await refused.tick(51000); }
+  assert.equal(refused.xhrs.length, 4);
+  assert.match(refused.text('rows'), /retry Too many uploads/);
+
+  const late = open({ expires_at: Date.UTC(2026, 11, 22) + 20000 });
+  late.drop([file('a.png'), file('b.png')]);
+  late.xhrs[0].ok(); late.xhrs[1].reply(429, LIMITED);
+  await late.tick(51000);
+  assert.equal(late.xhrs.length, 2);
+  assert.match(late.text('rows'), /Upload window expired/);
+  assert.match(late.text('actions'), /^Use this file/);
+});
