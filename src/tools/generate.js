@@ -6,6 +6,7 @@
 const { z } = require('zod');
 const FormData = require('form-data');
 const { pollUntilDone, waitWindowMs, failureReason } = require('../polling');
+const progress = require('../progress');
 const { resolveToBuffer, pollOrTimedOut, INLINE_WAIT_MS, creditFields, projectIdField, sessionIdField, inlineImageBlocks, linkFields, uiGenerating, asyncGenerating, uiCompleted, playbackFor, noCardHint, appsEnabled } = require('./_shared');
 const { ownedUrl } = require('./owned-url');
 const { UI, uiResult, canonicalModelId, assertModelSupportsType, modelInfo, voiceInfo, resolveCatalogAspectRatio } = require('../apps');
@@ -114,10 +115,21 @@ async function submitBatch(rawItems, submitOne) {
 // kind:'status' grid, which already renders any mix of completed/processing
 // items correctly.
 async function pollBatch(client, batch, { interval, timeout }, toolName, submittedModel, inputs = {}) {
-  const polls = await Promise.all(batch.ids.map((id) => pollOrTimedOut(client, id, { interval, timeout })));
-  const generations = polls.map((p, i) => p.timedOut
-    ? { prompt: batch.ok[i].prompt, generation_id: batch.ids[i], status: 'processing', note: 'Still running — call get_generation_status with wait=true to collect it.' }
-    : { prompt: batch.ok[i].prompt, generation_id: batch.ids[i], status: 'completed', ...creditFields(polls[i].result), urls: p.result.result.urls, playback_urls: p.result.result.playback_urls });
+  // One entry per id, never a rejection: a blocked item must not hide the finished, paid ones.
+  const polls = await Promise.all(batch.ids.map((id) => pollOrTimedOut(client, id, { interval, timeout }).catch((err) => {
+    if (err?.name === 'AbortError') throw err; // the user stopped the call
+    if (err?.name === 'GenerationFailedError') return { failed: err };
+    progress.untrackGeneration(id); // only the check failed: the job may still be running
+    return { unread: err };
+  })));
+  if (polls.every((p) => p.failed)) throw polls[0].failed;
+  const generations = polls.map((p, i) => {
+    const row = { prompt: batch.ok[i].prompt, generation_id: batch.ids[i] };
+    if (p.failed) return { ...row, status: p.failed.state || 'failed', error: p.failed.reason || p.failed.message };
+    if (p.unread) return { ...row, status: 'processing', note: `Its status could not be read (${p.unread.message}). Call get_generation_status with wait=true to collect it; do not generate it again.` };
+    if (p.timedOut) return { ...row, status: 'processing', note: 'Still running — call get_generation_status with wait=true to collect it.' };
+    return { ...row, status: 'completed', ...creditFields(p.result), urls: p.result.result.urls, playback_urls: p.result.result.playback_urls };
+  });
   const text = JSON.stringify({
     batch: true,
     session_id: batch.ok[0].gen.session_id,
@@ -125,7 +137,7 @@ async function pollBatch(client, batch, { interval, timeout }, toolName, submitt
     failed_submissions: batch.failed.length ? batch.failed : undefined
   }, null, 2);
   // Name the model that actually ran — every id in one batch ran the same one.
-  const modelsRan = [...new Set(polls.filter((p) => !p.timedOut).map((p) => p.result.result && p.result.result.model).filter(Boolean))];
+  const modelsRan = [...new Set(polls.map((p) => p.result?.result?.model).filter(Boolean))];
   return uiCompleted({
     tool: toolName, kind: 'status', client,
     model: modelsRan.length === 1 ? modelsRan[0] : (submittedModel || 'Generations'),
@@ -136,6 +148,7 @@ async function pollBatch(client, batch, { interval, timeout }, toolName, submitt
     items: generations.map(g => ({
       id: g.generation_id,
       state: g.status,
+      error: g.error,
       title: g.prompt,
       url: Array.isArray(g.urls) ? g.urls[0] : undefined,
       urls: Array.isArray(g.urls) ? g.urls : undefined,
