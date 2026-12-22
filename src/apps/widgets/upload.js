@@ -141,6 +141,7 @@ function uploadUiUrl() {
 }
 
 function openExternalUploader() {
+  if (expired()) return showExpired();
   var url = uploadUiUrl();
   if (!url) return;
   window.kolbo.openLink(url);
@@ -194,6 +195,8 @@ function startActions() {
 function showExpired() {
   el('drop').style.pointerEvents = 'none';
   el('drop').style.opacity = '0.5';
+  // The ways to add a file go. "Use" for the finished ones stays.
+  ['btn-external', 'btn-inline', 'btn-more'].forEach(function (id) { if (el(id)) el(id).style.display = 'none'; });
   el('notice').style.display = '';
   el('notice').innerHTML = ICONS.clock + ' This upload window expired. Ask the assistant for a new upload card.';
   window.kolbo.notifySize();
