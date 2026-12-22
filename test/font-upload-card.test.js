@@ -114,3 +114,33 @@ test('an expired card says what to do, a wrong file can be corrected, and the br
   assert.equal(card.text('status'), 'This upload window expired. Ask the assistant for a new font upload card.');
   assert.equal(card.names('fetch').length, 0);
 });
+
+test('the font card uses the Kolbo header, drop box and buttons, and takes a dropped font', async () => {
+  const card = open();
+  assert.ok(card.$('#logo').children.length, 'no Kolbo mark');
+  assert.equal(card.$('.k-title').textContent, 'Upload to My Fonts');
+  assert.ok(card.$$('button').every((b) => b.classList.contains('k-btn')), 'a browser default button is left');
+  const input = card.el('font');
+  assert.equal(input.style.opacity, '0', 'the raw file control is visible');
+  assert.equal(input.getAttribute('aria-label'), 'Choose font');
+
+  card.drop([file('A.ttf'), file('B.ttf')]);
+  assert.equal(card.text('status'), 'One font per card. Choose a single file.');
+  assert.ok(card.el('status').classList.contains('k-error'));
+  card.drop([file('A.ttf')]);
+  card.drop([file('A.ttf')]);
+  await card.flush();
+  assert.equal(card.names('fetch').length, 1, 'a second drop must not send the one-use ticket again');
+  assert.equal(card.text('status'), 'Uploaded. Preparing your font…');
+  assert.ok(!card.el('status').classList.contains('k-error'));
+});
+
+test('a slow "could not open the browser" answer does not replace the upload status', async () => {
+  let fail;
+  const card = open({ host: { openLink: () => new Promise((_, reject) => { fail = reject; }) } });
+  await card.click('#external');
+  await pick(card);
+  fail(new Error('The host did not answer'));
+  await card.flush();
+  assert.equal(card.text('status'), 'Uploaded. Preparing your font…');
+});

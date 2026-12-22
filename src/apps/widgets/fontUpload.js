@@ -1,10 +1,41 @@
 'use strict';
 const { widgetPage } = require('../html');
-function fontUploadWidgetHtml() {
-  return widgetPage({ title: 'My Fonts', body: '<div class="k-card"><div class="k-head">Upload to My Fonts</div><div class="k-body"><p>One OTF, TTF or WOFF2 file · up to 5 MiB</p><input id="font" type="file" accept=".otf,.ttf,.woff2" aria-label="Choose font"><button id="external" type="button">Open browser upload</button><p id="status" role="status"></p><div class="k-actions" id="next" style="display:none"></div></div></div>', script: `
+
+const BODY = `
+<style>
+/* The real control is the invisible file input: its focus shows on the drop box. */
+#font:focus-visible + #drop { outline: 2px solid var(--brand); outline-offset: 2px; }
+#status { margin: 12px 0 0; font-size: 12px; overflow-wrap: anywhere; }
+#status:not(.k-error) { color: var(--text-muted); }
+#status:empty { display: none; }
+</style>
+<div class="k-card">
+  <div class="k-head"><span class="k-logo" id="logo"></span><span class="k-title">Upload to My Fonts</span></div>
+  <div class="k-body">
+    <input type="file" id="font" accept=".otf,.ttf,.woff2" aria-label="Choose font" style="position:absolute;width:1px;height:1px;opacity:0;overflow:hidden;clip:rect(0,0,0,0)">
+    <div id="drop" style="border:1.5px dashed var(--border);border-radius:12px;padding:22px 14px;text-align:center;cursor:pointer;transition:border-color .15s;-webkit-tap-highlight-color:transparent">
+      <div id="drop-icon" style="font-size:26px;line-height:1;margin-bottom:8px;color:var(--text-muted)"></div>
+      <div style="font-size:13px;font-weight:600">Click or drop a font here</div>
+      <div style="font-size:12px;color:var(--text-muted);margin-top:4px">One OTF, TTF or WOFF2 file, up to 5 MiB</div>
+    </div>
+    <p id="status" role="status"></p>
+    <div class="k-actions" id="next" style="display:none"></div>
+    <div class="k-actions"><button id="external" type="button" class="k-btn ghost"></button></div>
+  </div>
+</div>
+`;
+
+const SCRIPT = `
+el('logo').innerHTML = KOLBO_LOGO;
+el('drop-icon').innerHTML = ICONS.upload;
+el('external').innerHTML = ICONS.open + ' Open browser upload';
 var state;
 var POLL_MS = 4000, POLL_LIMIT = 75; // about five minutes, then the assistant takes over
-function say(text) { el('status').textContent = text; window.kolbo.notifySize(); }
+function say(text, failed) {
+  el('status').className = failed ? 'k-error' : '';
+  el('status').innerHTML = (failed ? ICONS.warn + ' ' : '') + (text ? '<span>' + esc(text) + '</span>' : '');
+  window.kolbo.notifySize();
+}
 function askAgain(text) { return String(text).replace(/[.\\s]+$/, '') + '. Ask the assistant for a new font upload card.'; }
 function wait(ms) { return new Promise(function(done) { setTimeout(done, ms); }); }
 // Background note for the assistant. A host may refuse it or never answer, so it
@@ -35,7 +66,7 @@ async function follow(data, name) {
       note(ready);
       return offer(ready);
     }
-    if (data && data.status === 'failed') return say(askAgain(data.error || 'This font could not be prepared'));
+    if (data && data.status === 'failed') return say(askAgain(data.error || 'This font could not be prepared'), true);
     if (misses > 1 || i === POLL_LIMIT) break;
     await wait(POLL_MS);
     data = null;
@@ -48,7 +79,13 @@ async function follow(data, name) {
   say('Uploaded to My Fonts. Tell the assistant so it can check when the font is ready.');
   offer('I uploaded the font "' + name + '" to My Fonts.' + (id ? ' Check get_font_upload_status with upload_id ' + id + ' until it is ready.' : ''));
 }
-function lock(on) { el('font').disabled = on; el('external').disabled = on; }
+function lock(on) {
+  el('font').disabled = on;
+  el('external').disabled = on;
+  el('external').style.display = on ? 'none' : '';
+  el('drop').style.opacity = on ? '0.5' : '';
+  el('drop').style.cursor = on ? 'default' : 'pointer';
+}
 window.kolbo.onToolResult(function(result) {
   var sc = result.structuredContent || structured(result);
   if (state) return;
@@ -57,7 +94,7 @@ window.kolbo.onToolResult(function(result) {
   var text = ((result.content || []).filter(function(c) { return c.type === 'text'; })[0] || {}).text;
   if (!text) return;
   lock(true);
-  say(result.isError ? text.slice(0, 300) : 'This upload card could not be prepared. Ask the assistant to upload the font another way.');
+  say(result.isError ? text.slice(0, 300) : 'This upload card could not be prepared. Ask the assistant to upload the font another way.', true);
 });
 function endpoint() {
   if (!state) throw new Error('This card is still loading. Try again in a moment.');
@@ -74,15 +111,29 @@ el('external').onclick = function() {
     url.pathname = '/api/v1/fonts/upload-ui';
     url.hash = 'ticket=' + encodeURIComponent(state.token);
     say('After uploading in the browser, come back and give the assistant the preparation ID shown there.');
-    window.kolbo.openLink(url.href).catch(function() { say('This app could not open the browser page. Choose the font here instead.'); });
-  } catch(error) { say(error.message); }
+    // The answer can come minutes later, when an upload from the card is already running.
+    window.kolbo.openLink(url.href).catch(function() { if (!el('font').disabled) say('This app could not open the browser page. Choose the font here instead.', true); });
+  } catch(error) { say(error.message, true); }
 };
-el('font').onchange = async function() {
-  var file = this.files[0], url, response, result;
-  if (!file) return;
+el('drop').onclick = function() { el('font').click(); };
+el('drop').ondragover = function(e) { e.preventDefault(); if (!el('font').disabled) el('drop').style.borderColor = 'var(--brand)'; };
+el('drop').ondragleave = function() { el('drop').style.borderColor = 'var(--border)'; };
+el('drop').ondrop = function(e) {
+  e.preventDefault();
+  el('drop').style.borderColor = 'var(--border)';
+  if (!el('font').disabled) take(e.dataTransfer && e.dataTransfer.files);
+};
+el('font').onchange = function() {
+  var files = Array.prototype.slice.call(this.files);
   this.value = '';
-  if (!/\\.(otf|ttf|woff2)$/i.test(file.name) || file.size > 5242880 || !file.size) return say('Choose one OTF, TTF or WOFF2 font up to 5 MiB.');
-  try { url = endpoint(); } catch(error) { return say(error.message); }
+  take(files);
+};
+async function take(files) {
+  var file = files && files[0], url, response, result;
+  if (!file) return;
+  if (files.length > 1) return say('One font per card. Choose a single file.', true);
+  if (!/\\.(otf|ttf|woff2)$/i.test(file.name) || file.size > 5242880 || !file.size) return say('Choose one OTF, TTF or WOFF2 font up to 5 MiB.', true);
+  try { url = endpoint(); } catch(error) { return say(error.message, true); }
   // Never unlocked again: the server spends the one-use ticket before it reads
   // the file, so a second try from this card would only be refused.
   lock(true);
@@ -92,10 +143,14 @@ el('font').onchange = async function() {
     response = await fetch(url.href, {method:'POST',headers:{Authorization:'Bearer '+state.token},body:body,credentials:'omit',redirect:'error',signal:AbortSignal.timeout(65000)});
     result = await response.json();
   } catch(error) {} // dropped connection, timeout or an error page: its text helps nobody
-  if (!response || !response.ok) return say(askAgain(result && typeof result.error === 'string' ? result.error : 'The upload did not finish'));
+  if (!response || !response.ok) return say(askAgain(result && typeof result.error === 'string' ? result.error : 'The upload did not finish'), true);
   var data = result && result.data;
   note('Font uploaded to My Fonts. Poll get_font_upload_status before generating: '+JSON.stringify(data));
   follow(data, file.name);
-};` });
+}
+`;
+
+function fontUploadWidgetHtml() {
+  return widgetPage({ title: 'My Fonts', body: BODY, script: SCRIPT });
 }
 module.exports = { fontUploadWidgetHtml };
