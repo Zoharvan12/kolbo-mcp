@@ -6,12 +6,13 @@
 const { z } = require('zod');
 const { pollOrTimedOut, creditFields, projectIdField } = require('./_shared');
 const { canonicalModelId } = require('../apps');
+const { waitWindowMs } = require('../polling');
 
-function registerChatTools(server, client) {
+function registerChatTools(server, client, options = {}) {
   // ─── chat_send_message ─────────────────────────────────────
   server.tool(
     'chat_send_message',
-    'Send a chat message to Kolbo AI. Starts a new conversation (omit session_id) or continues an existing one. Returns the assistant response when complete. Supports image/video/audio analysis via media_urls — pass public URLs and the model auto-routes to a vision-capable model (e.g. Gemini) when media is detected. Supports web search and deep think modes.',
+    'Send a chat message to Kolbo AI. Starts a new conversation (omit session_id) or continues an existing one. Returns the assistant response when complete; a slower reply comes back as state "processing" with its session_id and message_id, to be read later and never sent again. Supports image/video/audio analysis via media_urls — pass public URLs and the model auto-routes to a vision-capable model (e.g. Gemini) when media is detected. Supports web search and deep think modes.',
     {
       message: z.string().describe('The user message to send'),
       model: z.string().optional().describe('Model identifier from list_models type="text". Identifiers resolve leniently, so the DISPLAY NAME that list_models shows works too ("Grok 4.5" → its identifier). Do NOT hardcode an id you have not seen in list_models — the text catalog turns over fast. Prefer passing a SPECIFIC model — omitting falls back to Smart Select auto-routing, which we avoid unless the user explicitly asks for auto-pick. Choose it by matching the task to each model\'s STRENGTHS SUMMARY in `list_models type="text"` — not by the newest/biggest name. Chat bills PER TOKEN, so the listed credit number is not the cost: a frontier model (Claude Fable 5, GPT-5.6 Sol, Pro-class) costs 5-30x a mid-tier one per reply. Default ordinary chat (writing, brainstorming, Q&A, summarising) to a balanced mid-tier model whose summary covers the task (Claude Sonnet, Gemini Flash, GPT nano/mini class) and reserve the frontier tier for hard reasoning or long-form code the user asked for. Exception: when media_urls contains video or audio, omitting is fine — routing goes to a Gemini vision model regardless of this field.'),
@@ -26,6 +27,7 @@ function registerChatTools(server, client) {
       project_id: projectIdField
     },
     async ({ message, model, session_id, system_prompt, web_search, deep_think, thinking_level, routing_mode, enhance_prompt = false, media_urls, project_id }) => {
+      const startedAt = Date.now();
       // Every generate_* tool resolves its model this way. The API answers an
       // explicit model it cannot match with 400 MODEL_NOT_FOUND (plus "did you
       // mean" suggestions) instead of silently falling back to Smart Select, so
@@ -47,15 +49,28 @@ function registerChatTools(server, client) {
         project_id
       });
 
-      // Return before host cutoff (150s) even for deep think / web search.
-      // The LLM can call this tool again with the same session_id to continue.
-      const timeout = 150000;
+      // Return before the host cuts the call: 150s on stdio, ~45s on the hosted
+      // connector, where the submit above shares the same 60s limit.
+      const timeout = Math.max(0, Math.min(150000, waitWindowMs(options) - (Date.now() - startedAt)));
 
       const poll = await pollOrTimedOut(client, gen.message_id, {
         interval: (gen.poll_interval_hint || 2) * 1000,
         timeout
       });
-      if (poll.timedOut) return poll.timedOut;
+      if (poll.timedOut) {
+        const pending = JSON.parse(poll.timedOut.content[0].text);
+        return {
+          content: [{
+            type: 'text',
+            text: JSON.stringify({
+              ...pending,
+              session_id: gen.session_id,
+              message_id: gen.message_id,
+              _hint: `The reply is still being written on the server. This is NOT a failure. Call get_generation_status with generation_id="${gen.message_id}" and wait=true until state="completed", then read the reply by calling chat_get_messages with session_id="${gen.session_id}" (the last assistant message). Do NOT send the message again: that is a second paid message.`
+            }, null, 2)
+          }]
+        };
+      }
       const result = poll.result;
 
       // Chat status shape (from extractResult in kolbo-api sdk/controller.js):
