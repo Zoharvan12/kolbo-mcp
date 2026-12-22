@@ -254,7 +254,8 @@ function fetchNextPage(btn) {
   var args = {};
   // Set when the first page was too small to page with (the model asked
   // list_media for 3 items): re-read from the start in a full batch instead of
-  // adding 3 more tiles per Next.
+  // adding 3 more tiles per Next. Only when what is loaded IS the start: a card
+  // opened on page 3 would jump back to the first item.
   var replaceFrom = -1;
   if (state.next_args) {
     for (var nk in state.next_args) { if (state.next_args[nk] !== undefined && state.next_args[nk] !== null) args[nk] = state.next_args[nk]; }
@@ -264,7 +265,8 @@ function fetchNextPage(btn) {
     args.page = nextPage;
     if (state.page_size) args.page_size = state.page_size;
     var loaded = (state.items || []).length;
-    if ((state.page_size || 0) < FETCH_BATCH && loaded < 200 - FETCH_BATCH) {
+    if ((state.page_size || 0) < FETCH_BATCH && loaded < 200 - FETCH_BATCH
+      && (state.page || 1) * (state.page_size || loaded) === loaded) {
       // One aligned batch: page 1 at a size that is a whole number of batches
       // covering everything loaded plus one more batch. After this the batch
       // size divides the loaded count, so later Nexts append normally.
