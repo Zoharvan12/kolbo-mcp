@@ -55,3 +55,16 @@ test('F068: plans that cannot be loaded say so and keep the way to the pricing p
   refusal.window.__onResult({ isError: true, content: [], structuredContent: { widget: 'plans', reason: 'insufficient_credits', plans: PLANS } });
   assert.match(refusal.html('stage'), /Professional/);
 });
+
+test('F067: the balance and the shortfall are readable numbers', () => {
+  const chip = (balance) => { const n = open({ balance }).node('balance-chip'); return n.style.display === '' ? n.innerHTML.replace(/<.*>/, '').trim() : null; };
+  assert.equal(chip(1.1 + 2.2), '3.3 credits left');
+  assert.equal(chip(123456), '123,456 credits left');
+  assert.equal(chip(0), '0 credits left');
+  assert.equal(chip('soon'), null, 'a balance that is not a number stays hidden');
+  const notice = (extra) => open({ reason: 'insufficient_credits', ...extra }).html('notice').replace(/<.*>/, '').trim();
+  assert.equal(notice({ shortfall: 1234.2 }), 'That generation needs 1,235 more credits.');
+  assert.equal(notice({ shortfall: 0.4 }), 'That generation needs 1 more credit.');
+  assert.equal(notice({ balance: 0.7, required: 3.7 }), 'That generation needs 3 more credits.');
+  assert.equal(notice({}), 'That generation needs more credits than you have left.');
+});

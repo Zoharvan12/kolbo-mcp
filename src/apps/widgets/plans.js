@@ -132,18 +132,19 @@ function boot(sc) {
   state = sc;
   el('tool-title').textContent = sc.reason === 'insufficient_credits' ? 'Out of credits' : 'Plans';
 
-  if (sc.balance != null) {
+  if (sc.balance != null && !isNaN(sc.balance)) {
     var chip = el('balance-chip');
     chip.style.display = '';
-    chip.innerHTML = ICONS.sparkle + ' ' + esc(String(sc.balance)) + ' credits left';
+    chip.innerHTML = ICONS.sparkle + ' ' + Number(sc.balance).toLocaleString('en-US', { maximumFractionDigits: 2 }) + ' credits left';
   }
 
   if (sc.reason === 'insufficient_credits') {
     var need = sc.shortfall != null ? sc.shortfall
       : (sc.required != null && sc.balance != null ? Math.max(0, sc.required - sc.balance) : null);
+    need = Math.ceil(need - 1e-6); // whole credits; the margin absorbs float noise
     el('notice').style.display = '';
     el('notice').innerHTML = ICONS.warn + ' ' +
-      esc(need ? ('That generation needs ' + need + ' more credit' + (need === 1 ? '' : 's') + '.')
+      esc(need ? ('That generation needs ' + fmtCredits(need) + ' more credit' + (need === 1 ? '' : 's') + '.')
                : 'That generation needs more credits than you have left.');
   }
 
