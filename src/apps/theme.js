@@ -652,6 +652,18 @@ video::-webkit-media-controls-fullscreen-button { display: none !important; }
 @media (pointer: coarse) {
   .k-dots { gap: 18px 17px; }
   .k-dot::after { inset: -9px -8.5px; }
+  /* Small buttons keep their size; the spot that answers a finger grows to 44 px high,
+     and sideways only half way to the next button, so two spots never overlap. Where a
+     button has a border, its 1 px counts from the inside. */
+  .k-pbtn, .k-vmute, .k-vexp, .k-tile-act, .k-text-btn, .k-peek-btn, .k-pager-btn { position: relative; }
+  .k-dl::before, .k-pbtn::before, .k-vmute::before, .k-vexp::before, .k-tile-act::before,
+  .k-text-btn::before, .k-peek-btn::before, .k-pager-btn::before { content: ''; position: absolute; inset: -8px; }
+  .k-pbtn::before { inset: -5px; }
+  .k-vmute::before, .k-vexp::before { inset: -9px -4px; }
+  .k-tile-act::before { inset: -8px -3px; }
+  .k-text-btn::before { inset: -6px -1px; }
+  .k-peek-btn::before { inset: -7px -5px; }
+  .k-pager-btn::before { inset: -6px -4px; }
 }
 .k-dot:hover { opacity: 0.6; }
 .k-dot.on { width: 22px; opacity: 0.95; cursor: default; }

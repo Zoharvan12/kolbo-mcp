@@ -27,3 +27,20 @@ test('F023: a long model or voice name stays inside the card and can be read to 
   assert.equal(chip['overflow-wrap'], 'anywhere');
   assert.equal(rule('.k-gen #chips > .k-chip > img').flex, 'none', 'the icon must not be squeezed by the name');
 });
+
+test('F024: on touch screens the small buttons answer a tap on a 44 px high spot', () => {
+  const coarse = (s) => rule(s, '(pointer: coarse)');
+  // [selector, height, width, free space to the next target sideways, border]
+  for (const [selector, h, w, gap, border = 0] of [['.k-dl', 30, 30, Infinity, 1], ['.k-pbtn', 34, 34, 10], ['.k-vmute', 26, 26, 8], ['.k-vexp', 26, 26, 8],
+    ['.k-tile-act', 30, 30, 4, 1], ['.k-text-btn', 32, 40, 2], ['.k-peek-btn', 32, 32, 8, 1], ['.k-pager-btn', 34, 34, 7, 1]]) {
+    const spot = coarse(selector + '::before');
+    assert.equal(spot.position, 'absolute', selector + ' has no larger spot');
+    assert.equal(spot.content, "''");
+    const [y, x = y] = (spot.inset || '').split(' ').map((v) => -parseFloat(v) - border);
+    assert.ok(h + 2 * y >= 44, `${selector} is ${h + 2 * y} px high`);
+    assert.ok(2 * x <= gap, `${selector} spots overlap`);
+    assert.ok(w + 2 * x >= 34, `${selector} is ${w + 2 * x} px wide`);
+    const place = { ...rule(selector), ...coarse(selector) }.position;
+    assert.ok(place === 'relative' || place === 'absolute', selector + ' does not hold its spot');
+  }
+});
