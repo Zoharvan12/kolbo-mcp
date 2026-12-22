@@ -242,7 +242,7 @@ function registerSocialTools(server, client, options = {}) {
     async ({ post_id, confirm_not_live }) => send(() => client.post(`/v1/social/posts/${post_id}/retry`, { confirm_not_live }, SEND)));
 
   tool('delete_published_social_post', ANN.destroy,
-    'Social Planner (beta): delete a PUBLISHED post from the platform itself (YouTube, Facebook, Threads, LinkedIn). Instagram and TikTok do not allow it through their API. Irreversible: only when the user explicitly asks.',
+    'Social Planner (beta): delete a PUBLISHED post from the platform itself (Facebook, Threads, LinkedIn, X, Bluesky, Pinterest). Instagram, TikTok and YouTube do not allow it from Kolbo: the user deletes those in the platform\'s own app. Irreversible: only when the user explicitly asks.',
     { post_id: id },
     async ({ post_id }) => result(await client.delete(`/v1/social/posts/${post_id}/published`)));
 
@@ -252,7 +252,7 @@ function registerSocialTools(server, client, options = {}) {
     async ({ account_id, limit }) => result(await client.get(`/v1/social/accounts/${account_id}/recent-posts` + qs({ limit }))));
 
   tool('list_social_comments', ANN.readRemote,
-    'Social Planner (beta): comments and replies on a published post (Instagram, Facebook, Threads, YouTube, LinkedIn), newest first, with parent_id for replies and hidden state. Pass next as after for more. TikTok does not expose comments.',
+    'Social Planner (beta): comments and replies on a published post (Instagram, Facebook, Threads, LinkedIn), newest first, with parent_id for replies and hidden state. Pass next as after for more. Comments on TikTok, YouTube and the other platforms cannot be read here.',
     { ...commentTarget, after: z.string().max(500).optional() },
     async ({ after, ...target }) => result(await client.get(commentsPath(target) + qs({ after }))));
 
@@ -262,7 +262,7 @@ function registerSocialTools(server, client, options = {}) {
     async ({ post_id, account_id, platform_post_id, ...body }) => result(await client.post(commentsPath({ post_id, account_id, platform_post_id }), body)));
 
   tool('moderate_social_comment', ANN.destroy,
-    'Social Planner (beta): hide, unhide or delete a comment on the account\'s post. Instagram/Facebook/Threads/YouTube can hide; LinkedIn only delete; Threads and YouTube delete only the account\'s own comments (YouTube removes others from view instead). Only on the user\'s request.',
+    'Social Planner (beta): hide, unhide or delete a comment on the account\'s post. Instagram, Facebook and Threads can hide; LinkedIn only delete; Threads deletes only the account\'s own comments. Not available on the other platforms. Only on the user\'s request.',
     { ...commentTarget, comment_id: z.string().min(1).max(300), action: z.enum(['hide', 'unhide', 'delete']) },
     async ({ post_id, account_id, platform_post_id, ...body }) => result(await client.post(commentsPath({ post_id, account_id, platform_post_id }) + '/moderate', body)));
 
