@@ -687,6 +687,7 @@ Two-step spend: the first call returns a USD quote and charges nothing; the same
 |----------|----------|---------|
 | `KOLBO_API_KEY` | Yes | — |
 | `KOLBO_API_URL` | No | `https://api.kolbo.ai/api` |
+| `KOLBO_GENERATION_NOTICE` | No | off; `1` = send `{"generation_id":"..."}` as a progress message right after submit (set by Kobi's plugin; Claude Code drops the connection on it) |
 
 ## Security
 

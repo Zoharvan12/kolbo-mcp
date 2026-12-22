@@ -455,8 +455,8 @@ async function pollOrTimedOut(client, generationId, { keepAfter, ...pollOpts } =
         content: [{
           type: 'text',
           text: JSON.stringify({
+            generation_id: generationId, // first, so a host that cuts long output keeps it
             state: 'processing',
-            generation_id: generationId,
             _timed_out: true,
             _hint: `Still running on the server after the poll window â€” this is NOT a failure, no credits were lost. Call get_generation_status with generation_id="${generationId}" (wait=true) to keep checking until state="completed". Do NOT re-run this tool.`
           }, null, 2)

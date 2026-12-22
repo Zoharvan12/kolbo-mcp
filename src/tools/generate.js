@@ -116,7 +116,7 @@ async function submitBatch(rawItems, submitOne) {
 async function pollBatch(client, batch, { interval, timeout }, toolName, submittedModel, inputs = {}) {
   const polls = await Promise.all(batch.ids.map((id) => pollOrTimedOut(client, id, { interval, timeout })));
   const generations = polls.map((p, i) => p.timedOut
-    ? { prompt: batch.ok[i].prompt, generation_id: batch.ids[i], status: 'processing', note: 'Still running — call get_generation_status with wait=true to collect it.' }
+    ? { generation_id: batch.ids[i], prompt: batch.ok[i].prompt, status: 'processing', note: 'Still running — call get_generation_status with wait=true to collect it.' }
     : { prompt: batch.ok[i].prompt, generation_id: batch.ids[i], status: 'completed', ...creditFields(polls[i].result), urls: p.result.result.urls, playback_urls: p.result.result.playback_urls });
   const text = JSON.stringify({
     batch: true,
@@ -584,8 +584,8 @@ function registerGenerateTools(server, client, options = {}) {
             scene_number: s.scene_number, title: s.title, image_urls: s.image_urls, video_urls: s.video_urls
           }));
           return { content: [{ type: 'text', text: JSON.stringify({
-            state: partial?.state || 'processing',
             generation_id: gen.generation_id,
+            state: partial?.state || 'processing',
             scenes: doneScenes,
             total_scenes: partial?.scenes?.length || 0,
             completed_scenes: doneScenes.length,
