@@ -78,9 +78,9 @@ async function waitForRun(client, runId, maxMs) {
   return run;
 }
 
-// No answer, a timeout or a server error: the run may have started (and been charged) all the same.
-// A 4xx is a clear refusal, nothing started.
-const maybeStarted = err => !err.status || err.status === 408 || err.status >= 500;
+// No answer (fetch failed, or a cut-off body), a timeout or a server error: the run may have started
+// (and been charged) all the same. A 4xx is a clear refusal, nothing started.
+const maybeStarted = err => err.name === 'TypeError' || err.status === 408 || err.status >= 500 || (err.status === 200 && !err.data);
 
 function runResult(run) {
   if (!TERMINAL.has(run.status)) {
