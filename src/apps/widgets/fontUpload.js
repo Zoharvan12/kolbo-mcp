@@ -7,10 +7,11 @@ const BODY = `
 #font:focus-visible + #drop { outline: 2px solid var(--brand); outline-offset: 2px; }
 #status { margin: 12px 0 0; font-size: 12px; overflow-wrap: anywhere; }
 #status:not(.k-error) { color: var(--text-muted); }
+#status.k-error { color: var(--error-text, var(--text)); }
 #status:empty { display: none; }
 </style>
 <div class="k-card">
-  <div class="k-head"><span class="k-logo" id="logo"></span><span class="k-title">Upload to My Fonts</span></div>
+  <div class="k-head"><span class="k-logo" id="logo"></span><span class="k-title">Upload to My Fonts</span><span class="k-spacer"></span></div>
   <div class="k-body">
     <input type="file" id="font" accept=".otf,.ttf,.woff2" aria-label="Choose font" style="position:absolute;width:1px;height:1px;opacity:0;overflow:hidden;clip:rect(0,0,0,0)">
     <div id="drop" style="border:1.5px dashed var(--border);border-radius:12px;padding:22px 14px;text-align:center;cursor:pointer;transition:border-color .15s;-webkit-tap-highlight-color:transparent">
@@ -33,7 +34,7 @@ var state;
 var POLL_MS = 4000, POLL_LIMIT = 75; // about five minutes, then the assistant takes over
 function say(text, failed) {
   el('status').className = failed ? 'k-error' : '';
-  el('status').innerHTML = (failed ? ICONS.warn + ' ' : '') + (text ? '<span>' + esc(text) + '</span>' : '');
+  el('status').innerHTML = (failed ? ICONS.warn + ' ' : '') + (text ? '<span dir="auto">' + esc(text) + '</span>' : '');
   window.kolbo.notifySize();
 }
 function askAgain(text) { return String(text).replace(/[.\\s]+$/, '') + '. Ask the assistant for a new font upload card.'; }

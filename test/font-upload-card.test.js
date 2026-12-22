@@ -144,3 +144,11 @@ test('a slow "could not open the browser" answer does not replace the upload sta
   await card.flush();
   assert.equal(card.text('status'), 'Uploaded. Preparing your font…');
 });
+
+test('right-to-left pages and the light theme: logo at the far end, sentences in order, readable errors', async () => {
+  const card = open({ fetch: json(422, { success: false, error: 'הקובץ אינו גופן תקין.' }) });
+  assert.ok(card.$('.k-spacer'), 'the logo sticks to the title in right-to-left');
+  await pick(card);
+  assert.equal(card.el('status').querySelector('span').getAttribute('dir'), 'auto');
+  assert.match(fontUploadWidgetHtml(), /#status\.k-error \{ color: var\(--error-text, var\(--text\)\); \}/);
+});
