@@ -4,7 +4,7 @@ const { widgetPage } = require('../html');
 
 const BODY = `
 <style>
-#loading[hidden], #balance[hidden], #error[hidden], #breakdown[hidden] { display: none !important; }
+#loading[hidden], #balance[hidden], #error[hidden], #breakdown[hidden], #toggle[hidden] { display: none !important; }
 /* One line by default. Agents check the balance at session start and before
    big batches; a full-height balance card each time buried the chat. */
 .k-credit-line { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; }
@@ -61,6 +61,12 @@ function render(result) {
     el('plan').textContent = amount(credits.plan_credits);
     el('pack').textContent = amount(credits.credit_pack);
     el('redemption').textContent = amount(credits.redemption);
+    // Older accounts hold a balance in none of the three parts. Three zeros under
+    // it would look like missing credits, so show the parts only when they add up.
+    var parts = (+credits.plan_credits || 0) + (+credits.credit_pack || 0) + (+credits.redemption || 0);
+    var addsUp = Math.abs(parts - credits.total) < 0.01;
+    el('toggle').hidden = !addsUp;
+    if (!addsUp) el('breakdown').hidden = true;
   }
   window.kolbo.notifySize();
 }
