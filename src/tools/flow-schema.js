@@ -22,6 +22,7 @@ const voice = z.union([z.string().max(256), z.object({
 const booleanConfig = new Set('instrumental preservePitch resolved enhancePrompt soundEnabled sound_enabled showLyrics includeAudio loop reverse'.split(' '));
 const numberConfig = new Set('scale frameCount quantity startTime endTime speed timestamp speaking_speed promptInfluence creativity resemblance movement upscaleFactor targetFps scaleRatio bitDepth extendDuration skinIntensity start end cropX cropY cropWidth cropHeight x y width height fps frameTime seed temperature maxTokens volume'.split(' '));
 const modelConfig = new Set('model t2iModel i2iModel t2vModel i2vModel flModel modelId engineId'.split(' '));
+const measured = new Set(['imageAspectRatio', 'videoAspectRatio', 'videoDuration']);
 const configShape = Object.fromEntries(contract.config_fields.map(field => {
   let schema = text;
   if (booleanConfig.has(field)) schema = z.boolean();
@@ -40,6 +41,7 @@ const config = z.object(configShape).strict();
 const settings = z.object(Object.fromEntries(contract.settings_fields.map(key => {
   let value = z.union([text, z.number().finite(), z.boolean()]);
   if (key === 'previewInfo') value = z.object({ width: z.number().optional(), height: z.number().optional(), duration: z.number().optional(), type: text.optional(), size: z.number().optional(), format: text.optional(), url: text.optional() }).strict().nullable();
+  if (key === 'audioMode') value = value.describe('Merge, audio only: "mix" plays the tracks together (default), "sequence" one after the other.');
   return [key,value.optional()];
 }))).strict();
 const nodeFieldShape = Object.fromEntries(contract.node_fields.map(field => {
@@ -54,6 +56,8 @@ const nodeFieldShape = Object.fromEntries(contract.node_fields.map(field => {
   if (field === 'position') schema = position;
   if (['width','height','nodeWidth','nodeHeight'].includes(field)) schema = z.number().finite().min(1).max(20000);
   if (field === 'fontSize') schema = z.number().finite().min(1).max(2000);
+  if (measured.has(field)) schema = z.number().finite().positive().max(100000).describe('Measured by the editor from the media. Leave it out; it is only here so a saved graph can be sent back.');
+  if (field === 'videoDimensions') schema = z.object({ w: z.number().finite().positive().max(100000), h: z.number().finite().positive().max(100000) }).strict().describe('Measured by the editor. Leave it out.');
   if (field === 'currentFlatIndex') schema = z.number().int().min(0);
   if (field === 'parentId') schema = nodeId;
   if (['locked','resolved','keepItems'].includes(field)) schema = z.boolean();
