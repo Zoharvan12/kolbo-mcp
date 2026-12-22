@@ -321,15 +321,24 @@ function guessFilename(source, fallbackExt) {
   return path.basename(source);
 }
 
+// Kolbo routes an upload by this type: a video sent as octet-stream is opened as an image
+// and refused as corrupted. Used for files from disk and for inline base64 uploads.
 function guessContentType(filename) {
   const ext = path.extname(filename).toLowerCase();
   const map = {
     '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.png': 'image/png',
     '.webp': 'image/webp', '.gif': 'image/gif', '.bmp': 'image/bmp',
+    '.heic': 'image/heic', '.heif': 'image/heif', '.avif': 'image/avif',
     '.mp4': 'video/mp4', '.mov': 'video/quicktime', '.webm': 'video/webm',
-    '.mkv': 'video/x-matroska', '.avi': 'video/x-msvideo',
+    '.mkv': 'video/x-matroska', '.avi': 'video/x-msvideo', '.m4v': 'video/x-m4v',
+    '.3gp': 'video/3gpp', '.wmv': 'video/x-ms-wmv', '.flv': 'video/x-flv',
+    '.mpg': 'video/mpeg', '.mpeg': 'video/mpeg',
     '.mp3': 'audio/mpeg', '.wav': 'audio/wav', '.ogg': 'audio/ogg',
-    '.m4a': 'audio/mp4', '.flac': 'audio/flac', '.aac': 'audio/aac', '.opus': 'audio/opus'
+    '.m4a': 'audio/mp4', '.flac': 'audio/flac', '.aac': 'audio/aac', '.opus': 'audio/opus',
+    '.pdf': 'application/pdf', '.txt': 'text/plain', '.md': 'text/markdown', '.csv': 'text/csv', '.json': 'application/json',
+    '.docx': 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+    '.xlsx': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+    '.pptx': 'application/vnd.openxmlformats-officedocument.presentationml.presentation'
   };
   return map[ext] || 'application/octet-stream';
 }
