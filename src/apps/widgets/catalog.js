@@ -67,7 +67,7 @@ function boot(sc) {
   Array.prototype.forEach.call(document.querySelectorAll('[data-g]'), function (row) {
     row.onclick = function () {
       var m = state.groups[+row.getAttribute('data-g')].models[+row.getAttribute('data-m')];
-      window.kolbo.insertText(m.identifier || m.name || '');
+      toChat(row, m.identifier || m.name || '', m.name, false);
     };
   });
   window.kolbo.notifySize();

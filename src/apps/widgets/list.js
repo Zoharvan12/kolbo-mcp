@@ -184,7 +184,7 @@ function wire() {
     if (!item || !item.id) return;
     row.onclick = function (e) {
       if (e.target && e.target.closest && e.target.closest('[data-open],[data-peek]')) return;
-      window.kolbo.insertText(String(item.id));
+      toChat(row, item.id, item.title, false);
     };
   });
   wirePager();

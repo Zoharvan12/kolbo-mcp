@@ -199,11 +199,11 @@ function wire() {
   Array.prototype.forEach.call(stage.querySelectorAll('.k-tile, .k-audio-row'), function (c) {
     c.onclick = function (e) {
       if (e.target && e.target.closest && e.target.closest('[data-peek],[data-use],[data-dl],[data-video-play]')) return;
-      useItem(+c.getAttribute('data-i'));
+      useItem(+c.getAttribute('data-i'), c, false);
     };
   });
   Array.prototype.forEach.call(stage.querySelectorAll('[data-use]'), function (b) {
-    b.onclick = function (e) { e.stopPropagation(); useItem(+b.getAttribute('data-use')); };
+    b.onclick = function (e) { e.stopPropagation(); useItem(+b.getAttribute('data-use'), b.closest('.k-tile, .k-audio-row'), true); };
   });
   Array.prototype.forEach.call(stage.querySelectorAll('.k-tile-act[data-dl]'), function (b) {
     b.onclick = function (e) { e.stopPropagation(); window.kolbo.openLink(downloadUrl(b.getAttribute('data-dl'))); };
@@ -342,10 +342,11 @@ function loadFailed() {
   drawPager();
 }
 
-function useItem(i) {
+function useItem(i, node, send) {
   var item = state.items[i];
   if (!item || !item.id) return;
-  window.kolbo.insertText(String(item.id));
+  // Under the clicked row, or under the whole grid: a note inside it would push the tiles apart.
+  toChat(node.closest('.k-grid') || node, item.id, item.title, send);
 }
 
 window.kolbo.onToolResult(function (result) {
