@@ -16,6 +16,18 @@ function publicApiErrorMessage(value, fallback) {
     : stripped;
 }
 
+/** The API's list of what exactly was wrong (story blocks, sessions, editor fields), as " (a; b)". */
+function publicApiErrorReasons(data) {
+  const rows = [data.errors, data.failed, data.details].filter(Array.isArray).flat()
+    .filter((row) => row && typeof row.message === 'string');
+  if (!rows.length) return '';
+  const list = rows.slice(0, 5).map((row) => {
+    const label = Number.isInteger(row.index) ? `block ${row.index}` : row.session_id || row.path;
+    return `${label ? `${label}: ` : ''}${publicApiErrorMessage(row.message, 'not accepted')}`;
+  }).join('; ') + (rows.length > 5 ? `; and ${rows.length - 5} more` : '');
+  return ` (${list.length > 500 ? `${list.slice(0, 500)}…` : list})`;
+}
+
 function publicApiErrorData(data) {
   if (!data || typeof data !== 'object') return null;
   return {
@@ -437,7 +449,7 @@ class KolboClient {
       const message = publicApiErrorMessage(
         data.error || data.message,
         `The Kolbo request could not be completed (HTTP ${response.status}).`
-      );
+      ) + publicApiErrorReasons(data);
       const code = data.code || null;
       let fullMessage = code ? `${message} [${code}]` : message;
       if (response.status === 401) {
@@ -590,7 +602,7 @@ class KolboClient {
       const message = publicApiErrorMessage(
         data.error || data.message,
         `The Kolbo request could not be completed (HTTP ${response.status}).`
-      );
+      ) + publicApiErrorReasons(data);
       const code = data.code || null;
       let fullMessage = code ? `${message} [${code}]` : message;
       if (response.status === 401) {

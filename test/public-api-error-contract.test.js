@@ -36,3 +36,34 @@ test('MCP errors hide upstream names and internal financial details', async (t) 
     }
   );
 });
+
+const refusal = async (t, body, status = 400) => {
+  t.mock.method(global, 'fetch', async () => jsonResponse({ success: false, ...body }, status));
+  return new KolboClient({ apiKey: 'test-key', apiBase: 'https://example.test/api' }).patch('/v1/example', {}).then(() => null, (error) => error);
+};
+
+test('a refusal with a list of reasons names each one', async (t) => {
+  const story = await refusal(t, { error: 'Some blocks need fixing', code: 'INVALID_STORY', errors: [
+    { index: 3, field: 'media_id', message: 'step block needs a media_id' }, { index: 0, field: 'text', message: 'text is empty' }] });
+  assert.equal(story.message, 'Some blocks need fixing (block 3: step block needs a media_id; block 0: text is empty) [INVALID_STORY]');
+  t.mock.restoreAll();
+  const move = await refusal(t, { error: 'None of the given sessions can be moved', code: 'NOTHING_TO_MOVE', failed: [
+    { session_id: '66aa', code: 'SESSION_NOT_FOUND', message: 'Session not found' }] });
+  assert.equal(move.message, 'None of the given sessions can be moved (66aa: Session not found) [NOTHING_TO_MOVE]');
+  t.mock.restoreAll();
+  const editor = await refusal(t, { error: 'Invalid editor request', code: 'INVALID_INPUT', details: [
+    { path: 'operations.0.item.duration', message: 'Expected number, received string' }] });
+  assert.equal(editor.message, 'Invalid editor request (operations.0.item.duration: Expected number, received string) [INVALID_INPUT]');
+});
+
+test('the list of reasons stays short and leaks nothing', async (t) => {
+  const many = await refusal(t, { error: 'Bad', code: 'X', errors: Array.from({ length: 40 }, (_, index) => ({ index, message: 'wrong '.repeat(60) })) });
+  assert.ok(many.message.length < 560, String(many.message.length));
+  assert.match(many.message, / \[X\]$/, 'the code stays last');
+  t.mock.restoreAll();
+  const upstream = await refusal(t, { error: 'Bad', code: 'X', errors: [{ index: 1, message: 'refused by api.toapis.com' }, { index: 2, provider_cost_usd: 0.6 }, 'raw text', null] });
+  assert.equal(upstream.message, 'Bad (block 1: not accepted) [X]');
+  t.mock.restoreAll();
+  const odd = await refusal(t, { error: 'Bad', code: 'X', errors: { a: 1 }, details: 'provider text', failed: 3 });
+  assert.equal(odd.message, 'Bad [X]');
+});
