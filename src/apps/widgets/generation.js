@@ -903,14 +903,8 @@ function hostAnswered(sc) {
 }
 
 /* ---------- cancel ----------
-   Shorts run on their own job collection and have their own cancel tool;
-   everything else is SdkGeneration-tracked and goes through cancel_generation.
    Returns null when the card has no id to cancel (nothing to offer). */
 function cancelSpec(sc) {
-  if (sc.poll_tool === 'shorts_status') {
-    var jobId = (sc.status_args && sc.status_args.job_id) || sc.generation_id;
-    return jobId ? { tool: 'shorts_cancel', args: { job_id: jobId } } : null;
-  }
   if (isBatch(sc)) return { batch: sc.generation_ids };
   if (!sc.generation_id) return null;
   return { tool: 'cancel_generation', args: { generation_id: sc.generation_id } };
@@ -1101,7 +1095,10 @@ function poll(sc) {
   pollInFlight = true;
   var answered = false;
   var silentTimer = setTimeout(function () { if (!answered) showSilentHost(sc); }, SILENT_HOST_MS);
-  window.kolbo.callTool(sc.poll_tool || 'get_generation_status', args).then(function (res) {
+  // A result may only choose between the two status reads. It names a tool that runs with
+  // no click, so any other name (delete_media, transfer_project) must not reach the app.
+  var tool = sc.poll_tool === 'get_creative_director_status' ? sc.poll_tool : 'get_generation_status';
+  window.kolbo.callTool(tool, args).then(function (res) {
     pollInFlight = false;
     answered = true; clearTimeout(silentTimer);
     hostAnswered(sc);
