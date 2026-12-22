@@ -1303,8 +1303,6 @@ function handleBatchStatus(sc, st) {
   if (!lost) cacheDone(done); // a reopened card checks the missing ones again
   el('credits').textContent = done.credits_used != null ? fmtCredits(done.credits_used) : '';
   renderResult(done);
-  // After renderResult — it resets the chip, so setting this first erased it.
-  setPhaseChip([failedCount && failedCount + ' failed', stopped && stopped + ' cancelled', unchecked && unchecked + ' not checked'].filter(Boolean).join(', '), false);
   if (sc.generations) return; // arrived finished: the model already has these urls
   try {
     window.kolbo.updateModelContext(
@@ -1699,6 +1697,14 @@ function sceneItems(sc) {
 // showed, each tile still captioned with the prompt that produced it. Downloads
 // are per-tile (a batch has no single "current" url); click a tile to focus it.
 function renderBatchGrid(sc) {
+  // What is missing, live and in a chat that was opened again.
+  var ended = (sc.ended || []).map(function (x) {
+    return x.state === 'unknown' ? 'not checked' : x.state === 'cancelled' || x.state === 'completed' ? x.state : 'failed';
+  });
+  setPhaseChip(['failed', 'cancelled', 'not checked'].map(function (what) {
+    var n = ended.filter(function (st) { return st === what; }).length;
+    return n && n + ' ' + what;
+  }).filter(Boolean).join(', '), false);
   var items = sceneItems(sc);
   var type = widestKind(items.map(function (it) { return it.type; }));
   var shape = type === 'video' ? 'video' : 'square';
