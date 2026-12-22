@@ -411,7 +411,8 @@ video::-webkit-media-controls-fullscreen-button { display: none !important; }
 .k-info-btn[aria-pressed="true"] { background: var(--brand-soft); color: var(--brand-text); }
 /* Generating (single result): text sits ON the canvas. The stage spans every row of
    a grid; chips / prompt / tools take the bottom rows, over a fade. */
-.k-gen:has(#stage > .k-gen-grid.n1) .k-body { display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: 1fr auto auto auto auto auto; }
+.k-gen:has(#stage > .k-gen-grid.n1) .k-body { display: grid; grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: minmax(56px, 1fr) auto auto auto auto auto; } /* 56px: the status pill's own room, also on a phone */
 .k-gen:has(#stage > .k-gen-grid.n1) #stage { grid-row: 1 / 5; grid-column: 1; position: relative; }
 .k-gen:has(#stage > .k-gen-grid.n1) #stage::after { content: ''; position: absolute; left: 0; right: 0; bottom: 0; height: 62%;
   border-radius: 0 0 20px 20px; pointer-events: none;
@@ -427,14 +428,12 @@ video::-webkit-media-controls-fullscreen-button { display: none !important; }
 .k-gen:has(#stage > .k-gen-grid.n1) #refused { grid-row: 7; }
 /* Expanded prompt on the canvas: the canvas grows with the text instead of the text spilling below it. */
 .k-gen:has(#prompt.expanded) #stage { align-self: stretch; }
-/* Keep the status pill clear of the text, and give the text room: text sits clear of it. */
-.k-gen:has(#stage > .k-gen-grid.n1):has(#prompt.expanded) .k-body { grid-template-rows: minmax(56px, 1fr) auto auto auto auto auto; }
 .k-gen:has(#prompt.expanded) #stage > .k-gen-grid.n1 { aspect-ratio: auto; max-height: none; height: 100%; min-height: 380px; }
 /* Failed: same canvas, red glow. */
 .k-gen #stage > .k-error { min-height: 220px; align-items: flex-end; border-radius: 20px;
   background: radial-gradient(120% 80% at 50% -10%, rgba(239, 68, 68, 0.18), transparent 70%), var(--panel); }
 /* The empty canvas is the loading state: blue glow from the top edge, no boxes. */
-.k-gen #stage > .k-gen-grid.n1 { padding: 0; aspect-ratio: var(--k-ar, 1.7778); max-height: 440px; border-radius: 20px; overflow: hidden;
+.k-gen #stage > .k-gen-grid.n1 { padding: 0; aspect-ratio: var(--k-ar, 1.7778); max-height: 440px; min-height: 100%; border-radius: 20px; overflow: hidden;
   background: radial-gradient(120% 80% at 50% -10%, rgba(59, 130, 246, 0.28), transparent 70%), #17171a; }
 .k-gen #stage > .k-gen-grid.n1 > div { background: none; height: 100%; width: 100%; min-height: 0; max-height: none; aspect-ratio: auto; border-radius: 20px; }
 
@@ -800,6 +799,17 @@ video::-webkit-media-controls-fullscreen-button { display: none !important; }
 .k-gen-grid.n2, .k-gen-grid.n3, .k-gen-grid.n4 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .k-gen .k-gen-grid:not(.n1) > div { aspect-ratio: var(--k-ar, 1.3333); min-height: 0; max-height: none; height: auto; }
 .k-tile-cap.always { opacity: 1; }
+/* Touch shows the player bar all the time, at the bottom: there the label moves to the top. */
+@media (hover: none) {
+  .k-skel:has(> .k-vui, > video:not([data-unplayable])) > .k-skel-cap { bottom: auto; top: 0; padding: 6px 48px 12px 8px; background: linear-gradient(rgba(0, 0, 0, 0.65), transparent); }
+}
+/* A phone-sized tile: the note keeps its Download button in view. */
+@media (max-width: 520px) {
+  .k-gen .k-skel .k-vnote { min-height: 0; height: 100%; padding: 4px; gap: 4px; }
+  .k-gen .k-skel .k-vnote-t { font-size: 11px; line-height: 1.25; }
+  .k-gen .k-skel .k-vnote-s, .k-gen .k-skel:has(> .k-vnote) > .k-skel-cap { display: none; }
+  .k-gen .k-skel .k-vnote .k-btn { min-height: 32px; height: 32px; padding: 0 10px; font-size: 12px; }
+}
 /* Tiles: media letterboxes onto the card's own tone, never black bars. */
 .k-skel video.k-cell-fill, .k-skel img.k-cell-fill { background: var(--panel); }
 .k-vnote .k-btn.primary { background: var(--surface-2); border-color: var(--border-strong); color: var(--text); }
