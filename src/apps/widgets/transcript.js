@@ -120,6 +120,22 @@ function boot(sc) {
   window.kolbo.notifySize();
 }
 
+// Out of credits: the answer is the plans payload, but apps mount the card the tool
+// declares, which is this one (see renderOutOfCredits in the generation card).
+function outOfCredits(sc) {
+  clearTimeout(pollTimer);
+  state = sc;
+  el('phase-chip').style.display = '';
+  el('phase-chip').textContent = 'Out of credits';
+  el('stage').classList.remove('k-empty');
+  var why = String(sc.error || 'Your account does not have enough Kolbo credits.').replace(/\\s*\\[[A-Z_]+\\]/g, '');
+  el('stage').innerHTML = '<div class="k-error">' + ICONS.warn + ' <span>' + esc(why + ' Nothing was transcribed or charged.') + '</span></div>';
+  var url = sc.pack_url || sc.pricing_url;
+  el('actions').innerHTML = url ? '<button class="k-btn primary" id="credits-btn">Get credits ' + ICONS.open + '</button>' : '';
+  if (url) el('credits-btn').onclick = function () { window.kolbo.openLink(url); };
+  window.kolbo.notifySize();
+}
+
 var pollStart = 0, pollErrors = 0;
 var MAX_POLL_MS = 35 * 60 * 1000, MAX_POLL_ERRORS = 30;
 // Some hosts accept a card's tool call and never answer it. A status read takes
@@ -200,6 +216,7 @@ function trackingIssue(msg) {
 window.kolbo.onToolResult(function (result) {
   gotResult = true;
   var sc = result.structuredContent || structured(result);
+  if (sc && sc.widget === 'plans') return outOfCredits(sc);
   // Only boot on a real widget contract (phase present). A text-JSON
   // fallback like { status: 'submitted' } has no phase and would render a
   // bogus "(empty transcript)" completed view.
