@@ -34,7 +34,6 @@ test('without the plans data the button still opens a tagged Kolbo link', async 
 test('the no-commerce profile keeps its plain card: no prices, no links', async () => {
   const card = mount();
   const result = await insufficientCreditsResult({}, refusal(), { commerce: false });
-  result.structuredContent.code = 'INSUFFICIENT_CREDITS';
   await card.deliver(result);
   assert.equal(card.chip(), 'Not enough credits');
   assert.equal(card.text('actions'), '', 'Try Again would only be refused again');

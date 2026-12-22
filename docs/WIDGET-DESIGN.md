@@ -27,6 +27,14 @@ Source of truth for every MCP App card. Evidence: Higgsfield widget audit (`rese
 | Space | 4 · 8 · 12 · 16 · 24 |
 | Icon | 16 px (18 px inside the player) |
 | Control height | 36 px (buttons) · 34 px (player buttons) |
+| Coloured words | `--brand-text`, `--error-text`, `--success-text` (readable in both themes; `--brand` is for fills only) |
+| Faint text | `--text-faint`, 0.58 in both themes. Nothing readable goes below it |
+
+## Touch, keyboard and right-to-left
+
+- Use a real `<button>`. Where the element cannot be one, give it `role="button" tabindex="0"`: the shared runtime then answers Enter and Space.
+- Small buttons keep their size and grow their tap area with `::before` under `@media (pointer: coarse)`.
+- Text written by people (prompts, titles, names, errors) carries `dir="auto"`. Use `inline-start` / `inline-end`, never left / right.
 
 ## Element checklist
 
@@ -44,10 +52,11 @@ Reviewed one by one in dark theme through headless captures of `npm run gallery`
 | 3D result | generation | done, one Download |
 | Media grid tiles + pager | mediaGrid | done, media fits; named tiles keep the caption |
 | List rows, project mosaic | list | done |
-| Catalog / model picker | catalog | reviewed, no change |
-| Credits, plans | credits, plans | reviewed, no change |
+| Catalog / model picker | catalog | done, tiles work by keyboard, readable colours |
+| Credits, plans | credits, plans | done, credit packs lead when credits ran out |
+| Review page | review | done |
 | Transcript | transcript | reviewed, uses the shared audio skin |
-| Upload, font upload | upload, fontUpload | reviewed, no change |
+| Upload, font upload | upload, fontUpload | done, keyboard and touch |
 | Lightbox | html.js | open: still native video controls |
 | Visual DNA grid tile (full image set) | mediaGrid | open: list API sends one thumbnail per DNA |
 | Open in Kolbo deep link | generation | open: a real session link opens an empty Videos page; needs a fix in kolbo-map |

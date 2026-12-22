@@ -217,6 +217,9 @@ Desktop (MCP Apps / SEP-1865). Full design: `docs/APPS-DESIGN.md`. Rules:
   Only `image_tools` / `video_tools` pass no type (operation-routed, no single type).
   Guarded by `check-model-catalog.js` §5, which asserts the resolution AND that each
   tool actually passes its type.
+- **A card may poll only `get_generation_status` or `get_creative_director_status`.** Any other
+  `poll_tool` in a payload is ignored: a tool result must not be able to make the card call
+  an arbitrary tool. Result pictures and input clips load only near the screen.
 - **Grids are PAGED contact sheets, not growing lists.** `media-grid` renders one
   page of square `.k-tile`s (12; 6 when the payload is mostly audio rows) with a
   `.k-pager` — chevrons + dot pills — underneath, so the card keeps a constant
@@ -361,6 +364,8 @@ scripts/widget-gallery.js — `npm run gallery`: fake MCP host page that mounts 
                             window.openai globals → document.write, NO tool-input/tool-result over JSON-RPC (its
                             adapter drops notifications that land before it attaches) — so the bridge's
                             window.openai path is exercised on every card.
+                            A scenario may carry `error: 'text'` for a failed call. Add new cards at the END of
+                            build(): screenshots and links name a card by its number.
 scripts/check-widget-fields.js, check-skill-tools.js, check-install.js — additional publish gates
                             (prepublishOnly chains all five: smoke → parity → widget-fields → skill-tools → install)
 ```
@@ -371,7 +376,7 @@ Every generation tool below also accepts an optional `project_id` arg that route
 
 **Timeout convention (v1.50+):** every tool that polls internally (all `generate_*`/`edit_*`/`transcribe_audio`/`chat_send_message`) routes its poll through `pollOrTimedOut()` (`src/tools/_shared.js`). If the "Timeout" window below elapses before the job is terminal, the tool returns a non-throwing `{ state: 'processing', generation_id, _timed_out: true, _hint }` result instead of throwing `PollingTimeoutError`. The generation continues running server-side, and the caller must poll `get_generation_status(generation_id, wait: true)` to resolve it; never re-run the same tool from scratch on a timeout.
 
-**NOTE:** All generation tool timeouts are now 150s (2.5 minutes) to ensure they return before MCP host timeouts (~180s). Jobs that need longer (video, music, transcription) will return with `_timed_out: true` and the LLM should call `get_generation_status` with `wait: true` to continue polling. This prevents host timeouts from cancelling server-side generations.
+**NOTE:** All generation tool timeouts are now 150s (2.5 minutes) to ensure they return before MCP host timeouts (~180s). Jobs that need longer (video, music, transcription) will return with `_timed_out: true` and the LLM should call `get_generation_status` with `wait: true` to continue polling. This prevents host timeouts from cancelling server-side generations. On the hosted connector (`remote`) the wait is shorter: `waitWindowMs()` in `src/polling.js` gives 45s there, for chat, trends, video analysis and `get_generation_status wait:true` too. Never write a longer fixed wait in a tool.
 
 
 **Generation** (`src/tools/generate.js`)
@@ -385,7 +390,7 @@ Every generation tool below also accepts an optional `project_id` arg that route
 | `generate_elements` | `POST /v1/generate/elements` | 150s | `reference_images`, `reference_videos`, `reference_audio_urls`, legacy `audio_url`, `files`, `visual_dna_ids`, `motion`, `preset_id`, `resolution`, `keyframes` (v1.56+), `multi_shots` / `multi_shot_count` / `session_name` (v1.65+) |
 | `generate_first_last_frame` | `POST /v1/generate/first-last-frame` | 150s | URLs OR local paths for `first_frame`/`last_frame`, `visual_dna_ids`, `resolution` |
 | `generate_lipsync` | `POST /v1/generate/lipsync` | 150s | `source` (URL or local), `audio` (URL or local), `bounding_box_target`; Sync-3 only: `sync_mode`, `model_mode`, `emotion`, `temperature`, `occlusion_detection_enabled`, `active_speaker_detection` |
-| `generate_creative_director` | `POST /v1/generate/creative-director` | 150s | `visual_dna_ids`, `moodboard_id`, `moodboard_ids`, `reference_images`, `scene_count`, `workflow_type`, `resolution` |
+| `generate_creative_director` | `POST /v1/generate/creative-director` | 150s | `visual_dna_ids`, `moodboard_id`, `moodboard_ids`, `reference_images`, `scene_count`, `workflow_type`, `resolution`, `sound_enabled` (video mode) |
 | `generate_music` | `POST /v1/generate/music` | 150s | `lyrics`, `style`, `instrumental`, `vocal_gender`, `title`, `negative_tags`, `duration_seconds`; Suno fine-controls: `style_weight`, `weirdness`, `audio_weight`, `persona_id`, `use_composition_plan`, `singing_dna_id`, `singing_voice_id`; Suno V6: `variety` (0-4) + `persona_voice_id` (custom mode), `reference_images` (≤5) / `reference_videos` (≤1) / `reference_audios` (simple mode). Completed text payload carries `tracks[].audio_id` |
 | `add_vocals` / `add_instrumental` | `POST /v1/generate/music/add-vocals` / `add-instrumental` | 150s | source `generation_id`+`audio_id` OR `audio_url`+`rights_confirmed` OR `upload_id`; `title`, `style` (vocals) / `tags` (instrumental), `lyrics`, `prompt`, `negative_tags`, `vocal_gender`, weights, `variety`. Generation widget |
 | `replace_music_section` | `POST /v1/generate/music/replace-section` | 150s | `generation_id`, `audio_id`, `start`, `end` (≥10 s, ≤50%), `prompt` or `lyrics`, `full_lyrics`, `tags`, `title`, weights, `variety`. Generation widget |
@@ -660,6 +665,10 @@ See `src/tools/visual_dna.js` for the canonical implementation.
 5. Release via the Release Pipeline section above (tag push → GitHub Action) — NEVER `npm publish` locally; it bypasses the Action and provenance.
 
 ## Testing
+
+CI runs `node --test test/*.test.js`: keep test files directly in `test/`, subfolders hold helpers only and are not run. `test/support/real-server.js` calls a tool through the real server against a fake API; `test/helpers/mount-card.js` runs a card in a small DOM. Tests must never use a saved login: pass a fake key and a 127.0.0.1 address.
+
+The published schemas of `update_flow_session` and `create_flow_session` are a short form generated from the strict ones in `flow-schema.js`. Add fields to `flow-contract.json` only; the published list and the handler's check follow.
 
 ```bash
 # Test client
