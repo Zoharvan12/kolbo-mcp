@@ -61,9 +61,19 @@ function isSensitiveLocalPath(p) {
   });
 }
 
+// On Windows //host/logo.png opens a network share, and Windows may sign in to whatever host
+// that is. It is also how web pages write an address without its https:, so an agent copies
+// one by accident. Call this before ANY fs call on a path. Backslash shares (\\nas\...) stay
+// allowed: studios pass those on purpose. Elsewhere //tmp/x.png is an ordinary path.
+function assertNotWebAddress(p) {
+  if (process.platform !== 'win32' || !/^\/\/(?!\/)/.test(p)) return;
+  throw new Error(`${p} was not opened: on Windows it means another computer. If it is a web address, write it as https:${p}`);
+}
+
 function assertLocalPathAllowed(p) {
+  assertNotWebAddress(p);
   if (process.env.KOLBO_ALLOW_SENSITIVE_LOCAL_FILES === '1' || !isSensitiveLocalPath(p)) return;
   throw new Error(`Refusing to upload ${p}: it looks like a credential or key file (.env, .ssh, cloud/CLI credentials, private keys). Upload media or documents instead.`);
 }
 
-module.exports = { isSensitiveLocalPath, assertLocalPathAllowed };
+module.exports = { isSensitiveLocalPath, assertLocalPathAllowed, assertNotWebAddress };
