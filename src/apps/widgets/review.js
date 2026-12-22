@@ -20,6 +20,7 @@ const BODY = `
 /* Wraps, never scrolls: a scroll strip inside a host iframe showed a stray
    vertical scrollbar and clipped the names. */
 .rv-strip { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 10px; }
+.rv-pager { margin: -2px 0 10px; }
 .rv-thumb { flex: 0 0 auto; width: 76px; border-radius: 12px; border: 1px solid var(--border); background: var(--surface-2);
   padding: 4px; cursor: pointer; font: inherit; font-size: 11px; line-height: 1.3; color: var(--text-muted); text-align: center; display: block; }
 .rv-thumb.on { border-color: var(--brand); color: var(--text); }
@@ -112,6 +113,7 @@ const BODY = `
     <div id="main" hidden>
       <div class="k-chips" id="chips"></div>
       <div class="rv-strip" id="strip" hidden></div>
+      <div class="k-pager rv-pager" id="stripPager" hidden></div>
       <div class="rv-body" id="rvBody">
         <div class="rv-player">
           <div class="rv-frame">
@@ -172,7 +174,7 @@ var STATUS = {
 };
 var PALETTE = ['#3b82f6', '#8b5cf6', '#0ea5e9', '#ec4899', '#14b8a6', '#f97316', '#6366f1'];
 var RANGE_ICON = '<svg class="k-ic" viewBox="0 0 24 24" width="1em" height="1em" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 6v12M20 6v12M4 12h16"/></svg>';
-var S = { assets: [], ai: 0, comments: {}, loading: {}, failed: {}, drafts: {}, filter: 'open', range: null, replyTo: null, t: 0, dur: 0, playing: false, busy: false };
+var S = { assets: [], ai: 0, page: 0, paging: {}, input: null, comments: {}, loading: {}, failed: {}, drafts: {}, filter: 'open', range: null, replyTo: null, t: 0, dur: 0, playing: false, busy: false };
 
 el('logo').innerHTML = KOLBO_LOGO + '<span>Kolbo</span>';
 el('rangeBtn').innerHTML = RANGE_ICON + ' Range';
@@ -230,12 +232,50 @@ function loadComments(id, force) {
     .then(function () { S.loading[id] = false; if (A() && A().id === id) renderNotes(); renderStrip(); });
 }
 
+// Cuts per page of the strip: two rows at most, so the player stays near the top.
+var STRIP = 8;
+// Arguments of the next page of cuts, null on the last one. next_args is the
+// server's own; without it, repeat the call this card came from.
+function nextArgs() {
+  var p = S.paging.pagination;
+  if (S.paging.next_args) return S.paging.next_args;
+  return S.input && p && p.page * p.limit < p.total ? Object.assign({}, S.input, { page: p.page + 1 }) : null;
+}
+function renderPager() {
+  var more = nextArgs();
+  var total = Math.max(S.assets.length, more && S.paging.pagination ? S.paging.pagination.total : 0);
+  var last = (S.page + 1) * STRIP >= S.assets.length && !more;
+  el('stripPager').hidden = S.assets.length <= STRIP && !more;
+  el('stripPager').innerHTML =
+    '<button type="button" class="k-pager-btn" id="page-prev" aria-label="Previous cuts"' + (S.page ? '' : ' disabled') + '>' + ICONS.chevronLeft + '</button>' +
+    '<span class="k-pager-label">' + (S.page + 1) + ' / ' + Math.ceil(total / STRIP) + '</span>' +
+    '<button type="button" class="k-pager-btn" id="page-next" aria-label="Next cuts"' + (last || S.fetching ? ' disabled' : '') + '>' +
+    (S.fetching ? '<span class="k-spin"></span>' : ICONS.chevronRight) + '</button>';
+  el('page-prev').onclick = function () { if (S.page) { S.page--; renderStrip(); } };
+  el('page-next').onclick = function () {
+    if ((S.page + 1) * STRIP < S.assets.length) { S.page++; renderStrip(); } else if (more && !S.fetching) loadCuts(more);
+  };
+}
+function loadCuts(args) {
+  S.fetching = true; renderPager();
+  call(S.paging.page_tool || 'list_review_assets', args, 30000).then(function (sc) {
+    var full = S.assets.length >= (S.page + 1) * STRIP;
+    S.assets = S.assets.concat((sc.assets || []).filter(function (a) { return a && a.id && !hasCut(S.assets, a.id); }));
+    S.paging = sc;
+    if (full && S.assets.length > (S.page + 1) * STRIP) S.page++; // a half-empty page fills up first
+    msg('');
+  }).catch(function (e) { msg('Could not load more cuts: ' + e.message, true); })
+    .then(function () { S.fetching = false; renderStrip(); window.kolbo.notifySize(); });
+}
+function hasCut(list, id) { return list.some(function (a) { return a.id === id; }); }
+
 function renderStrip() {
   var strip = el('strip');
   strip.hidden = S.assets.length < 2;
+  renderPager();
   if (strip.hidden) return;
-  strip.innerHTML = S.assets.map(function (a, i) {
-    var v = version(a); var st = STATUS[a.review_status] || STATUS.in_progress; var n = openCount(a.id);
+  strip.innerHTML = S.assets.slice(S.page * STRIP, (S.page + 1) * STRIP).map(function (a, k) {
+    var i = S.page * STRIP + k; var v = version(a); var st = STATUS[a.review_status] || STATUS.in_progress; var n = openCount(a.id);
     var thumb = v.thumbnail_url || a.cover_url || (kindOf(v) === 'image' ? v.url : '');
     return '<button type="button" class="rv-thumb' + (i === S.ai ? ' on' : '') + '" data-i="' + i + '" title="' + esc(a.name) + '">' +
       '<span class="rv-sw">' + (thumb ? '<img src="' + esc(thumb) + '" alt="">' : '') +
@@ -580,13 +620,19 @@ function render(result) {
   }
   el('error').hidden = true; el('main').hidden = false;
   var prev = A() && A().id;
-  S.assets = assets;
+  // Sent again: keep the pages this card has loaded since, and the chosen cut.
+  var since = S.assets.filter(function (a) { return !hasCut(assets, a.id); });
+  S.assets = assets.concat(since);
+  if (!since.length) S.paging = sc;
+  assets = S.assets;
   var want = prev || sc.active_asset_id;
   var idx = 0; for (var i = 0; i < assets.length; i++) if (assets[i].id === want) idx = i;
   S.ai = idx;
+  if (!prev) S.page = Math.floor(idx / STRIP);
   if (Array.isArray(sc.comments) && assets[idx]) S.comments[assets[idx].id] = sc.comments;
   renderStrip(); loadMedia(); renderNotes(); syncCompose();
 }
+window.kolbo.onToolInput(function (args) { S.input = args; if (S.assets.length) renderPager(); });
 window.kolbo.onToolResult(render);
 window.kolbo.ready(function (ctx) {
   if (ctx && ctx.toolInfo && ctx.toolInfo.result) render(ctx.toolInfo.result);

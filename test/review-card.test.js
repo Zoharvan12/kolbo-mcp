@@ -231,3 +231,36 @@ test('F079: Range marks from where it was pressed to where the user goes', async
   pick(0); assert.equal(chip(), '@ 0:02-0:10');
   assert.deepEqual(await post(), { asset_id: 'a1', body: 'Too long', time_start: 2, time_end: 10 });
 });
+
+test('F078: a long review list is paged, past the first page of the server too', async () => {
+  const many = (from, to) => Array.from({ length: to - from }, (_, i) => cut('a' + (from + i)));
+  const page = (n) => ({ success: true, assets: many((n - 1) * 20, Math.min(n * 20, 45)), pagination: { page: n, limit: 20, total: 45 } });
+  let list = (a) => ({ structuredContent: page(a.page) });
+  const w = open(page(1), { list_review_assets: (a) => list(a) });
+  w.window.__onInput?.({ project_id: 'p1', status: 'needs_review' });
+  const shown = () => [...w.html('strip').matchAll(/title="(a\d+)"/g)].map((m) => m[1]);
+  w.window.__onResult({ structuredContent: { widget: 'review', ...page(1) } }); // a host may send the result again
+  assert.deepEqual(shown(), ['a0', 'a1', 'a2', 'a3', 'a4', 'a5', 'a6', 'a7'], 'every cut is drawn at once');
+  assert.match(text(w.html('stripPager')), /1 \/ 6/);
+  w.click('page-next'); w.click('page-next');
+  assert.deepEqual(shown(), ['a16', 'a17', 'a18', 'a19']);
+  assert.equal(calls(w, 'list_review_assets').length, 0);
+  list = () => refused('Server is busy');
+  w.click('page-next'); await flush();
+  assert.equal(w.node('msg').textContent, 'Could not load more cuts: Server is busy');
+  list = (a) => ({ structuredContent: page(a.page) });
+  w.click('page-next'); await flush();
+  assert.deepEqual(calls(w, 'list_review_assets').at(-1).args, { project_id: 'p1', status: 'needs_review', page: 2 });
+  assert.deepEqual(shown(), ['a16', 'a17', 'a18', 'a19', 'a20', 'a21', 'a22', 'a23'], 'no cut may be skipped');
+  // The chosen cut survives a second delivery of the first page.
+  clickOn(w, 'strip', { '[data-i]': { 'data-i': 22 } });
+  assert.equal(w.node('title').textContent, 'a22');
+  w.window.__onResult({ structuredContent: { widget: 'review', ...page(1) } });
+  assert.equal(w.node('title').textContent, 'a22');
+  assert.equal(shown().length, 8);
+  for (let i = 0; i < 9; i++) { w.click('page-next'); await flush(); }
+  assert.deepEqual(shown(), ['a40', 'a41', 'a42', 'a43', 'a44']);
+  assert.match(w.html('stripPager'), /id="page-next"[^>]* disabled/);
+  assert.equal(calls(w, 'list_review_assets').at(-1).args.page, 3);
+  assert.equal(open({ assets: many(0, 8) }).node('stripPager').hidden, true, 'one page needs no pager');
+});
