@@ -337,7 +337,15 @@ function registerMediaTools(server, client, options = {}) {
       const result = await client.get(`/v1/media${qs ? '?' + qs : ''}`);
 
       const media = result.media || [];
-      const pagination = result.pagination || null;
+      // The SDK envelope reports `total_items` (see sdk/controller.js listMedia);
+      // reading `total` always came back undefined, so the grid claimed the page
+      // size was the whole library. Accept either. From page 2 on the API sends -1
+      // ("use the count from page 1"), which is unknown here, never a number to repeat.
+      const rawTotal = result.pagination ? (result.pagination.total_items ?? result.pagination.total) : null;
+      const totalItems = rawTotal != null && rawTotal >= 0 ? rawTotal : null;
+      const pagination = rawTotal < 0
+        ? { ...result.pagination, total_items: null, total_pages: null }
+        : result.pagination || null;
       // A default page of 50 items measured 119,847 chars — every row carries a
       // full metadata object and the original prompt. Keep what identifies and
       // locates an item; get_media returns one in full.
@@ -345,7 +353,7 @@ function registerMediaTools(server, client, options = {}) {
         fields: ['id', 'filename', 'media_type', 'url', 'thumbnail_url', 'size', 'project_id', 'created_at', 'is_favorited', 'is_disliked', 'feedback', ...(disliked ? ['prompt'] : [])],
         cap: media.length,
         maxChars: Infinity,
-        total: pagination ? (pagination.total_items != null ? pagination.total_items : pagination.total) : media.length,
+        total: pagination ? totalItems : media.length,
         extra: pagination ? { pagination } : undefined,
         note: 'Narrow with `type`, `category`, `project_id`, `session_id`, `folder_id`, or `search`; get_media returns one item in full.',
       });
@@ -355,12 +363,6 @@ function registerMediaTools(server, client, options = {}) {
       // rebuilt items from the compactList text, whose field names are
       // `filename`/`url` — not the `title`/`thumbnail` the grid renders — so every
       // tile came out black and unlabelled. Same reasoning as listResult().
-      // The SDK envelope reports `total_items` (see sdk/controller.js listMedia);
-      // reading `total` always came back undefined, so the grid claimed the page
-      // size was the whole library. Accept either, then fall back.
-      const totalItems = pagination
-        ? (pagination.total_items != null ? pagination.total_items : pagination.total)
-        : null;
       const items = media.map((m) => ({
         id: m.id,
         title: m.filename,
@@ -381,7 +383,7 @@ function registerMediaTools(server, client, options = {}) {
         widget: 'media-grid',
         title: trash ? 'Trash' : 'Media Library',
         items,
-        total: totalItems != null && totalItems >= 0 ? totalItems : null,
+        total: totalItems,
         ...(typeof pagination?.has_next === 'boolean' ? { has_next: pagination.has_next } : {}),
         shown: media.length,
         // Everything "Load more" needs to fetch page N+1 ITSELF. The button used
