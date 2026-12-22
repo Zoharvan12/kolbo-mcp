@@ -745,10 +745,10 @@ async function modelChipFields(client, model, operation) {
 // character's old name on its owner's cards for as long as other people were busy.
 const CHIP_TTL = 5 * 60 * 1000;
 const CHIP_STORES_MAX = 200;
-const chipStores = new Map(); // hash of list + server + key -> { at, byId, listed }
+const chipStores = new Map(); // hash of kind + server + key -> { at, byId, listed }
 
-function chipStore(client, listPath) {
-  const key = crypto.createHash('sha256').update(`${listPath}|${client.baseUrl}|${client.apiKey}`).digest('hex');
+function chipStore(client, kind) {
+  const key = crypto.createHash('sha256').update(`${kind}|${client.baseUrl}|${client.apiKey}`).digest('hex');
   const hit = chipStores.get(key);
   if (hit && Date.now() - hit.at < CHIP_TTL) return hit;
   chipStores.delete(key);
@@ -766,20 +766,20 @@ function chipStore(client, listPath) {
  * the list does not hold (global, shared, a teammate's, or made since). An id that cannot be
  * read is simply absent, and its chip falls back to what the card showed before.
  */
-async function chipRecords(client, ids, { listPath, onePath, rows, record }) {
-  const store = chipStore(client, listPath);
+async function chipRecords(client, ids, { kind, list, one, rows, record }) {
+  const store = chipStore(client, kind);
   const { byId } = store;
   const missing = () => ids.filter((id) => !byId.has(id));
   if (missing().length) {
     // Cards that come together share the read; one that failed or came back empty is not kept.
-    store.listed ||= client.get(listPath).then((res) => {
+    store.listed ||= list().then((res) => {
       for (const row of rows(res)) { const rec = record(row); if (rec) byId.set(rec.id, rec); }
       if (!byId.size) store.listed = null;
     }).catch(() => { store.listed = null; });
     await store.listed;
   }
-  if (onePath) {
-    await Promise.all(missing().map((id) => client.get(`${onePath}/${encodeURIComponent(id)}`).then((res) => {
+  if (one) {
+    await Promise.all(missing().map((id) => one(id).then((res) => {
       const rec = record(rows(res)[0], id);
       if (rec) byId.set(rec.id, rec);
     }).catch(() => {})));
@@ -823,8 +823,10 @@ async function resolveVisualDnas(client, ids) {
   const list = idList(ids);
   if (!list.length) return [];
   const byId = await chipRecords(client, list, {
-    listPath: '/v1/visual-dna?scope=mine',
-    onePath: '/v1/visual-dna',
+    // Whole addresses here: scripts/check-parity.js reads them.
+    kind: 'dna',
+    list: () => client.get('/v1/visual-dna?scope=mine'),
+    one: (id) => client.get(`/v1/visual-dna/${encodeURIComponent(id)}`),
     rows: (res) => res?.visual_dnas || res?.data || [res?.visual_dna || res], // a list, or one DNA
     record: dnaChip,
   });
@@ -835,7 +837,8 @@ async function resolvePreset(client, presetId) {
   if (!presetId) return null;
   const key = String(presetId);
   const byId = await chipRecords(client, [key], {
-    listPath: '/v1/presets',
+    kind: 'preset',
+    list: () => client.get('/v1/presets'),
     rows: (res) => res?.presets || res?.data || [],
     record: (row) => {
       const id = row?.id || row?._id || row?.identifier;
@@ -872,8 +875,9 @@ async function resolveMoodboards(client, ids) {
   const list = idList(ids);
   if (!list.length) return [];
   const byId = await chipRecords(client, list, {
-    listPath: '/v1/moodboards',
-    onePath: '/v1/moodboards',
+    kind: 'moodboard',
+    list: () => client.get('/v1/moodboards'),
+    one: (id) => client.get(`/v1/moodboards/${encodeURIComponent(id)}`),
     rows: (res) => res?.moodboards || res?.data || [res?.moodboard || res], // a list, or one board
     record: moodboardChip,
   });
