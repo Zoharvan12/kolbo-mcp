@@ -138,3 +138,33 @@ for (const [name, html, tool, fail] of [
   assert.doesNotMatch(card.text(), /Could not load/);
   assert.ok(card.names().includes('Row 5'));
 });
+
+const tiles = (from, to) => range(from, to, (n) => ({ id: 't' + n, title: 'Tile ' + n, media_type: 'image' }));
+const chip = (card) => (card.$('#count-chip').style.display === 'none' ? null : card.$('#count-chip').textContent);
+
+test('a stock search with more pages but no known total keeps Next alive', async () => {
+  const card = mountCard(mediaGridWidgetHtml(), { callTool: async () => ({ structuredContent: { widget: 'media-grid', items: tiles(25, 30), total: 6, has_more: false, page: 2, page_tool: 'search_stock_media' } }) });
+  // stock_library.js sends the loaded count when the API knows no total.
+  card.deliver({ structuredContent: { widget: 'media-grid', title: 'Stock', items: tiles(1, 24), total: 24, has_more: true, page: 1, page_tool: 'search_stock_media', next_args: { query: 'rain', page: 2 } } });
+  assert.equal(chip(card), null, '"24 results" above a list that goes on');
+  assert.ok((await walk(card)).has('Tile 30'));
+  assert.deepEqual(calls(card), ['{"query":"rain","page":2}']);
+});
+
+test('a total of 0 above real items is not shown', () => {
+  const card = mountCard(mediaGridWidgetHtml());
+  card.deliver({ structuredContent: { widget: 'media-grid', title: 'Stock', items: tiles(1, 24), total: 0, page_tool: 'search_stock_media' } });
+  assert.equal(chip(card), null);
+  card.deliver({ structuredContent: { widget: 'media-grid', title: 'Stock', items: tiles(1, 24), total: 30 } });
+  assert.equal(chip(card), '30 results');
+});
+
+test('Next never asks a filtered tool for an unfiltered page', async () => {
+  for (const [page_tool, page, total] of [['list_voices', 2, 70], ['search_stock_media', 1, 24]]) {
+    const card = mountCard(mediaGridWidgetHtml(), { callTool: async () => ({ structuredContent: { widget: 'media-grid', items: tiles(100, 110) } }) });
+    card.deliver({ structuredContent: { widget: 'media-grid', title: 'T', items: tiles(1, 22), total, page, page_tool } });
+    const seen = await walk(card);
+    assert.deepEqual(calls(card), []);
+    assert.equal(seen.size, 22);
+  }
+});

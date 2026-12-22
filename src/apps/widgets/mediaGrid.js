@@ -65,10 +65,13 @@ function pageCount() { return Math.max(1, Math.ceil(((state && state.items) || [
 // Only a tool that told us HOW to page can go past what is already loaded.
 // Every other grid used to render a Load more that did nothing.
 function hasMore() {
-  if (!state) return false;
-  var shown = (state.items || []).length;
-  var flagged = typeof state.has_next === 'boolean' ? state.has_next : (state.total != null && state.total > shown);
-  return !!(flagged && state.page_tool && (state.next_args || state.query || state.page));
+  if (!state || !state.page_tool) return false;
+  if (state.next_args) return true;
+  // Only list_media pages without next_args, from the filters it sends in query. Guessing for any
+  // other tool dropped its filters and mixed unrelated items into the card.
+  if (!state.query) return false;
+  if (typeof state.has_next === 'boolean') return state.has_next;
+  return state.total != null && state.total > (state.items || []).length;
 }
 
 function boot(sc) {
@@ -76,13 +79,15 @@ function boot(sc) {
   state = sc;
   page = 0;
   el('title').textContent = sc.title || 'Library';
-  if (sc.total != null && sc.total >= 0) { el('count-chip').style.display = ''; el('count-chip').textContent = sc.total + ' results'; }
-  else { el('count-chip').style.display = 'none'; }
   render();
 }
 
 function render() {
   var items = (state && state.items) || [];
+  // Some tools send the loaded count, or 0, when the real total is unknown: no count then.
+  var known = state.total != null && state.total >= items.length + (hasMore() ? 1 : 0);
+  el('count-chip').style.display = known ? '' : 'none';
+  el('count-chip').textContent = state.total + ' results';
   if (!items.length) {
     el('stage').classList.add('k-empty');
     el('stage').innerHTML = 'No results';
