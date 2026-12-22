@@ -29,6 +29,14 @@ const { widgetPage } = require('../html');
  */
 
 const BODY = `
+<style>
+/* The canvas is as wide as the card in every shape. Capped in height, a portrait one shrank its width instead. */
+.k-gen #stage > .k-gen-grid.n1, .k-gen #stage > .k-viewer { width: 100%; }
+/* Media that fills the canvas gets the canvas's round corners. */
+.k-gen #stage > .k-viewer { overflow: hidden; }
+/* Two rows of portrait tiles must still fit the height a host gives a card. */
+.k-gen .k-gen-grid:not(.n1) > div { max-height: 300px; }
+</style>
 <div class="k-card k-gen" id="card">
   <div class="k-head">
     <span class="k-logo" id="logo"></span>
@@ -226,7 +234,7 @@ function isListPayload(sc, toolName) {
 // fill it instead of floating in bands, and the card keeps one height throughout.
 function setCanvasRatio(ar) {
   try {
-    var m = /^(\d+(?:\.\d+)?)\s*[:/x]\s*(\d+(?:\.\d+)?)$/.exec(String(ar || '').trim());
+    var m = /^(\\d+(?:\\.\\d+)?)\\s*[:/x]\\s*(\\d+(?:\\.\\d+)?)$/.exec(String(ar || '').trim());
     var stage = el('stage');
     if (!stage || !stage.style) return;
     if (!m || !(+m[1] > 0) || !(+m[2] > 0)) { stage.style.setProperty('--k-ar', ''); return; }
@@ -662,7 +670,7 @@ function batchCaptions(prompts) {
   if (n < 12) return list;
   // Back up to a word boundary so a label never starts mid-word.
   var cut = n;
-  while (cut > 0 && !/\s/.test(first.charAt(cut - 1))) cut--;
+  while (cut > 0 && !/\\s/.test(first.charAt(cut - 1))) cut--;
   if (!cut) cut = n;
   return list.map(function (p) {
     var rest = p.slice(cut).trim();
