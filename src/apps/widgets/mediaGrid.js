@@ -161,6 +161,8 @@ function tileHTML(item) {
     ? '<img class="k-peek-hit" src="' + esc(item.thumbnail) + '" loading="lazy" alt=""'
       + peekAttrs(peekUrl, isVideo ? 'video' : 'image', item.title)
       + (!viewable && item.url ? ' data-peek-dl="' + esc(item.url) + '"' : '')
+      // The library lists what the user hid too. Dim it, except in a list of hidden items only.
+      + (item.is_disliked === true && !(state.query && state.query.disliked) ? ' style="opacity:0.4"' : '')
       + ' onerror="this.outerHTML=this.getAttribute(\\'data-fb\\')" data-fb="' + esc(fallback) + '">'
     : fallback;
   // The price (or "Purchased") leads the second line, where a long author cannot cut it off.
@@ -179,6 +181,7 @@ function tileHTML(item) {
     (item.url ? '<button class="k-tile-act" data-dl="' + esc(item.url) + '" title="Download" aria-label="Download">' + ICONS.download + '</button>' : '') +
     '</div>';
   return '<div class="k-tile" data-i="' + idx + '" title="' + esc(item.title || '') + '">' + media +
+    (item.is_disliked === true ? '<span class="k-chip" style="position:absolute;top:6px;left:6px;z-index:3;pointer-events:none;padding:2px 8px;font-size:11px;background:rgba(0,0,0,0.66);color:#fff">Hidden</span>' : '') +
     (isVideo ? '<button class="k-play k-tile-play" data-video-play="' + esc(item.url) + '">' + ICONS.play + '</button>' : '') +
     cap + acts + '</div>';
 }

@@ -49,3 +49,11 @@ test('a tile with a name always shows it, not only under the mouse', () => {
   ]).$$('.k-tile-cap');
   assert.deepEqual(caps.map((c) => c.classList.contains('always')), [true, true, false]);
 });
+
+test('an item the user hid is marked in the library', () => {
+  const items = [null, false, true].map((is_disliked, i) => ({ id: 'h' + i, title: 'photo ' + i, media_type: 'image', thumbnail: 'https://media.kolbo.ai/' + i + '.png', is_disliked }));
+  const look = (query) => grid(items, { query }).$$('.k-tile').map((t) => [/Hidden/.test(t.textContent), t.querySelector('img').style.opacity || '1']);
+  assert.deepEqual(look({}), [[false, '1'], [false, '1'], [true, '0.4']]);
+  // A list of hidden items only: the label is enough, a wall of dim pictures helps nobody.
+  assert.deepEqual(look({ disliked: true })[2], [true, '1']);
+});
