@@ -90,6 +90,12 @@ function networkError(err, url, method) {
   return error;
 }
 
+/** The key, checked before fetch() sees it: fetch answers one it cannot send with a riddle that may contain the key. */
+function sendableKey(key) {
+  if (/^[\t\r\n ]*[\x21-\x7e]+[\t\r\n ]*$/.test(key)) return key;
+  throw new KolboApiError('The Kolbo API key contains a character that does not belong in it (a curly quote, a space or a line break). Copy it again from https://app.kolbo.ai/developer.', { code: 'INVALID_API_KEY' });
+}
+
 /** The body as JSON, or undefined for a gateway page or a cut-off answer. Read it before the abort signals are let go. */
 const readJson = (response) => response.json().catch((err) => { if (isAbortError(err)) throw err; });
 
@@ -477,7 +483,7 @@ class KolboClient {
   async _doRequest(method, reqPath, body = null, requestOptions = {}) {
     const url = `${this.baseUrl}${reqPath}`;
     const headers = {
-      'X-API-Key': this.apiKey,
+      'X-API-Key': sendableKey(this.apiKey),
       'Content-Type': 'application/json'
     };
     // Stable per-app-launch identifier from the parent process (Kolbo Code
@@ -625,7 +631,7 @@ class KolboClient {
 
   async _doMultipart(method, reqPath, formData, body) {
     const headers = {
-      'X-API-Key': this.apiKey,
+      'X-API-Key': sendableKey(this.apiKey),
       ...formData.getHeaders()
     };
     // Same caller-session header as JSON requests — see _doRequest.
@@ -718,3 +724,4 @@ class KolboClient {
 module.exports = KolboClient;
 module.exports.KolboApiError = KolboApiError;
 module.exports.networkError = networkError;
+module.exports.sendableKey = sendableKey;

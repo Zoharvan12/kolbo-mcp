@@ -9,7 +9,7 @@
 const crypto = require('crypto');
 const FormData = require('form-data');
 const progress = require('./progress');
-const { networkError } = require('./client');
+const { networkError, sendableKey } = require('./client');
 const { waitWindowMs, isTransientPollError } = require('./polling');
 const { resolveToBuffer } = require('./tools/_shared');
 const { UI, uiResult } = require('./apps');
@@ -46,7 +46,7 @@ const carded = (uri, value, card) => uiResult(uri, JSON.stringify(value, null, 2
 const note = (title, line, subtitle) => ({ widget: 'list', title, items: [{ title: line, subtitle }] });
 
 async function dc(client, method, path, body) {
-  const headers = { 'X-API-Key': client.apiKey };
+  const headers = { 'X-API-Key': sendableKey(client.apiKey) };
   let payload;
   if (body instanceof FormData) { payload = body.getBuffer(); Object.assign(headers, body.getHeaders()); }
   else if (body) { payload = JSON.stringify(body); headers['Content-Type'] = 'application/json'; }

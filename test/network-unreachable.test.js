@@ -38,6 +38,25 @@ test('an unreachable Kolbo is said in plain words, whatever the call', async () 
   assert.equal(error.cause?.cause?.code, 'ECONNREFUSED', 'the original error is kept for logs');
 });
 
+test('a key with a stray character is explained in plain words and never shown', async (t) => {
+  let sent = 0;
+  t.mock.method(global, 'fetch', async (_url, init) => { new Headers(init.headers); sent++; return { ok: true, status: 200, headers: new Headers(), json: async () => ({ ok: true }) }; });
+  for (const key of ['kolbo_SECRET1\nSECRET2', '\u201ckolbo_SECRET\u201d', 'kolbo SECRET', 'kolbo_SECRET\u200b', 'kolbo_SECRET\u00a0']) {
+    const client = new KolboClient({ apiKey: key, apiBase: 'https://example.test/api' });
+    for (const attempt of [() => client.get('/v1/models'), () => client.post('/v1/generate/video', {}), () => client.postMultipart('/v1/media/upload', form),
+      () => usd.call('check_credits', {}, client).then((r) => { throw new Error(r.content[0].text); })]) {
+      await assert.rejects(attempt(), (error) => {
+        assert.match(error.message, /^The Kolbo API key contains a character that does not belong in it .*app\.kolbo\.ai\/developer/);
+        assert.doesNotMatch(`${error.message} ${error.stack} ${error.cause || ''}`, /SECRET/);
+        return true;
+      });
+    }
+  }
+  assert.equal(sent, 0);
+  // A line break at the end of the key works: fetch drops it.
+  assert.equal((await new KolboClient({ apiKey: 'kolbo_ok\r\n', apiBase: 'https://example.test/api' }).get('/v1/models')).ok, true);
+});
+
 test('a submit whose connection drops warns that it may have started; one that never left does not', async (t) => {
   const client = new KolboClient({ apiKey: 'k', apiBase: 'https://example.test/api' });
   const drop = (code) => t.mock.method(global, 'fetch', async () => { throw Object.assign(new TypeError('fetch failed'), { cause: Object.assign(new Error('x'), { code }) }); });
