@@ -154,7 +154,7 @@ function registerSocialTools(server, client, options = {}) {
     async ({ account_id }) => result(await client.delete(`/v1/social/accounts/${account_id}`)));
 
   tool('get_social_capabilities', ANN.read,
-    'Social Planner (beta): formats (media count and types) and settings each platform accepts, e.g. Instagram reel/image/carousel/story with trial reels, collaborators, cover; TikTok privacy and interaction switches; YouTube title, privacy, made_for_kids, publish_at. Read before publish_social_post.',
+    'Social Planner (beta): formats (media count and types) and settings each platform accepts, e.g. Instagram reel/image/carousel/story with trial reels, collaborators, cover; TikTok privacy and interaction switches; YouTube title, privacy, made_for_kids, publish_at. A YouTube upload stays PRIVATE unless settings.privacy is public or unlisted. Read before publish_social_post.',
     { platform: z.enum(PLATFORMS).optional() },
     async ({ platform }) => {
       const r = await client.get('/v1/social/capabilities');
@@ -184,7 +184,7 @@ function registerSocialTools(server, client, options = {}) {
     async (args) => result(await client.post('/v1/social/caption-ideas', args)));
 
   tool('publish_social_post', ANN.write,
-    'Social Planner (beta): publish now, or schedule with scheduled_at, ONE post to ONE connected account. Cross-posting = one call per account. media_ids are Kolbo media library ids (list_media), or the upload_id of a social-publish large upload (files over 500 MB, up to 5 GB: create_upload_ticket / upload_media with purpose social-publish). A large file is sent from the Kolbo queue in the background: the post comes back "queued" and moves on within a minute. This posts publicly on the user\'s real account: get the user\'s explicit approval of the account, media, caption and time first, never post on your own initiative. status "processing" means the platform is still preparing it: check get_social_post. "unconfirmed" means the outcome is unknown: do NOT retry, ask the user to check the account. TikTok needs settings.privacy_level from get_tiktok_creator_info. YouTube needs title.',
+    'Social Planner (beta): publish now, or schedule with scheduled_at, ONE post to ONE connected account. Cross-posting = one call per account. media_ids are Kolbo media library ids (list_media), or the upload_id of a social-publish large upload (files over 500 MB, up to 5 GB: create_upload_ticket / upload_media with purpose social-publish). A large file is sent from the Kolbo queue in the background: the post comes back "queued" and moves on within a minute. This posts publicly on the user\'s real account: get the user\'s explicit approval of the account, media, caption and time first, never post on your own initiative. status "processing" means the platform is still preparing it: check get_social_post. "unconfirmed" means the outcome is unknown: do NOT retry, ask the user to check the account. TikTok needs settings.privacy_level from get_tiktok_creator_info. YouTube needs title, and the upload stays PRIVATE unless settings.privacy is public or unlisted: ask the user which one first, and never call a private video live (its status still says published). settings.publish_at is the other way: YouTube makes it public at that time.',
     {
       account_id: id,
       format: z.string().min(1).max(40).describe('From get_social_capabilities, e.g. reel, image, carousel, story, video, short, text, document'),
@@ -198,7 +198,7 @@ function registerSocialTools(server, client, options = {}) {
     async (args) => refusePast([args.scheduled_at]) || result(await client.post('/v1/social/posts', args)));
 
   tool('cross_post_social', ANN.write,
-    'Social Planner (beta): the same content to several accounts in ONE call (up to 20), e.g. a Reel to Instagram + TikTok + YouTube Short + Threads. Top-level fields are defaults; each target can override format, caption, title, settings, media_ids or scheduled_at (platforms name formats differently: Instagram "reel", TikTok "video", YouTube "short"). Every account succeeds or fails on its own; results come back per account with a shared group_id. Needs the user\'s explicit approval first, like publish_social_post.',
+    'Social Planner (beta): the same content to several accounts in ONE call (up to 20), e.g. a Reel to Instagram + TikTok + YouTube Short + Threads. Top-level fields are defaults; each target can override format, caption, title, settings, media_ids or scheduled_at (platforms name formats differently: Instagram "reel", TikTok "video", YouTube "short"). Every account succeeds or fails on its own; results come back per account with a shared group_id. A YouTube upload stays PRIVATE unless settings.privacy is public or unlisted: ask the user which one first. Needs the user\'s explicit approval first, like publish_social_post.',
     {
       targets: z.array(z.object({
         account_id: id,

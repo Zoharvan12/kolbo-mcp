@@ -58,3 +58,12 @@ test('every schedule argument says that the offset is required and what a past t
     assert.match(field.description, /past|passed/);
   }
 });
+
+// ---- F140: YouTube uploads are private unless a setting says otherwise
+test('the posting tools say that a YouTube upload stays private unless privacy is set', () => {
+  const { reg } = setup();
+  for (const name of ['publish_social_post', 'cross_post_social', 'get_social_capabilities']) {
+    assert.match(reg[name].description, /YouTube [^.]*PRIVATE unless settings\.privacy is public or unlisted/, name);
+  }
+  assert.match(reg.publish_social_post.description, /ask the user which/);
+});
