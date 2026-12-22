@@ -100,7 +100,7 @@ function boot(sc) {
   el('stage').classList.remove('k-empty');
   el('stage').innerHTML = '<div style="max-height:280px;overflow-y:auto;padding:10px 12px;border-radius:10px;' +
     'background:var(--surface);border:1px solid var(--border);font-size:12.5px;color:var(--text-muted);white-space:pre-wrap">' +
-    esc(sc.text || '(empty transcript)') + '</div>';
+    linesHTML(sc.text || '(empty transcript)') + '</div>';
   var a = [];
   if (sc.srt_url) a.push('<button class="k-btn primary" data-url="' + esc(sc.srt_url) + '">' + ICONS.download + ' SRT</button>');
   if (sc.word_by_word_srt_url) a.push('<button class="k-btn" data-url="' + esc(sc.word_by_word_srt_url) + '">' + ICONS.download + ' Word-by-word SRT</button>');
@@ -120,8 +120,36 @@ function boot(sc) {
   window.kolbo.notifySize();
 }
 
-var pollStart = 0, pollErrors = 0;
+// Out of credits: the answer is the plans payload, but apps mount the card the tool
+// declares, which is this one (see renderOutOfCredits in the generation card).
+function outOfCredits(sc) {
+  clearTimeout(pollTimer);
+  state = sc;
+  el('phase-chip').style.display = '';
+  el('phase-chip').textContent = 'Out of credits';
+  el('stage').classList.remove('k-empty');
+  var why = String(sc.error || 'Your account does not have enough Kolbo credits.').replace(/\\s*\\[[A-Z_]+\\]/g, '');
+  el('stage').innerHTML = '<div class="k-error">' + ICONS.warn + ' <span>' + esc(why + ' Nothing was transcribed or charged.') + '</span></div>';
+  var url = sc.pack_url || sc.pricing_url;
+  el('actions').innerHTML = url ? '<button class="k-btn primary" id="credits-btn">Get credits ' + ICONS.open + '</button>' : '';
+  if (url) el('credits-btn').onclick = function () { window.kolbo.openLink(url); };
+  window.kolbo.notifySize();
+}
+
+var pollStart = 0, pollErrors = 0, refusals = 0;
 var MAX_POLL_MS = 35 * 60 * 1000, MAX_POLL_ERRORS = 30;
+// Count one failed check; true when it is time to stop. The generation card's rule: a refused
+// check (no such job, signed out) will be refused again, a server error may pass.
+function shouldStopChecking(why, httpStatus) {
+  var refused = [401, 403, 404].indexOf(httpStatus) !== -1 || /not found|KOLBO_AUTH_EXPIRED/i.test(why);
+  refusals = refused ? refusals + 1 : 0;
+  return ++pollErrors >= MAX_POLL_ERRORS || refusals >= 3;
+}
+function checkFailedText(why) {
+  why = why.replace(/\\s*\\[[A-Z_]+\\]/g, '').trim();
+  if (why && !/[.!?]$/.test(why)) why += '.';
+  return why ? 'Kolbo could not check this transcription. ' + why : 'Tracking paused. The transcription may still be running.';
+}
 // Some hosts accept a card's tool call and never answer it. A status read takes
 // about a second, so after this long say so instead of spinning. The request stays
 // open and polling goes on: a late answer still finishes the card.
@@ -152,8 +180,10 @@ function poll() {
       answered = true; clearTimeout(silentTimer);
       var st = structured(res) || {};
       var s = st.state || st.phase;
-      if ((res && res.isError) || st.success === false || (st.error && !s)) {
-        if (++pollErrors >= MAX_POLL_ERRORS) return trackingIssue(st.error || 'Tracking paused. The transcription may still be running.');
+      if ((res && res.isError) || st.success === false || (st.error && !s) || s === 'unknown') {
+        var said = res && res.isError ? (res.content || []).map(function (c) { return c.text || ''; }).join(' ') : '';
+        var why = String(st.error || said).slice(0, 300);
+        if (shouldStopChecking(why, st.http_status)) return trackingIssue(checkFailedText(why));
         pollTimer = setTimeout(poll, pollDelay()); return;
       }
       if (s === 'completed') {
@@ -162,7 +192,7 @@ function poll() {
       } else if (s === 'failed' || s === 'cancelled') {
         boot(Object.assign({}, state, { phase: 'failed', error: st.error }));
       } else {
-        pollErrors = 0;
+        pollErrors = refusals = 0;
         if (hostSilent) { hostSilent = false; el('actions').innerHTML = ''; showBusy(); }
         pollTimer = setTimeout(poll, pollDelay());
       }
@@ -190,7 +220,7 @@ function trackingIssue(msg) {
   // Resume tracking in place (same generation id, never a resubmit).
   el('transcript-status').onclick = function () {
     if (!state) return;
-    pollErrors = 0;
+    pollErrors = refusals = pollStart = 0;
     el('actions').innerHTML = '';
     boot(Object.assign({}, state, { phase: 'generating' }));
   };
@@ -200,6 +230,7 @@ function trackingIssue(msg) {
 window.kolbo.onToolResult(function (result) {
   gotResult = true;
   var sc = result.structuredContent || structured(result);
+  if (sc && sc.widget === 'plans') return outOfCredits(sc);
   // Only boot on a real widget contract (phase present). A text-JSON
   // fallback like { status: 'submitted' } has no phase and would render a
   // bogus "(empty transcript)" completed view.

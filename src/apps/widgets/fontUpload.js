@@ -92,10 +92,10 @@ window.kolbo.onToolResult(function(result) {
   if (state) return;
   if (sc && sc.upload_url) { state = sc; lock(false); return say(''); }
   // No ticket: an error, or an app that gives the card only the result's text.
-  var text = ((result.content || []).filter(function(c) { return c.type === 'text'; })[0] || {}).text;
-  if (!text) return;
+  var text = resultText(result);
+  if (!text && !result.isError) return;
   lock(true);
-  say(result.isError ? text.slice(0, 300) : 'This upload card could not be prepared. Ask the assistant to upload the font another way.', true);
+  say(result.isError && text ? text : 'This upload card could not be prepared. Ask the assistant to upload the font another way.', true);
 });
 function endpoint() {
   if (!state) throw new Error('This card is still loading. Try again in a moment.');

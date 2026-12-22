@@ -178,7 +178,7 @@ function onResult(result) {
   var sc = result.structuredContent || structured(result);
   if (sc && (sc.widget === 'plans' || !result.isError)) return boot(sc);
   if (state) return;
-  el('stage').innerHTML = '<div class="k-empty">Plans could not be loaded.</div>';
+  el('stage').innerHTML = '<div class="k-error">' + ICONS.warn + ' <span>' + esc('Plans could not be loaded. ' + (result.isError ? resultText(result) : '')) + '</span></div>';
   renderActions();
   window.kolbo.notifySize();
 }

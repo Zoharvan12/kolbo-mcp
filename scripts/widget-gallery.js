@@ -54,7 +54,8 @@ async function loadLiveSamples() {
 
 // ── fixtures ────────────────────────────────────────────────────────────────
 // A scenario = { tool, title, args (tool-input), result (structuredContent or
-// null for "input only"), calls(name, args, n) → CallToolResult | null }.
+// null for "input only"), error (text of a failed call, instead of result),
+// calls(name, args, n) → CallToolResult | null }.
 const ids = (n, p) => Array.from({ length: n }, (_, i) => `${p}-${i + 1}`);
 
 function build() {
@@ -252,19 +253,16 @@ function build() {
       settings: { aspect_ratio: '3:4', resolution: '2K', preset_id: 'p-1', preset_name: 'Street Doc', preset_thumbnail: IMG2 },
     }),
   });
-  scenarios.push({
-    tool: 'generate_image', title: 'out of credits → plans card', args: { prompt: PROMPT },
-    widget: UI.plans,
-    result: {
-      widget: 'plans', reason: 'insufficient_credits', balance: 3, required: 12, shortfall: 9,
-      current_plan: { name: 'Free' },
-      plans: [{ name: 'Pro', price: 29, credits: 1500, url: 'https://app.kolbo.ai/pricing' }, { name: 'Studio', price: 99, credits: 6000 }],
-      credit_packs: [{ key: 'small', name: '500 credits', price: 9, credits: 500 }, { key: 'large', name: '2,000 credits', price: 29, credits: 2000 }],
-      recommended_pack: { key: 'small', name: '500 credits', price: 9, credits: 500, covers_shortfall: true, url: 'https://app.kolbo.ai/pricing?category=one_time' },
-      pricing_url: 'https://app.kolbo.ai/pricing',
-      pack_url: 'https://app.kolbo.ai/pricing?category=one_time',
-    },
-  });
+  const outOfCredits = {
+    widget: 'plans', reason: 'insufficient_credits', balance: 3, required: 12, shortfall: 9,
+    current_plan: { name: 'Free' },
+    plans: [{ name: 'Pro', price: 29, credits: 1500, url: 'https://app.kolbo.ai/pricing' }, { name: 'Studio', price: 99, credits: 6000 }],
+    credit_packs: [{ key: 'small', name: '500 credits', price: 9, credits: 500 }, { key: 'large', name: '2,000 credits', price: 29, credits: 2000 }],
+    recommended_pack: { key: 'small', name: '500 credits', price: 9, credits: 500, covers_shortfall: true, url: 'https://app.kolbo.ai/pricing?category=one_time' },
+    pricing_url: 'https://app.kolbo.ai/pricing',
+    pack_url: 'https://app.kolbo.ai/pricing?category=one_time',
+  };
+  scenarios.push({ tool: 'generate_image', title: 'out of credits → plans card', args: { prompt: PROMPT }, widget: UI.plans, result: outOfCredits });
 
   // media grids
   const gridItems = (n, kind) => Array.from({ length: n }, (_, i) => ({
@@ -365,6 +363,35 @@ function build() {
 
   scenarios.push({ tool: 'show_plans', title: 'plans — requested', args: {}, result: { widget: 'plans', reason: 'requested', balance: 412, current_plan: { name: 'Pro' }, plans: [{ name: 'Pro', price: 29, credits: 1500 }, { name: 'Studio', price: 99, credits: 6000 }], credit_packs: [{ name: '500 credits', price: 9 }], pricing_url: 'https://app.kolbo.ai/pricing' } });
 
+  // New cards go at the end, so ?only=<n> keeps showing the same card.
+  // Apps mount the card the tool declares, so a refusal lands on the image and transcript cards.
+  scenarios.push({ tool: 'generate_image', title: 'out of credits, on the image card', args: { prompt: PROMPT }, result: outOfCredits });
+  scenarios.push({ tool: 'transcribe_audio', title: 'out of credits, on the transcript card', args: { source: 'https://media.kolbo.ai/x.mp3' }, result: outOfCredits });
+  const batch = (state, statuses) => ({
+    structuredContent: {
+      phase: 'completed', widget: 'generation', kind: 'status', tool: 'get_creative_director_status', generation_id: 'cd-2', state, count: statuses.length,
+      items: statuses.map((s, i) => ({ id: 'cd-2-' + (i + 1), state: s, title: 'Scene ' + (i + 1),
+        url: s === 'completed' ? (i % 2 ? IMG2 : IMG) : undefined, error: s === 'failed' ? 'The prompt was blocked: a real public figure.' : undefined })),
+    },
+    content: [{ type: 'text', text: '{}' }],
+  });
+  scenarios.push({
+    tool: 'generate_creative_director', title: 'generating → scenes arrive one by one, one is refused', args: { prompt: PROMPT, scene_count: 4 },
+    result: Object.assign(baseGen('generate_creative_director', 'scenes', 'cd-2'), {
+      phase: 'generating', count: 4, poll_tool: 'get_creative_director_status', status_args: { generation_id: 'cd-2', wait: true },
+    }),
+    calls: { get_creative_director_status: [
+      batch('pending', []), batch('processing', ['completed', 'processing', 'processing', 'processing']),
+      batch('processing', ['completed', 'completed', 'failed', 'processing']), batch('completed', ['completed', 'completed', 'failed', 'completed']),
+    ] },
+  });
+  scenarios.push({ tool: 'font_upload_widget', title: 'font upload — first screen', args: {}, result: {
+    widget: 'font-upload', upload_url: 'https://api.kolbo.ai/api/v1/fonts/ticket-upload', token: 'g'.repeat(43), expires_at: new Date(Date.now() + 864e5).toISOString(),
+  } });
+  scenarios.push({ tool: 'font_upload_widget', title: 'font upload — refused', args: {}, error: 'Finish an existing upload before requesting another ticket' });
+  scenarios.push({ tool: 'check_credits', title: 'dollar balance', args: {}, result: { widget: 'credits', currency: 'USD', available_usd: '$1248.20', reserved_usd: '$1.40' } });
+  scenarios.push({ tool: 'show_plans', title: 'plans — call failed', args: {}, error: 'Your Kolbo sign-in expired. Please sign in again. [KOLBO_AUTH_EXPIRED]' });
+
   return scenarios;
 }
 
@@ -389,7 +416,7 @@ function render(scenarios) {
   }
   const cards = scenarios.map((s, i) => ({
     i, tool: s.tool, title: s.title, widget: s.widget || TOOL_WIDGETS[s.tool] || UI.generation,
-    args: s.args || {}, result: s.result,
+    args: s.args || {}, result: s.result, error: s.error,
     calls: s.calls || null,
   }));
   const byWidget = {};
@@ -499,6 +526,7 @@ window.addEventListener('message', (ev) => {
   if (m.method === 'ui/notifications/initialized') {
     if (entry.host === 'chatgpt') return; // nothing arrives over JSON-RPC on a fresh ChatGPT mount
     post(win, { jsonrpc: '2.0', method: 'ui/notifications/tool-input', params: { name: c.tool, arguments: c.args } });
+    if (c.error) setTimeout(() => post(win, { jsonrpc: '2.0', method: 'ui/notifications/tool-result', params: { isError: true, content: [{ type: 'text', text: c.error }] } }), 400);
     if (c.result) setTimeout(() => post(win, { jsonrpc: '2.0', method: 'ui/notifications/tool-result', params: { structuredContent: c.result.widget || c.result.phase ? c.result : undefined, content: [{ type: 'text', text: JSON.stringify(c.result) }] } }), 400);
     return;
   }

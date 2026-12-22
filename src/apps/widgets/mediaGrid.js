@@ -32,7 +32,7 @@ const BODY = `
 <div class="k-card">
   <div class="k-head">
     <span class="k-logo" id="logo"></span>
-    <span class="k-title" id="title"></span>
+    <span class="k-title" id="title" dir="auto"></span>
     <span class="k-spacer"></span>
     <span class="k-chip" id="count-chip" style="display:none"></span>
   </div>
@@ -133,7 +133,7 @@ function pagerHTML() {
     '<button class="k-pager-btn" id="page-next" aria-label="Next"' + (wait || (page >= n - 1 && !more) ? ' disabled' : '') + '>' +
       (wait ? '<span class="k-spin"></span>' : ICONS.chevronRight) + '</button>' +
     '</div>' +
-    (loadError ? '<div role="status" style="margin-top:8px;text-align:center;font-size:12px;color:var(--error)">Could not load more. Try again.</div>' : '');
+    (loadError ? '<div role="status" style="margin-top:8px;text-align:center;font-size:12px;color:var(--error-text)">Could not load more. Try again.</div>' : '');
 }
 
 // Redraw the pager alone, so the tiles (and a playing preview) stay as they are.
@@ -169,8 +169,8 @@ function tileHTML(item) {
   var sub = [item.badge, item.subtitle].filter(Boolean).join(' · ');
   var cap = (item.title || sub)
     ? '<div class="k-tile-cap' + (item.title ? ' always' : '') + '">' +
-      (item.title ? '<div class="k-tile-t">' + esc(item.title) + '</div>' : '') +
-      (sub ? '<div class="k-tile-s">' + esc(sub) + '</div>' : '') +
+      (item.title ? '<div class="k-tile-t" dir="auto">' + esc(item.title) + '</div>' : '') +
+      (sub ? '<div class="k-tile-s" dir="auto">' + esc(sub) + '</div>' : '') +
       '</div>'
     : '';
   // Clicking the tile sends the id, but nothing on a bare thumbnail signals
@@ -182,7 +182,7 @@ function tileHTML(item) {
     '</div>';
   return '<div class="k-tile" data-i="' + idx + '" title="' + esc(item.title || '') + '">' + media +
     (item.is_disliked === true ? '<span class="k-chip" style="position:absolute;top:6px;left:6px;z-index:3;pointer-events:none;padding:2px 8px;font-size:11px;background:rgba(0,0,0,0.66);color:#fff">Hidden</span>' : '') +
-    (isVideo ? '<button class="k-play k-tile-play" data-video-play="' + esc(item.url) + '">' + ICONS.play + '</button>' : '') +
+    (isVideo ? '<button class="k-play k-tile-play" data-video-play="' + esc(item.url) + '" aria-label="' + esc('Play ' + (item.title || 'video')) + '">' + ICONS.play + '</button>' : '') +
     cap + acts + '</div>';
 }
 
@@ -201,9 +201,9 @@ function audioRowHTML(item) {
         + peekAttrs(item.thumbnail, 'image', item.title)
         + ' onerror="this.outerHTML=this.getAttribute(\\'data-fb\\')" data-fb="' + esc(artFallback) + '">'
       : artFallback) +
-    '<div class="k-audio-meta"><div style="display:flex;align-items:center;gap:8px"><div class="k-audio-title">' + esc(item.title || '') + '</div>' +
+    '<div class="k-audio-meta"><div style="display:flex;align-items:center;gap:8px"><div class="k-audio-title" dir="auto">' + esc(item.title || '') + '</div>' +
     (item.badge ? '<span class="k-chip" style="flex:none;padding:2px 8px;font-size:11px">' + esc(item.badge) + '</span>' : '') + '</div>' +
-    '<div class="k-audio-sub">' + esc(item.subtitle || '') + '</div></div>' +
+    '<div class="k-audio-sub" dir="auto">' + esc(item.subtitle || '') + '</div></div>' +
     '<button class="k-btn" data-use="' + idx + '">Use</button>' +
     (src ? '<audio class="k-audio-player" src="' + esc(src) + '" controls preload="none" aria-label="Play ' + esc(item.title || '') + '"></audio>' : '') +
     '</div>';

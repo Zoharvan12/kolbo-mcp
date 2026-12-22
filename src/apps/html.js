@@ -78,6 +78,12 @@ function kindIcon(kind) {
     default: return ICONS.file;
   }
 }
+// Text people wrote, one element per line, so each line reads in the direction of its own
+// first letter. (One shared box with unicode-bidi: plaintext is not enough: Chrome then
+// misplaces the brackets of an Arabic line that follows other lines.)
+function linesHTML(s) {
+  return String(s == null ? '' : s).split(/\\r?\\n/).map(function (l) { return '<div dir="auto">' + (esc(l) || '<br>') + '</div>'; }).join('');
+}
 function esc(s) {
   return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) {
     return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
@@ -225,8 +231,11 @@ function ensurePeek() {
   var box = document.createElement('div');
   box.id = 'peek';
   box.className = 'k-peek';
+  box.setAttribute('role', 'dialog');
+  box.setAttribute('aria-modal', 'true');
+  box.setAttribute('aria-label', 'Full view');
   box.hidden = true;
-  box.innerHTML = '<div class="k-peek-bar"><span class="k-peek-cap" id="peek-cap"></span>'
+  box.innerHTML = '<div class="k-peek-bar"><span class="k-peek-cap" id="peek-cap" dir="auto"></span>'
     + '<span class="k-peek-count" id="peek-count"></span>'
     + '<button type="button" class="k-peek-btn" id="peek-dl" aria-label="Download"></button>'
     + '<button type="button" class="k-peek-btn" id="peek-close" aria-label="Close"></button></div>'
@@ -264,14 +273,15 @@ function ensurePeek() {
 }
 function peekAttrs(url, kind, cap) {
   if (!url) return '';
-  return ' data-peek="' + esc(url) + '" data-peek-kind="' + esc(kind || 'image') + '" data-peek-cap="' + esc(cap || '') + '"';
+  return ' role="button" tabindex="0" aria-label="' + esc(cap ? 'View ' + cap : 'View') + '" data-peek="' + esc(url) + '" data-peek-kind="' + esc(kind || 'image') + '" data-peek-cap="' + esc(cap || '') + '"';
 }
 function peekItem(node) {
   return {
     url: node.getAttribute('data-peek'),
     kind: node.getAttribute('data-peek-kind') || 'image',
     cap: node.getAttribute('data-peek-cap') || '',
-    dl: node.getAttribute('data-peek-dl') || ''
+    dl: node.getAttribute('data-peek-dl') || '',
+    thumb: node.tagName === 'IMG' ? node.getAttribute('src') : '' // small, and already loaded
   };
 }
 document.addEventListener('click', function (e) {
@@ -303,6 +313,7 @@ var peekIndex = 0;
 // Whether THIS peek took the iframe fullscreen — only then does closing it
 // hand the display mode back.
 var peekWentFullscreen = false;
+var peekFrom = null; // what had the focus before, to give it back
 function showPeekItem(time) {
   var it = peekList[peekIndex];
   var img = el('peek-img');
@@ -313,6 +324,7 @@ function showPeekItem(time) {
   if (it.kind === 'video') {
     img.removeAttribute('src');
     vid.setAttribute('src', it.url);
+    vid.setAttribute('data-master', it.dl || it.url);
     guardPlayback(vid);
     if (time) vid.addEventListener('loadedmetadata', function () { try { vid.currentTime = time; } catch (e) {} }, { once: true });
     var p = vid.play && vid.play();
@@ -338,7 +350,7 @@ function showPeekItem(time) {
 function buildPeekStrip() {
   var strip = el('peek-strip');
   strip.innerHTML = peekList.length > 1 ? peekList.map(function (it, i) {
-    var inner = it.kind === 'video'
+    var inner = it.thumb ? '<img src="' + esc(it.thumb) + '" alt="" loading="lazy">' : it.kind === 'video'
       ? '<video src="' + esc(it.url) + '#t=0.1" muted playsinline preload="metadata"></video>'
       : it.kind === 'image' ? '<img src="' + esc(it.url) + '" alt="" loading="lazy">' : kindIcon(it.kind);
     return '<button type="button" class="k-peek-thumb" data-strip="' + i + '" aria-label="Item ' + (i + 1) + '">' + inner + '</button>';
@@ -366,8 +378,10 @@ function openPeek(url, kind, cap, opts) {
   });
   buildPeekStrip();
   showPeekItem(opts.time || 0);
+  if (box.hidden) peekFrom = document.activeElement;
   box.hidden = false;
   document.documentElement.classList.add('k-peek-open');
+  el('peek-close').focus({ preventScroll: true });
   if (window.kolbo && window.kolbo.notifySize) window.kolbo.notifySize();
   // Reference previews stay in the chat card instead of handing placement to
   // the host's fullscreen surface. Result previews keep their existing expand.
@@ -398,6 +412,8 @@ function closePeek(hostExited) {
     if (hostExited !== true) { try { window.kolbo.requestDisplayMode('inline').catch(function () {}); } catch (e) {} }
     if (window.kolbo.setFullscreen) window.kolbo.setFullscreen(false);
   }
+  if (peekFrom && peekFrom.focus) peekFrom.focus({ preventScroll: true });
+  peekFrom = null;
   if (window.kolbo && window.kolbo.notifySize) window.kolbo.notifySize();
 }
 // The host's own exit control (claude.ai's fullscreen X / Esc) drops the card
@@ -405,11 +421,20 @@ function closePeek(hostExited) {
 window.kolbo.onThemeChange(function (ctx) {
   if (peekWentFullscreen && ctx && ctx.displayMode && ctx.displayMode !== 'fullscreen') closePeek(true);
 });
-document.addEventListener('keydown', function (e) {
+function onCardKey(e) {
   if (e.key === 'Escape') closePeek();
   else if (e.key === 'ArrowLeft') stepPeek(-1);
   else if (e.key === 'ArrowRight') stepPeek(1);
-});
+  // Rows and pictures with role="button" answer Enter and Space like a real button. Only the
+  // focused one: a real button inside a row is pressed by the browser itself.
+  else if ((e.key === 'Enter' || e.key === ' ') && !e.defaultPrevented) {
+    var t = e.target;
+    if (!t || !t.getAttribute || t.getAttribute('role') !== 'button' || t.tagName === 'BUTTON') return;
+    e.preventDefault();
+    if (!e.repeat) t.click();
+  }
+}
+document.addEventListener('keydown', onCardKey);
 // Every inline <video controls> gets an Expand button (and double-click) that
 // opens the lightbox at the current time; the native fullscreen button is
 // hidden because the host iframe can never honour it. A MutationObserver
@@ -488,21 +513,24 @@ function wireVideoExpand(root) {
 }
 // Some outputs cannot be decoded by a browser: 10/12-bit HEVC (Bytedance
 // Upscaler Pro, Seedance 1080p masters) either errors or plays sound over a
-// black frame. Detect both and replace the dead player with a clear note and
+// black frame. An error can also mean the file is gone: the browser reports both
+// the same way. Replace the dead player with a clear note and
 // a Download button instead of leaving the user staring at nothing.
 function guardPlayback(v) {
   if (!v || v.getAttribute('data-guard')) return;
   v.setAttribute('data-guard', '1');
-  function fail() {
+  function fail(blackPicture) {
     if (v.getAttribute('data-unplayable') || !v.parentNode) return;
     v.setAttribute('data-unplayable', '1');
     try { v.pause(); } catch (e) {}
-    var url = v.currentSrc || v.getAttribute('src');
+    var url = v.getAttribute('data-master') || v.currentSrc || v.getAttribute('src'); // the original, not the preview copy
     var note = document.createElement('div');
     note.className = 'k-vnote';
     note.innerHTML = '<div class="k-vnote-t"></div><div class="k-vnote-s"></div><button type="button" class="k-btn primary"></button>';
-    note.querySelector('.k-vnote-t').textContent = "This video can't play in the browser";
-    note.querySelector('.k-vnote-s').textContent = 'It uses a high-quality format (HEVC, 10/12-bit) most browsers do not decode. Download it and open it in a video player.';
+    note.querySelector('.k-vnote-t').textContent = blackPicture ? "This video can't play in the browser" : 'This video could not be played here';
+    note.querySelector('.k-vnote-s').textContent = blackPicture
+      ? 'It uses a high-quality format (HEVC, 10/12-bit) most browsers do not decode. Download it and open it in a video player.'
+      : 'The browser may not support its format, or the file is no longer available.';
     var dl = note.querySelector('button');
     dl.innerHTML = ICONS.download + ' Download video';
     dl.onclick = function (e) { e.stopPropagation(); window.kolbo.openLink(downloadUrl(url)); };
@@ -518,7 +546,7 @@ function guardPlayback(v) {
   v.addEventListener('timeupdate', function () {
     if (v.currentTime < 1.2 || v.getAttribute('data-unplayable')) return;
     var q = v.getVideoPlaybackQuality ? v.getVideoPlaybackQuality() : null;
-    if ((q && q.totalVideoFrames === 0) || (v.readyState >= 2 && v.videoWidth === 0)) fail();
+    if ((q && q.totalVideoFrames === 0) || (v.readyState >= 2 && v.videoWidth === 0)) fail(true);
   });
 }
 // Every inline <audio controls> becomes: play button + waveform + time. The
@@ -585,6 +613,7 @@ function wireAudioSkin(root) {
     var decoded = false;
     function toggle() {
       if (a.paused) {
+        if (a.error) { a.load(); paint(); } // a failed file is not fetched again by play()
         var r = a.play(); if (r && r.catch) r.catch(function () {});
         if (!decoded) { decoded = true; try { realPeaks(src, N).then(draw).catch(function () {}); } catch (e) {} }
       } else a.pause();
@@ -592,6 +621,7 @@ function wireAudioSkin(root) {
     btn.onclick = function (e) { e.stopPropagation(); toggle(); };
     a.addEventListener('play', state); a.addEventListener('pause', state); a.addEventListener('ended', state);
     a.addEventListener('timeupdate', paint); a.addEventListener('loadedmetadata', paint);
+    a.addEventListener('error', function () { state(); time.textContent = 'Could not load this audio'; });
     function seekTo(e) {
       var r = bars.getBoundingClientRect(), p = Math.min(1, Math.max(0, (e.clientX - r.left) / (r.width || 1)));
       if (a.duration > 0) { a.currentTime = p * a.duration; paint(); }
@@ -629,7 +659,7 @@ function structured(res) {
 // What a result without card data says (an error, "No projects found."), cut to a short note.
 function resultText(res) {
   var t = ((res && res.content) || []).filter(function (c) { return c.type === 'text'; })[0];
-  t = String((t && t.text) || '').trim();
+  t = String((t && t.text) || '').replace(/\\s*\\[[A-Z]+(_[A-Z]+)+\\]/g, '').trim(); // no [ERROR_CODES] on a card
   return t.length > 300 ? t.slice(0, 299) + '…' : t;
 }
 // Hosts that do not advertise MCP Apps (Kolbo Code) get plain JSON
@@ -645,7 +675,7 @@ function listPayload(sc) {
       widget: 'list',
       title: sc.title || 'List',
       items: sc.items,
-      total: sc.total != null ? sc.total : sc.items.length
+      total: sc.total !== undefined ? sc.total : sc.items.length // null: the server does not know it
     };
   }
   var key = sc.sessions ? 'sessions' : sc.projects ? 'projects' : sc.generations ? 'generations'
@@ -670,8 +700,6 @@ function listPayload(sc) {
         title: name,
         subtitle: [
           types.join(', ') || row.role || row.status || row.description,
-          id,
-          row.project_id ? 'project ' + row.project_id : null,
           row.updated_at ? String(row.updated_at).slice(0, 10) : null,
           row.output_count ? row.output_count + ' outputs' : null
         ].filter(Boolean).join(' · '),
@@ -680,7 +708,7 @@ function listPayload(sc) {
         meta: row.item_count != null ? String(row.item_count) : undefined
       };
     }),
-    total: sc.total != null ? sc.total : (sc.count != null ? sc.count : rows.length)
+    total: sc.total !== undefined ? sc.total : (sc.count != null ? sc.count : rows.length)
   };
 }
 </script>

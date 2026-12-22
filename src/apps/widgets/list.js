@@ -31,7 +31,7 @@ const BODY = `
 <div class="k-card">
   <div class="k-head">
     <span class="k-logo" id="logo"></span>
-    <span class="k-title" id="title"></span>
+    <span class="k-title" id="title" dir="auto"></span>
     <span class="k-spacer"></span>
     <span class="k-chip" id="count-chip" style="display:none"></span>
   </div>
@@ -67,9 +67,11 @@ function boot(sc) {
 }
 
 function render() {
+  // Without a total, count what is loaded: "20+" while there is more.
   var total = state.total != null ? state.total : state.items.length;
+  var plus = state.total == null && hasMore() ? '+' : '';
   el('count-chip').style.display = '';
-  el('count-chip').textContent = total + (total === 1 ? ' item' : ' items');
+  el('count-chip').textContent = total + plus + (total === 1 && !plus ? ' item' : ' items');
   if (!state.items.length) {
     el('stage').classList.add('k-empty');
     el('stage').innerHTML = 'Nothing here yet';
@@ -106,7 +108,7 @@ function pagerHTML() {
     '<button class="k-pager-btn" id="page-next" aria-label="Next"' + (wait || (page >= n - 1 && !more) ? ' disabled' : '') + '>' +
       (wait ? '<span class="k-spin"></span>' : ICONS.chevronRight) + '</button>' +
     '</div>' +
-    (loadError ? '<div role="status" style="margin-top:8px;text-align:center;font-size:12px;color:var(--error)">Could not load more. Try again.</div>' : '');
+    (loadError ? '<div role="status" style="margin-top:8px;text-align:center;font-size:12px;color:var(--error-text)">Could not load more. Try again.</div>' : '');
 }
 
 function drawPager() {
@@ -176,8 +178,9 @@ function itemHTML(item) {
     : monogram(item.title || '?');
   return '<div class="k-audio-row" data-i="' + i + '"' + (clickable ? ' style="cursor:pointer"' : '') + '>' +
     avatar +
-    '<div class="k-audio-meta"><div class="k-audio-title">' + esc(item.title || '') + '</div>' +
-    (item.subtitle ? '<div class="k-audio-sub">' + esc(item.subtitle) + '</div>' : '') + '</div>' +
+    // The button is the text, not the row: the row holds buttons of its own.
+    '<div class="k-audio-meta"' + (clickable ? ' role="button" tabindex="0"' : '') + '><div class="k-audio-title" dir="auto">' + esc(item.title || '') + '</div>' +
+    (item.subtitle ? '<div class="k-audio-sub" dir="auto">' + esc(item.subtitle) + '</div>' : '') + '</div>' +
     (item.badge ? '<span class="k-chip" style="flex:none">' + esc(item.badge) + '</span>' : '') +
     (item.meta ? '<span style="flex:none;font-size:10.5px;color:var(--text-faint)">' + esc(item.meta) + '</span>' : '') +
     (item.open_url ? '<button class="k-btn" data-open="' + i + '">Open</button>' : '') +
