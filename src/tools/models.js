@@ -497,13 +497,16 @@ function registerModelTools(server, client, options = {}) {
   // ─── get_session_usage ─────────────────────────────────────
   // Real, multiplier-adjusted credit spend tagged with the caller's
   // X-Kolbo-Caller-Session-Id (set automatically by the parent process —
-  // no need to pass it). Use this to give the user an honest "you've spent
-  // X credits in this app session" instead of estimating from base credits.
+  // no need to pass it). Kobi keeps ONE id per install, so the total covers
+  // every chat; `start_date` is the only thing that narrows it. Kobi fills it
+  // with the chat's creation time when the model leaves it out.
   server.tool(
     'get_session_usage',
-    'Fetch real, multiplier-adjusted credit spend for the current Kolbo Code app session. Use when the user asks "how much did I spend?" or before/after a large bulk job so you can quote actual cost (not an estimate from base credits). Returns total + per-tool breakdown + per-model breakdown + a recent list. The caller-session-id is forwarded automatically by the MCP HTTP client. ONLY works when running under Kolbo Code — on the claude.ai connector and other hosts there is no per-app session to scope to; use check_credits there instead.',
-    {},
-    async () => {
+    'Credits really charged (not an estimate from base credits) for Kolbo media made by this app on this computer since `start_date`, in all chats. The model usage of the chats themselves is not included. Use when the user asks "how much did I spend?" or before/after a large bulk job. For "what did this chat cost?" pass the time the chat began as `start_date`, and say that media made in other chats since then is in the total too. Returns `covers` (what the total includes; tell the user) + total + per-tool breakdown + per-model breakdown + a recent list. ONLY works when running under Kobi (Kolbo Code) — on the claude.ai connector and other hosts there is no app to scope to; use check_credits there instead.',
+    {
+      start_date: z.string().optional().describe('Count from this time on, ISO 8601 (e.g. "2026-12-22T10:00:00Z"): when the chat or the job began. Left out: `covers` in the result says from when it counted.'),
+    },
+    async ({ start_date } = {}) => {
       // Session scoping needs KOLBO_CALLER_SESSION_ID, which only the Kolbo Code
       // parent process sets. The remote connector serves every user from one
       // process, so it is never present there — calling anyway just returns a 400
@@ -513,20 +516,32 @@ function registerModelTools(server, client, options = {}) {
           content: [{
             type: 'text',
             text: JSON.stringify({
-              unavailable: 'Per-session usage is only tracked when running under Kolbo Code.',
+              unavailable: 'Per-app usage is only tracked when running under Kobi (Kolbo Code).',
               reason: 'This host does not scope tool calls to an app session, so there is no session to total.',
               use_instead: 'check_credits for the current balance, or the Usage page at https://app.kolbo.ai.'
             })
           }]
         };
       }
+      // The endpoint ignores a date it cannot read and answers with the lifetime
+      // total, so refuse a bad one here.
+      const start = start_date ? new Date(start_date) : null;
+      if (start && Number.isNaN(start.getTime())) {
+        return {
+          content: [{ type: 'text', text: JSON.stringify({ error: `start_date "${start_date}" is not a date. Use ISO 8601, e.g. 2026-12-22T10:00:00Z.` }, null, 2) }]
+        };
+      }
+      const since = start?.toISOString();
       try {
-        const r = await client.get('/credit-usage/by-caller-session');
+        const r = await client.get('/credit-usage/by-caller-session' + (since ? `?${new URLSearchParams({ startDate: since })}` : ''));
         // The endpoint returns { message, data: { total, count, by_tool, by_model, recent[] } }
         return {
           content: [{
             type: 'text',
-            text: JSON.stringify(r.data || r, null, 2)
+            text: JSON.stringify({
+              covers: `Kolbo media made by this app on this computer since ${since || 'it was first used'}, in all chats. The chats' own model usage is not included.`,
+              ...(r.data || r)
+            }, null, 2)
           }]
         };
       } catch (err) {

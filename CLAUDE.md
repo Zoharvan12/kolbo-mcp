@@ -570,7 +570,7 @@ Booking pages (kolbo-api `docs/kolbo-meetings-booking-api.md`, specs kolbo-forge
 | `undo_session_organization` | `POST /v1/sessions/organize/undo/:operationId` |
 | `create_doc` / `list_docs` / `get_doc` / `update_doc` / `share_doc` / `delete_doc` | `POST/GET /v1/docs`, `GET/PUT/DELETE /v1/docs/:id`, `PATCH /v1/docs/:id/share` |
 | `generate_character_sheet` (in `src/tools/visual_dna.js`) | `POST /v1/visual-dna/character-sheet` |
-| `get_session_usage` | see `src/tools/` — per-session usage stats |
+| `get_session_usage` | `GET /credit-usage/by-caller-session?startDate=` (`src/tools/models.js`): Kolbo media made by this app on this computer since `start_date`, all chats, without model usage |
 | `*_visual_dna_folder` (5 tools) | `GET/POST /v1/visual-dna/folders`, `PUT/DELETE /v1/visual-dna/folders/:folderId`, `PUT /v1/visual-dna/:id/folder` |
 | `create_project` / `get_project` / `update_project` / `archive_project` / `unarchive_project` | `POST /v1/projects`, `GET/PUT /v1/projects/:id`, archive/unarchive |
 | `publish_project` / `get_project_publication` / `unpublish_project` / `submit_project_to_catalog` / `remove_project_hero_video` | `POST/GET/DELETE /v1/projects/:id/publish`, `POST .../publish/listing`, `DELETE .../publish/hero-video` — public showcase link at `/project-link/:slug`; publish upserts allow_fork + showcase_about + hero video (must already be a video in THAT project). Owner-only; thin wraps over modules/publicProject |
