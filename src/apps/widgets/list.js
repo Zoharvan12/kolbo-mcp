@@ -28,6 +28,13 @@ const { widgetPage } = require('../html');
  */
 
 const BODY = `
+<style>
+/* On a phone the name comes first: two lines for it, and no date beside a badge and Open. */
+@media (max-width: 520px) {
+  .k-audio-title { white-space: normal; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+  .k-row-date { display: none; }
+}
+</style>
 <div class="k-card">
   <div class="k-head">
     <span class="k-logo" id="logo"></span>
@@ -182,7 +189,7 @@ function itemHTML(item) {
     '<div class="k-audio-meta"' + (clickable ? ' role="button" tabindex="0"' : '') + '><div class="k-audio-title" dir="auto">' + esc(item.title || '') + '</div>' +
     (item.subtitle ? '<div class="k-audio-sub" dir="auto">' + esc(item.subtitle) + '</div>' : '') + '</div>' +
     (item.badge ? '<span class="k-chip" style="flex:none">' + esc(item.badge) + '</span>' : '') +
-    (item.meta ? '<span style="flex:none;font-size:10.5px;color:var(--text-faint)">' + esc(item.meta) + '</span>' : '') +
+    (item.meta ? '<span' + (item.open_url ? ' class="k-row-date"' : '') + ' style="flex:none;font-size:10.5px;color:var(--text-faint)">' + esc(item.meta) + '</span>' : '') +
     (item.open_url ? '<button class="k-btn" data-open="' + i + '">Open</button>' : '') +
     '</div>';
 }
