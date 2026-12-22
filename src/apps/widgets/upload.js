@@ -59,7 +59,7 @@ el('drop-icon').innerHTML = ICONS.upload;
 el('kolbo-link').onclick = function (e) { e.preventDefault(); window.kolbo.openLink('https://app.kolbo.ai/media-library'); };
 
 var state = null;
-var items = []; // {file, kind, status, pct, url, err, id, thumb, handed: given to the chat by "Use"}
+var items = []; // {file, kind, status, pct, url, err, id, thumb, handed: given to the chat by "Use", fatal: no retry}
 var nextItemId = 1;
 var CONCURRENCY = 2;
 var active = 0;
@@ -283,7 +283,15 @@ function addFiles(list) {
 
 // ---- upload queue ----
 function pump() {
-  if (expired()) return showExpired();
+  if (expired()) {
+    // Waiting files can never start now. Left as "queued" they kept the card on
+    // "Uploading..." and hid the button for the files that did finish.
+    items.forEach(function (it) {
+      if (it.status === 'queued') { it.status = 'error'; it.err = 'Upload window expired'; it.fatal = true; }
+    });
+    render();
+    return showExpired();
+  }
   while (active < CONCURRENCY) {
     var next = null;
     for (var i = 0; i < items.length; i++) { if (items[i].status === 'queued') { next = items[i]; break; } }
@@ -368,7 +376,7 @@ function rowHtml(it) {
   if (it.status === 'queued') right = '<span style="color:var(--text-muted)">queued</span>';
   else if (it.status === 'uploading') right = '<span style="color:var(--text-muted)">' + it.pct + '%</span>';
   else if (it.status === 'done') right = '<span style="color:#4ade80">' + ICONS.check + ' uploaded</span>';
-  else right = '<span class="k-error" style="padding:0;border:0;background:none">' + ICONS.x + ' ' + esc(it.err || 'failed') + '</span> <a href="#" data-retry="' + it.id + '" style="font-size:11px">retry</a>';
+  else right = '<span class="k-error" style="padding:0;border:0;background:none">' + ICONS.x + ' ' + esc(it.err || 'failed') + '</span>' + (it.fatal ? '' : ' <a href="#" data-retry="' + it.id + '" style="font-size:11px">retry</a>');
   var bar = it.status === 'uploading'
     ? '<div style="height:3px;border-radius:2px;background:var(--surface);margin-top:5px;overflow:hidden"><div id="bar-' + it.id + '" style="height:100%;width:' + it.pct + '%;background:var(--accent,#7c6cff);transition:width .2s"></div></div>'
     : '';

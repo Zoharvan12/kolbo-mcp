@@ -76,3 +76,26 @@ test('"Use" hands files over once per click, and offers them again when no host 
   deaf.xhrs[1].ok();
   assert.match(deaf.text('actions'), /^Use these 2 files/);
 });
+
+test('when the window expires, waiting files fail and the finished ones stay usable', async () => {
+  const card = open({ expires_at: Date.UTC(2026, 11, 22) + 2500 });
+  card.drop(pngs(4));
+  await card.tick(3500);
+  card.xhrs[0].ok(); card.xhrs[1].ok();
+  assert.equal(card.xhrs.length, 2, 'nothing starts after expiry');
+  assert.doesNotMatch(card.text('rows'), /queued/);
+  assert.equal(card.text('rows').match(/Upload window expired/g).length, 2);
+  assert.match(card.text('actions'), /^Use these 2 files/);
+  assert.match(card.text('notice'), /This upload window expired/);
+  assert.equal(card.$$('[data-retry]').length, 0, 'an expired file cannot be retried here');
+});
+
+test('retry after expiry keeps the button for the finished file', async () => {
+  const card = open();
+  card.drop([file('ok.png'), file('bad.png')]);
+  card.xhrs[0].ok(); card.xhrs[1].reply(500, { success: false, error: 'x' });
+  await card.tick(900001);
+  await card.click('[data-retry]');
+  assert.match(card.text('actions'), /^Use this file/);
+  assert.match(card.text('rows'), /Upload window expired/);
+});
