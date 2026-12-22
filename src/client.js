@@ -77,12 +77,14 @@ class KolboApiError extends Error {
 // fetch() reports every connection problem as "fetch failed". Status 0 keeps it a passing
 // problem for polling.js, so one dropped status read never ends the wait for a paid job.
 // Node puts the code on the cause; Bun (Kolbo Code) on the error itself, with a text of its own.
-const NEVER_SENT = new Set(['ECONNREFUSED', 'ConnectionRefused', 'ENOTFOUND', 'EAI_AGAIN', 'UND_ERR_CONNECT_TIMEOUT']);
-const NETWORK_CODE = /^(E(?!RR_)|Connection)/;
+const NEVER_SENT = new Set(['ECONNREFUSED', 'ConnectionRefused', 'FailedToOpenSocket', 'ENOTFOUND', 'EAI_AGAIN', 'UND_ERR_CONNECT_TIMEOUT']);
+const NETWORK_CODE = /^(E(?!RR_)|Connection|FailedToOpenSocket)/;
 const MAYBE_STARTED = ' If this was a generation, check get_generation_status or list_media before trying again; it may have started.';
-function networkError(err, url, method) {
+/** A plain file upload starts no job, so losing its answer costs nothing: it may simply be sent again. */
+const startsWork = (method, reqPath) => method === 'POST' && !/^\/v1\/(media\/upload$|uploads\/)/.test(reqPath);
+function networkError(err, url, method, reqPath) {
   if (err.name === 'TypeError' && err.message !== 'fetch failed' && !NETWORK_CODE.test(err.code)) return err; // a bad address, not the network
-  const mayHaveStarted = method === 'POST' && !NEVER_SENT.has(err.cause?.code || err.code);
+  const mayHaveStarted = startsWork(method, reqPath) && !NEVER_SENT.has(err.cause?.code || err.code);
   const error = new KolboApiError(
     `Could not reach Kolbo at ${new URL(url).host}. Check the internet connection, VPN or firewall.${mayHaveStarted ? MAYBE_STARTED : ''}`,
     { code: 'NETWORK_ERROR', status: 0 }
@@ -102,8 +104,8 @@ function sendableKey(key) {
 const readJson = (response) => response.json().catch((err) => { if (isAbortError(err)) throw err; });
 
 /** An answer that is not the API's JSON. After a submit it says nothing about whether the job started. */
-function unreadableAnswer(response, method, hint = '') {
-  const mayHaveStarted = method === 'POST' && (response.ok || response.status >= 500);
+function unreadableAnswer(response, method, reqPath, hint = '') {
+  const mayHaveStarted = startsWork(method, reqPath) && (response.ok || response.status >= 500);
   const error = new KolboApiError(
     `${`API error: ${response.status} ${response.statusText}`.trimEnd()}${hint}${mayHaveStarted ? `.${MAYBE_STARTED}` : ''}`,
     { status: response.status, data: null }
@@ -529,12 +531,12 @@ class KolboClient {
           { code: 'REQUEST_TIMEOUT', status: 504 }
         );
       }
-      throw networkError(err, url, method);
+      throw networkError(err, url, method, reqPath);
     } finally {
       composed.cleanup();
     }
 
-    if (data === undefined) throw unreadableAnswer(response, method);
+    if (data === undefined) throw unreadableAnswer(response, method, reqPath);
 
     if (!response.ok || data.success === false) {
       // Some routes answer { error: { code, message } } instead of { error, code }.
@@ -677,7 +679,7 @@ class KolboClient {
           { code: 'UPLOAD_TIMEOUT', status: 504 }
         );
       }
-      throw networkError(err, url, method);
+      throw networkError(err, url, method, reqPath);
     } finally {
       composed.cleanup();
     }
@@ -685,7 +687,7 @@ class KolboClient {
     if (data === undefined) {
       const hint = response.status === 413 && reqPath !== '/v1/media/upload'
         ? '. The file is too large to send with this call: upload it with upload_media first, then pass the URL it returns' : '';
-      throw unreadableAnswer(response, method, hint);
+      throw unreadableAnswer(response, method, reqPath, hint);
     }
 
     if (!response.ok || data.success === false) {

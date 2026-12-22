@@ -74,7 +74,7 @@ test('under Bun, an unreachable Kolbo is told apart from a submit that may have 
   const client = new KolboClient({ apiKey: 'k', apiBase: 'https://example.test/api' });
   const maybe = /it may have started/;
   // Bun puts the code on the error itself: a plain Error up to 1.3, a TypeError from 1.4.
-  for (const [Kind, code, warns] of [[Error, 'ConnectionRefused', false], [Error, 'ECONNRESET', true], [Error, 'ConnectionClosed', true],
+  for (const [Kind, code, warns] of [[Error, 'ConnectionRefused', false], [Error, 'FailedToOpenSocket', false], [Error, 'ECONNRESET', true], [Error, 'ConnectionClosed', true],
     [TypeError, 'ECONNREFUSED', false], [TypeError, 'ENOTFOUND', false], [TypeError, 'ECONNRESET', true]]) {
     t.mock.method(global, 'fetch', async () => { throw Object.assign(new Kind('Unable to connect. Is the computer able to access the url?'), { code }); });
     await assert.rejects(client.post('/v1/generate/video', {}), (error) => {
@@ -99,4 +99,19 @@ test('one dropped status check does not end the wait for a paid job', async (t) 
   const result = await pollUntilDone(client, 'g1', { interval: 5, timeout: 5000 });
   assert.equal(result.state, 'completed');
   assert.equal(reads, 2);
+});
+
+test('a file that did not upload is not called a generation that may have started', async (t) => {
+  const FormData = require('form-data');
+  const client = new KolboClient({ apiKey: 'k', apiBase: 'https://example.test/api' });
+  const page = (status) => ({ ok: status < 300, status, statusText: '', headers: { get: () => null }, json: async () => JSON.parse('<html>') });
+  for (const answer of [() => page(502), () => page(200), () => { throw Object.assign(new TypeError('fetch failed'), { cause: { code: 'ECONNRESET' } }); }]) {
+    t.mock.method(global, 'fetch', async () => answer());
+    const form = () => { const f = new FormData(); f.append('file', Buffer.from('x'), 'a.png'); return f; };
+    const lost = (warns) => (err) => { assert.equal(/may have started/.test(err.message), warns, err.message); assert.equal(Boolean(err.mayHaveStarted), warns); return true; };
+    await assert.rejects(client.postMultipart('/v1/media/upload', form()), lost(false));
+    await assert.rejects(client.post('/v1/uploads/large', {}), lost(false));
+    await assert.rejects(client.postMultipart('/v1/generate/elements', form()), lost(true));
+    t.mock.restoreAll();
+  }
 });
