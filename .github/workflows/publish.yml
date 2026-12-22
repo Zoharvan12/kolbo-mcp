@@ -12,7 +12,8 @@ jobs:
       # SHA-pinned, see the note in ci.yml.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       # malware-scan.yml runs beside this job and cannot stop it. This step can.
-      - run: bash .github/scan-c2.sh
+      # Without a UTF-8 locale its grep -P checks can fail silently and report "clean".
+      - run: LC_ALL=C.UTF-8 bash .github/scan-c2.sh
       - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
         with:
           node-version: 22
