@@ -171,6 +171,11 @@ Desktop (MCP Apps / SEP-1865). Full design: `docs/APPS-DESIGN.md`. Rules:
   After 40s of waiting the job is untracked, so a host that gives up on the call never
   cancels paid work. Video, 3D and Creative Director outlive the window and keep the live
   card. When a read stays unanswered for 30s both cards say so and offer Open in Kolbo.
+- **Per-minute limit (429)**: only the stdio server sits it out once (`waitOnRateLimit`). The
+  hosted connector and hosts that embed the tools get the 429 at once: after a wait the paid job
+  would start when the host has given up on the call, or after a Stop it never passed on. An
+  embedder may turn it on once its Stop aborts the running `callTool`. A read that a card polls,
+  or that only decorates one, passes `{ retry429: false }`. Uploads wait once on every host.
 - **Every result path of a TOOL_WIDGETS tool must attach structuredContent.** The
   generation/transcript widgets also recover completed legacy text-JSON results so a
   host-capability mismatch cannot leave an eternal Preparing card. This is not

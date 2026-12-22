@@ -259,6 +259,8 @@ class KolboClient {
    *   env var. When set, the auth-store 401 refresh path is disabled — the host
    *   owns the key lifecycle.
    * @param {string} [opts.apiBase] Explicit API base URL override.
+   * @param {boolean} [opts.waitOnRateLimit] GET and POST sit out the per-minute limit once
+   *   (see request()). Only for a host that passes the user's Stop on to a running call.
    */
   constructor(opts = {}) {
     this.baseUrl = opts.apiBase ? String(opts.apiBase).replace(/\/$/, '') : resolveApiBase();
@@ -277,9 +279,9 @@ class KolboClient {
         ? opts.allowBrowserLogin
         : !process.env.KOLBO_CALLER_SESSION_ID;
     this._loginPromise = null;
-    // Over the hosted connector the host drops a call after 60s. Submitting later
-    // than that would start a paid generation nobody is waiting for.
-    this._max429WaitS = Math.min(RETRY_429_MAX_WAIT_S, waitWindowMs(opts) / 1000);
+    this._waitOnRateLimit = opts.waitOnRateLimit === true;
+    // Over the hosted connector the host drops a call after 60s: an upload must go out before that.
+    this._maxUploadWaitS = Math.min(RETRY_429_MAX_WAIT_S, waitWindowMs(opts) / 1000);
     this.apiKey = this._explicitKey || this._envKey || this._readAuthStore();
 
     if (!this.apiKey && !this._allowBrowserLogin) {
@@ -350,9 +352,13 @@ class KolboClient {
       }
       return result;
     };
-    // `retry429: false` is for callers with a deadline of their own.
-    if ((method !== 'GET' && method !== 'POST') || requestOptions.retry429 === false) return attempt();
-    return retryOnce429(attempt, this._max429WaitS);
+    // Waiting means a paid job can start up to a minute after the call was made. The hosted
+    // connector has no room for that (its host gives up at 60s, and image and audio calls also
+    // wait for the result), and a host that embeds the tools may not pass on a Stop, so only
+    // the stdio server turns it on. `retry429: false` is for reads that must answer at once:
+    // status checks, and lookups that only decorate a card.
+    const waits = this._waitOnRateLimit && requestOptions.retry429 !== false && (method === 'GET' || method === 'POST');
+    return waits ? retryOnce429(attempt) : attempt();
   }
 
   async _doRequest(method, reqPath, body = null, requestOptions = {}) {
@@ -495,7 +501,7 @@ class KolboClient {
 
   // Uploads are the one thing agents genuinely do in a tight loop (`upload_media`
   // per file), so a batch trips 429 long before the user's patience does. Absorb
-  // exactly one of those, honouring the server's Retry-After, as request() does.
+  // exactly one of those, honouring the server's Retry-After. On for every host.
   async postMultipart(reqPath, formData) {
     return this._multipart('POST', reqPath, formData);
   }
@@ -512,7 +518,7 @@ class KolboClient {
         return this._doMultipart(method, reqPath, formData);
       }
       return result;
-    }, this._max429WaitS);
+    }, this._maxUploadWaitS);
   }
 
   async _doMultipart(method, reqPath, formData) {

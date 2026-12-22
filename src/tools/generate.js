@@ -579,7 +579,7 @@ function registerGenerateTools(server, client, options = {}) {
         // instead of throwing an opaque timeout at the agent.
         if (err && err.timedOut) {
           let partial = null;
-          try { partial = await client.get(cdStatusUrl); } catch (_) { /* ignore */ }
+          try { partial = await client.get(cdStatusUrl, { retry429: false }); } catch (_) { /* ignore */ }
           const doneScenes = (partial?.scenes || []).filter(s => s.status === 'completed').map(s => ({
             scene_number: s.scene_number, title: s.title, image_urls: s.image_urls, video_urls: s.video_urls
           }));
@@ -645,10 +645,10 @@ function registerGenerateTools(server, client, options = {}) {
           // A tracking timeout is not a failed paid generation. Return the
           // latest batch state so the widget can start one new long wait.
           if (!err?.timedOut) throw err;
-          status = await client.get(statusUrl);
+          status = await client.get(statusUrl, { retry429: false });
         }
       } else {
-        status = await client.get(statusUrl);
+        status = await client.get(statusUrl, { retry429: false });
       }
       const scenes = (status.scenes || []).map(s => ({
         scene_number: s.scene_number,
@@ -1652,7 +1652,8 @@ function registerGenerateTools(server, client, options = {}) {
             const result = await pollUntilDone(client, id, { interval: 15000, timeout: windowMs, statusUrl });
             return { generation_id: id, ...result };
           }
-          const result = await client.get(statusUrl);
+          // The live card polls this and calls the host silent after 30s, so never sit out a 429 here.
+          const result = await client.get(statusUrl, { retry429: false });
           return { generation_id: id, ...result };
         } catch (err) {
           if (err.timedOut) {

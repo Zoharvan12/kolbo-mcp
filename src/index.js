@@ -137,6 +137,9 @@ const KOBI_INSTRUCTIONS = [
  *                                 prompt conventions to the replies agents already read
  *                                 (src/context.js). Off by default: Kobi web embeds this server
  *                                 and loads its own memory.
+ * @param {boolean} [opts.waitOnRateLimit] Sit out the per-minute limit once instead of returning
+ *                                 the 429. Off by default: a paid job can then start up to a minute
+ *                                 after the call, so the host must cancel the call on a Stop.
  * @param {string} [opts.host]     'kobi' = running inside the Kobi app: the short instruction
  *                                 block. Anything else gets the full one. stdio reads KOLBO_HOST.
  * @returns {McpServer} a server ready to `.connect(transport)`.
@@ -333,7 +336,7 @@ const RENAMED_TOOLS = {
 };
 
 async function main() {
-  const server = createServer({ allowLocalFiles: true, autoContext: true, host: process.env.KOLBO_HOST });
+  const server = createServer({ allowLocalFiles: true, autoContext: true, waitOnRateLimit: true, host: process.env.KOLBO_HOST });
 
   // Node kills the process on an unhandled rejection / uncaught exception. In a
   // long-lived stdio server that is not a stack trace the user ever sees — the
