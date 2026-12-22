@@ -85,9 +85,12 @@ function esc(s) {
 }
 function el(id) { return document.getElementById(id); }
 // Force-download via the api.kolbo.ai proxy (CDN files open inline otherwise —
-// browsers display images/videos instead of saving them).
+// browsers display images/videos instead of saving them). The proxy serves Kolbo
+// hosts only (kolbo-api mcpConnector/download.js, same list): any other file,
+// like a stock photo, got an error page, so it opens at its own address.
+var PROXY_HOSTS = /^https:\\/\\/((media|media-staging|media-dev|cdn)\\.kolbo\\.ai|kolboai-(production|development|staging)\\.ams3(\\.cdn)?\\.digitaloceanspaces\\.com|kolbo-general-media\\.fra1(\\.cdn)?\\.digitaloceanspaces\\.com)\\//i;
 function downloadUrl(u) {
-  if (!u) return u;
+  if (!PROXY_HOSTS.test(u)) return u;
   return 'https://api.kolbo.ai/mcp/download?url=' + encodeURIComponent(u);
 }
 // Copy from a sandboxed widget iframe. Order: Clipboard API (Kolbo Code
