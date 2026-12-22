@@ -50,3 +50,24 @@ test('F022: a sound that cannot load says so, and Play tries again', () => {
   assert.equal(loads, 1, 'the browser does not fetch a failed file again by itself');
   assert.equal(time.textContent, '0:00');
 });
+
+test('LEFT-F005: Download under a player that failed gives the original, not the preview copy', () => {
+  const { card, box, v } = player({ src: COPY, 'data-master': MASTER });
+  card.context.guardPlayback(v);
+  v.error = { code: 3 }; v.currentSrc = COPY;
+  fire(v, 'error');
+  card.click(box.querySelector('button'));
+  assert.deepEqual(downloaded(card), [MASTER]);
+});
+
+test('LEFT-F005: the same in the full view, for the video that is open now', () => {
+  const card = mountCard(mediaGridWidgetHtml());
+  const list = [{ url: COPY, kind: 'video', cap: 'A', dl: MASTER }, { url: 'https://media.kolbo.ai/b.mp4', kind: 'video', cap: 'B', dl: '' }];
+  card.context.openPeek(COPY, 'video', 'A', { list });
+  const vid = card.$('#peek-video');
+  const fail = () => { vid.error = { code: 4 }; fire(vid, 'error'); card.click(card.$('#peek-stage').querySelector('.k-vnote').querySelector('button')); };
+  fail();
+  card.context.stepPeek(1);
+  fail();
+  assert.deepEqual(downloaded(card), [MASTER, 'https://media.kolbo.ai/b.mp4']);
+});

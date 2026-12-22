@@ -324,6 +324,7 @@ function showPeekItem(time) {
   if (it.kind === 'video') {
     img.removeAttribute('src');
     vid.setAttribute('src', it.url);
+    vid.setAttribute('data-master', it.dl || it.url);
     guardPlayback(vid);
     if (time) vid.addEventListener('loadedmetadata', function () { try { vid.currentTime = time; } catch (e) {} }, { once: true });
     var p = vid.play && vid.play();
@@ -522,7 +523,7 @@ function guardPlayback(v) {
     if (v.getAttribute('data-unplayable') || !v.parentNode) return;
     v.setAttribute('data-unplayable', '1');
     try { v.pause(); } catch (e) {}
-    var url = v.currentSrc || v.getAttribute('src');
+    var url = v.getAttribute('data-master') || v.currentSrc || v.getAttribute('src'); // the original, not the preview copy
     var note = document.createElement('div');
     note.className = 'k-vnote';
     note.innerHTML = '<div class="k-vnote-t"></div><div class="k-vnote-s"></div><button type="button" class="k-btn primary"></button>';
