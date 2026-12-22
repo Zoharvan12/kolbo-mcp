@@ -42,6 +42,10 @@ const BODY = `
 .k-cell-file .k-wave-bars i:not(.on) { background: rgba(255, 255, 255, 0.28); }
 .k-cell-file .k-wave-time { color: rgba(255, 255, 255, 0.8); }
 @media (max-width: 520px) { .k-cell-file .k-wave-time, .k-cell-file .k-wave-bars i:nth-child(even) { display: none; } }
+.k-thumbs .k-thumb { padding: 0; background: none; }
+.k-thumbs .k-thumb:focus-visible { outline: 2px solid var(--brand); outline-offset: 2px; opacity: 1; }
+/* Inside: the canvas and the tiles clip what stands out of them. */
+.k-gen #stage img[role="button"]:focus-visible { outline: 3px solid var(--brand); outline-offset: -3px; }
 </style>
 <div class="k-card k-gen" id="card">
   <div class="k-head">
@@ -1290,7 +1294,7 @@ function tileMediaHTML(kind, url, play, label, poster) {
   if (kind === 'video') return '<video class="k-cell-fill"' + playSrc(play || url, url) + (poster ? ' poster="' + esc(poster) + '"' : '') + ' controls playsinline preload="metadata"></video>';
   if (kind === 'audio') return '<div class="k-cell-fill k-cell-file"><audio src="' + esc(url) + '" controls preload="none"></audio></div>';
   if (kind === '3d') return '<div class="k-cell-fill k-cell-file">' + ICONS.cube + '</div>';
-  return '<img class="k-cell-fill k-peek-hit" src="' + esc(url) + '" alt="" loading="lazy"' + peekAttrs(url, 'image', label) + '>';
+  return '<img class="k-cell-fill k-peek-hit" src="' + esc(url) + '" alt="" loading="lazy"' + OPENS + peekAttrs(url, 'image', label) + '>';
 }
 
 function fillBatchCell(sc, i, g) {
@@ -1339,11 +1343,23 @@ function renderResult(sc) {
   window.kolbo.notifySize();
 }
 
+// A picture that opens full size, and the strip under it, work without a mouse too.
+var OPENS = ' tabindex="0" role="button" aria-label="Open full size"';
+el('stage').addEventListener('keydown', function (e) {
+  if ((e.key !== 'Enter' && e.key !== ' ') || e.target.getAttribute('role') !== 'button') return;
+  e.preventDefault(); // Space scrolls the chat
+  e.target.click();
+});
+function thumbHTML(i, inner, title) {
+  return '<button type="button" class="k-thumb' + (i === selected ? ' active' : '') + '" data-i="' + i + '" aria-pressed="' + (i === selected) + '"' +
+    ' aria-label="Show result ' + (i + 1) + '"' + (title ? ' title="' + esc(title) + '"' : '') + '>' + inner + '</button>';
+}
+
 function renderImages(sc, urls) {
   selected = Math.min(selected, urls.length - 1);
   // If the host CSP still blocks the image, degrade to open-in-browser rows
   // instead of a broken empty viewer.
-  var viewer = '<div class="k-viewer"><img id="main-img" loading="lazy" decoding="async" src="' + esc(urls[selected]) + '" alt="" onerror="window.__imgFail && window.__imgFail()">' + dlBtnHTML(urls[selected]) + '</div>';
+  var viewer = '<div class="k-viewer"><img id="main-img" loading="lazy" decoding="async" src="' + esc(urls[selected]) + '" alt=""' + OPENS + ' onerror="window.__imgFail && window.__imgFail()">' + dlBtnHTML(urls[selected]) + '</div>';
   window.__imgFail = function () {
     var look = displayKind({ urls: urls, tool: state && state.tool, kind: 'image' });
     if (look === 'video') renderVideo(state || { urls: urls }, urls);
@@ -1353,7 +1369,7 @@ function renderImages(sc, urls) {
   var thumbs = '';
   if (urls.length > 1) {
     thumbs = '<div class="k-thumbs">' + urls.map(function (u, i) {
-      return '<div class="k-thumb' + (i === selected ? ' active' : '') + '" data-i="' + i + '"><img src="' + esc(u) + '" alt="" loading="lazy"></div>';
+      return thumbHTML(i, '<img src="' + esc(u) + '" alt="" loading="lazy">');
     }).join('') + '</div>';
   }
   el('stage').innerHTML = viewer + thumbs;
@@ -1369,8 +1385,9 @@ function renderImages(sc, urls) {
       // Keep the viewer's hover download pointing at the newly selected image.
       var dl = el('stage').querySelector('.k-viewer .k-dl');
       if (dl) dl.setAttribute('data-dl', state.urls[selected]);
-      Array.prototype.forEach.call(el('stage').querySelectorAll('.k-thumb'), function (x) { x.classList.remove('active'); });
+      Array.prototype.forEach.call(el('stage').querySelectorAll('.k-thumb'), function (x) { x.classList.remove('active'); x.setAttribute('aria-pressed', 'false'); });
       t.classList.add('active');
+      t.setAttribute('aria-pressed', 'true');
     };
   });
 }
@@ -1719,12 +1736,12 @@ function renderScenes(sc) {
   var it = items[selected];
   var mediaHtml = it.type === 'video'
     ? '<video id="scene-main" src="' + esc(it.url) + '" controls playsinline></video>'
-    : '<img id="scene-main" loading="lazy" decoding="async" src="' + esc(it.url) + '" alt="" style="cursor:zoom-in">';
+    : '<img id="scene-main" loading="lazy" decoding="async" src="' + esc(it.url) + '" alt="" style="cursor:zoom-in"' + OPENS + '>';
   var thumbs = '<div class="k-thumbs">' + items.map(function (t, i) {
     var inner = t.type === 'video'
       ? '<span style="display:flex;align-items:center;justify-content:center;width:100%;height:100%;background:rgba(255,255,255,0.06);font-size:22px">' + ICONS.play + '</span>'
       : '<img src="' + esc(t.url) + '" alt="" loading="lazy">';
-    return '<div class="k-thumb' + (i === selected ? ' active' : '') + '" data-i="' + i + '" title="' + esc(t.label) + '">' + inner + '</div>';
+    return thumbHTML(i, inner, t.label);
   }).join('') + '</div>';
   el('stage').innerHTML =
     '<div class="k-viewer">' + mediaHtml + dlBtnHTML(it.url) + '</div>' +
@@ -1738,7 +1755,14 @@ function renderScenes(sc) {
     };
   }
   Array.prototype.forEach.call(el('stage').querySelectorAll('.k-thumb'), function (t) {
-    t.onclick = function () { selected = +t.getAttribute('data-i'); renderScenes(sc); window.kolbo.notifySize(); };
+    t.onclick = function () {
+      selected = +t.getAttribute('data-i');
+      renderScenes(sc);
+      // The strip was drawn anew: keep the keyboard on the one that was chosen.
+      var on = el('stage').querySelector('.k-thumb.active');
+      if (on) on.focus({ preventScroll: true });
+      window.kolbo.notifySize();
+    };
   });
   renderActions(sc);
 }
