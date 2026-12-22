@@ -143,6 +143,7 @@ const BODY = `
       </div>
       <div class="rv-msg" id="msg"></div>
     </div>
+    <div id="empty" class="k-empty" hidden>Nothing to review here yet.</div>
     <div id="error" class="k-error" hidden>Review unavailable. Ask the agent to try again.</div>
   </div>
 </div>`;
@@ -465,7 +466,10 @@ function render(result) {
   var assets = sc && (Array.isArray(sc.assets) ? sc.assets : (sc.asset ? [sc.asset] : []));
   assets = (assets || []).filter(function (a) { return a && a.id; });
   el('loading').hidden = true;
-  if (!assets.length || (result && result.isError)) { el('main').hidden = true; el('error').hidden = false; window.kolbo.notifySize(); return; }
+  var failed = !!(result && result.isError);
+  var empty = !failed && !assets.length && !!sc && Array.isArray(sc.assets);
+  el('empty').hidden = !empty;
+  if (!assets.length || failed) { el('main').hidden = true; el('error').hidden = empty; window.kolbo.notifySize(); return; }
   el('error').hidden = true; el('main').hidden = false;
   var prev = A() && A().id;
   S.assets = assets;
