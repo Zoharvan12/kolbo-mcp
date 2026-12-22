@@ -28,6 +28,10 @@ const KOLBO_CSS = `
   --brand-soft: rgba(59, 130, 246, 0.16);
   --success: #22c55e;
   --error: #ef4444;
+  /* Words, as opposed to icons, borders and fills: the plain red and green are
+     too pale to read as small text, so each theme has its own shade. */
+  --error-text: #fca5a5;
+  --success-text: #4ade80;
   --warning: #f59e0b;
   --radius-card: 24px;
   --radius-btn: 10px;
@@ -54,6 +58,8 @@ const KOLBO_CSS = `
   --text: #0a0a0c;
   --text-muted: rgba(10, 10, 12, 0.62);
   --text-faint: rgba(10, 10, 12, 0.40);
+  --error-text: #b91c1c;
+  --success-text: #166534;
   --brand-soft: rgba(59, 130, 246, 0.10);
   --specular: inset 0 1px 0 rgba(255, 255, 255, 0.65);
 }
@@ -689,7 +695,7 @@ video::-webkit-media-controls-fullscreen-button { display: none !important; }
 /* ---- Misc ---- */
 .k-error { display: flex; align-items: center; gap: 8px; padding: 10px 12px; border-radius: 12px;
   background: rgba(239, 68, 68, 0.08); border: 1px solid rgba(239, 68, 68, 0.25);
-  color: #fca5a5; font-size: 12px; }
+  color: var(--error-text); font-size: 12px; }
 .k-empty { padding: 22px; text-align: center; color: var(--text-faint); font-size: 12px; }
 .k-footer { display: flex; align-items: center; gap: 6px; padding: 0 14px 10px;
   font-size: 11px; color: var(--text-faint); }

@@ -412,7 +412,7 @@ function rowHtml(it) {
   var right = '';
   if (it.status === 'queued') right = '<span style="color:var(--text-muted)">' + (holdTimer ? 'waiting' : 'queued') + '</span>';
   else if (it.status === 'uploading') right = progressHtml(it);
-  else if (it.status === 'done') right = '<span style="color:#4ade80">' + ICONS.check + ' uploaded</span>';
+  else if (it.status === 'done') right = '<span style="color:var(--success-text)">' + ICONS.check + ' uploaded</span>';
   else if (!it.fatal) right = '<a href="#" data-retry="' + it.id + '" style="font-size:11px">retry</a>';
   // The reason sits under the name: beside it, a phone had no room left for the name.
   var reason = it.status === 'error'

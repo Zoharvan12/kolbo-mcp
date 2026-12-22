@@ -133,7 +133,7 @@ function pagerHTML() {
     '<button class="k-pager-btn" id="page-next" aria-label="Next"' + (wait || (page >= n - 1 && !more) ? ' disabled' : '') + '>' +
       (wait ? '<span class="k-spin"></span>' : ICONS.chevronRight) + '</button>' +
     '</div>' +
-    (loadError ? '<div role="status" style="margin-top:8px;text-align:center;font-size:12px;color:var(--error)">Could not load more. Try again.</div>' : '');
+    (loadError ? '<div role="status" style="margin-top:8px;text-align:center;font-size:12px;color:var(--error-text)">Could not load more. Try again.</div>' : '');
 }
 
 // Redraw the pager alone, so the tiles (and a playing preview) stay as they are.

@@ -104,7 +104,7 @@ const BODY = `
 .rv-pop button:hover { background: var(--surface-2); }
 .rv-spacer { flex: 1; }
 .rv-msg { margin-top: 8px; font-size: 12px; color: var(--text-muted); min-height: 0; }
-.rv-msg.err { color: var(--error); }
+.rv-msg.err { color: var(--error-text); }
 </style>
 <div class="k-card">
   <div class="k-head"><span class="k-title" id="title">Kolbo Review</span><span class="k-logo" id="logo"></span></div>
