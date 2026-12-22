@@ -416,7 +416,7 @@ function rowHtml(it) {
   else if (!it.fatal) right = '<a href="#" data-retry="' + it.id + '" style="font-size:11px">retry</a>';
   // The reason sits under the name: beside it, a phone had no room left for the name.
   var reason = it.status === 'error'
-    ? '<div class="k-error" style="padding:0;border:0;background:none;margin-top:4px">' + ICONS.x + ' <span>' + esc(it.err || 'failed') + '</span></div>' : '';
+    ? '<div class="k-error" style="padding:0;border:0;background:none;margin-top:4px">' + ICONS.x + ' <span dir="auto">' + esc(it.err || 'failed') + '</span></div>' : '';
   // On its way or done: nothing to take back here.
   var remove = it.status === 'queued' || it.status === 'error'
     ? '<button type="button" class="k-btn icon ghost" data-remove="' + it.id + '" aria-label="Remove ' + esc(filenameFor(it)) + '" title="Remove">' + ICONS.x + '</button>' : '';

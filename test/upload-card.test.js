@@ -268,3 +268,10 @@ test('an expired card offers no button that leads nowhere', async () => {
   none.xhrs[0].reply(500, { success: false, error: 'Storage is busy' });
   assert.equal(none.$('#btn-external'), null);
 });
+
+test('a failure reason in Hebrew or Arabic reads in its own direction', () => {
+  const card = open();
+  card.drop([file('a.png')]);
+  card.xhrs[0].reply(500, { success: false, error: 'השרת עמוס.' });
+  assert.equal(card.$('.k-error').querySelector('span').getAttribute('dir'), 'auto');
+});
