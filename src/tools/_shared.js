@@ -790,8 +790,8 @@ async function chipRecords(client, ids, { listPath, onePath, rows, record }) {
 const idList = (ids) => (Array.isArray(ids) ? ids.filter((id) => typeof id === 'string' && id) : []);
 const bareChip = (id) => ({ id, name: id, thumbnail: null });
 
-function dnaThumb(row) {
-  if (!row || typeof row !== 'object') return null;
+/** The full picture: the sheet, else the first still. */
+function dnaPicture(row) {
   const first = Array.isArray(row.images) ? row.images[0] : null;
   return row.sheet_url
     || row.thumbnail_url
@@ -810,7 +810,9 @@ function dnaChip(row, fallbackId) {
     .map((i) => (typeof i === 'string' ? i : i && i.url))
     .filter((u) => typeof u === 'string' && u);
   const images = [...new Set([row.sheet_url || row.characterSheet, ...stills].filter(Boolean))].slice(0, 5);
-  return { id, name: row.name || id, thumbnail: dnaThumb(row), images };
+  const url = dnaPicture(row);
+  // The small copy is of the first still, for faces drawn at 14px; `url` is for the full view.
+  return { id, name: row.name || id, thumbnail: row.thumbnail_small_url || url, url, images };
 }
 
 /**
