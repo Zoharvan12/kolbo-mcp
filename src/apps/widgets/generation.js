@@ -235,6 +235,7 @@ function setCanvasRatio(ar) {
 }
 function boot(sc) {
   if (!sc) return;
+  if (sc.widget === 'plans') return renderOutOfCredits(sc);
   setCanvasRatio(sc.settings && sc.settings.aspect_ratio);
   if (isListPayload(sc, sc.tool)) return renderList(sc);
   sc = liveFromStatus(sc);
@@ -1591,6 +1592,19 @@ function renderError(msg) {
   window.kolbo.notifySize();
 }
 
+// Out of credits. The server answers with the plans payload, but apps mount the card
+// the TOOL declares, which is this one: without this it span on Generating forever.
+function renderOutOfCredits(sc) {
+  state = sc;
+  setPhaseChip('Out of credits', false);
+  var why = String(sc.error || 'Your account does not have enough Kolbo credits.').replace(/\\s*\\[[A-Z_]+\\]/g, '');
+  el('stage').innerHTML = '<div class="k-error">' + ICONS.warn + ' ' + esc(why + ' Nothing was generated or charged.') + '</div>';
+  var url = sc.pack_url || sc.pricing_url;
+  el('actions').innerHTML = url ? '<button class="k-btn primary" id="credits-btn">Get credits ' + ICONS.open + '</button>' : '';
+  bind('credits-btn', function () { window.kolbo.openLink(url); });
+  window.kolbo.notifySize();
+}
+
 function renderTrackingIssue(msg) {
   clearTimeout(pollTimer);
   setPhaseChip('Tracking paused', false);
@@ -1617,7 +1631,7 @@ function setPhaseChip(text, spinning) {
   var c = el('phase-chip');
   if (!text) { c.style.display = 'none'; return; }
   c.style.display = '';
-  c.setAttribute('data-bad', /fail/i.test(text) ? '1' : '');
+  c.setAttribute('data-bad', /fail|out of/i.test(text) ? '1' : '');
   c.innerHTML = (spinning ? '<span class="k-spin"></span>' : '') + esc(text);
 }
 
