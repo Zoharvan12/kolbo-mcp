@@ -31,8 +31,15 @@ function registerPresetTools(server, client, options = {}) {
       }
       const lookup = Boolean(search);
       // Full catalog measured 632,919 chars. A named lookup should return a handful of rows.
-      const text = compactList(presets, {
-        fields: ['id', 'name', 'category', 'type', 'description'],
+      // Kolbo Code draws its card from this text, so a browse carries the picture and the
+      // sound preview under the names the grid reads. A lookup is for the agent only.
+      const rows = lookup ? presets : presets.map((p) => ({
+        ...p,
+        thumbnail: p.thumbnail_url || p.thumbnail,
+        ...(p.audio_url ? { media_type: 'audio', preview_audio: p.audio_url } : {}),
+      }));
+      const text = compactList(rows, {
+        fields: ['id', 'name', 'category', 'type', 'description', ...(lookup ? [] : ['thumbnail', 'media_type', 'preview_audio'])],
         cap: lookup ? 8 : 12,
         total: result.count || presets.length,
         extra: {
@@ -52,7 +59,7 @@ function registerPresetTools(server, client, options = {}) {
       // the ids, total and note the agent needs.
       const total = search && !result.search ? presets.length : (result.count || presets.length);
       return uiResult(UI.mediaGrid, text, {
-        widget: 'mediaGrid',
+        widget: 'media-grid',
         title: 'Presets' + (type ? ' — ' + type : ''),
         items: presets.slice(0, lookup ? 8 : 300).map(p => ({
           id: p.id,
