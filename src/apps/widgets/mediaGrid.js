@@ -88,7 +88,7 @@ function render() {
   // Some tools send the loaded count, or 0, when the real total is unknown: no count then.
   var known = state.total != null && state.total >= items.length + (hasMore() ? 1 : 0);
   el('count-chip').style.display = known ? '' : 'none';
-  el('count-chip').textContent = state.total + ' results';
+  el('count-chip').textContent = Number(state.total).toLocaleString('en-US') + (Number(state.total) === 1 ? ' result' : ' results');
   if (!items.length) {
     el('stage').classList.add('k-empty');
     el('stage').innerHTML = 'No results';
