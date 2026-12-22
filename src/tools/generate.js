@@ -157,6 +157,18 @@ function mediaKind(url) {
   return 'image';
 }
 
+// What a finished job holds beyond its media files (kolbo-api sdk/controller.js
+// extractResult). Card hosts hand the model structuredContent only, so a key left out
+// there is lost to it. Flat keys, never `result`: a live card would read that instead.
+const RESULT_EXTRAS = [
+  'warning', 'speaker_face_rejected', 'download_url', 'subtitles_url', 'source_subtitles_url',
+  'lyrics', 'song_id', 'midi_data', 'wav_url', 'video_url', 'persona_voice_id',
+  'files', 'rigging', 'animation', 'texture_files',
+  'content', 'image_urls', 'video_urls', 'audio_urls',
+];
+const TRANSCRIPT_KEYS = ['text', 'srt_url', 'txt_url', 'word_by_word_srt_url', 'audio_url'];
+const present = (o, keys) => Object.fromEntries(keys.filter((k) => o && o[k] != null && o[k] !== '').map((k) => [k, o[k]]));
+
 // The speech settings the API says it APPLIED (status result, kolbo-api
 // sdk/controller.js extractResult). Keys are always present (null = not
 // applied) so the card prefers these over what the caller asked for; only a
@@ -1751,7 +1763,7 @@ function registerGenerateTools(server, client, options = {}) {
         const extraContent = options.asyncGenerations && done && mediaKind(urls[0]) === 'image'
           ? await inlineImageBlocks(urls, { enabled: inlineImages, maxCount: 1, maxBytes: 512 * 1024, fetchTimeoutMs: 3000 })
           : undefined;
-        return uiCompleted({
+        const out = await uiCompleted({
           tool: 'get_generation_status', kind: done ? mediaKind(urls[0]) : 'status', client,
           // The model that ACTUALLY ran. A single-id check resolves one
           // generation, so 'Generations' here overwrote the real model name on
@@ -1817,16 +1829,18 @@ function registerGenerateTools(server, client, options = {}) {
             playback_urls: playbackFor(res.urls, res.urls, res.playback_urls),
           }],
         }, singleText, extraContent);
+        Object.assign(out.structuredContent, present(res, RESULT_EXTRAS), present(single, ['failure', '_hint']));
+        return out;
       }
 
-      const text = JSON.stringify({
+      const summary = {
         all_done: pending.length === 0,
         completed: results.filter(r => r.state === 'completed').length,
         failed: results.filter(r => r.state === 'failed' || r.state === 'cancelled').length,
         still_processing: pending.map(r => r.generation_id),
         _hint: pending.length === 0 ? doneHint : pendingHint,
-        generations: results
-      }, null, 2);
+      };
+      const text = JSON.stringify({ ...summary, generations: results }, null, 2);
 
       // Checking SEVERAL ids in one call — the "run N generations in parallel,
       // then check on all of them" pattern — is the one shape hasGeneratedOutput
@@ -1865,7 +1879,7 @@ function registerGenerateTools(server, client, options = {}) {
       const extraContent = options.asyncGenerations
         ? await inlineImageBlocks(completedImageUrls, { enabled: inlineImages, maxCount: 1, maxBytes: 512 * 1024, fetchTimeoutMs: 3000 })
         : undefined;
-      return uiCompleted({
+      const out = await uiCompleted({
         tool: 'get_generation_status', kind: 'status', client,
         model: modelsRan.length === 1 ? modelsRan[0] : 'Generations',
         gen: {
@@ -1892,9 +1906,13 @@ function registerGenerateTools(server, client, options = {}) {
             credits_used: creditFields(r).credits_used,
             model: res.model, model_name: res.model_name, model_icon: res.model_icon,
             reference_images: res.reference_images,
+            ...present(res, [...TRANSCRIPT_KEYS, ...RESULT_EXTRAS]),
+            ...present(r, ['failure']),
           };
         }),
       }, text, extraContent);
+      Object.assign(out.structuredContent, summary);
+      return out;
     }
   );
 
