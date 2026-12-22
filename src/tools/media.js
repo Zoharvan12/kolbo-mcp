@@ -675,7 +675,7 @@ function registerMediaTools(server, client, options = {}) {
   // ─── move_media ────────────────────────────────────────────
   server.tool(
     'move_media',
-    'Move a media item to a different project. Caller must own the item AND have access to the target project. Items in shared projects from other members cannot be moved by you. Use this when the user says "move this to project X" or wants to reorganize.',
+    'Move a media item to a different project. Needs edit access to the target project and to the project the item is in (for an item in no project: be its owner). A teammate\'s item in a shared project you can edit can be moved. Use this when the user says "move this to project X" or wants to reorganize.',
     {
       media_id: z.string().describe('MediaLibraryItem id to move.'),
       project_id: z.string().describe('Target project id (use `list_projects` to discover ids).')
@@ -731,9 +731,9 @@ function registerMediaTools(server, client, options = {}) {
   // ─── bulk_move_media ───────────────────────────────────────
   server.tool(
     'bulk_move_media',
-    'Move up to 1000 media items to a different project in a single call. Caller must own ALL items AND have access to the target project — if any item isn\'t owned by the caller, the entire operation is rejected (atomic).',
+    'Move up to 500 media items to a different project in a single call. Needs edit access to the target project and to the project each item is in (for items in no project: be their owner). Items that cannot move are skipped and listed in `rejected` with a reason, the rest still move; tell the user when `skipped_count` is above 0.',
     {
-      media_ids: z.array(z.string()).describe('Array of MediaLibraryItem ids to move. Up to 1000.'),
+      media_ids: z.array(z.string()).describe('Array of MediaLibraryItem ids to move. Up to 500 per call; split a larger set into several calls.'),
       project_id: z.string().describe('Target project id.')
     },
     async ({ media_ids, project_id }) => {
@@ -745,7 +745,7 @@ function registerMediaTools(server, client, options = {}) {
   // ─── move_folder_contents ──────────────────────────────────
   server.tool(
     'move_folder_contents',
-    'Move every media item inside a folder to a different project. Caller must own ALL items in the folder AND have access to the target project. Shared folder members cannot use this — only the item owner can move items between projects.',
+    'Move every media item inside a folder to a different project. Needs access to the folder, plus edit access to the target project and to the project each item is in (for items in no project: be their owner). Items that cannot move are skipped, the rest still move; tell the user when `skipped_count` is above 0.',
     {
       folder_id: z.string().describe('Folder id whose contents will be moved.'),
       project_id: z.string().describe('Target project id.')
