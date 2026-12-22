@@ -71,3 +71,46 @@ test('a font that cannot be prepared says why, and a queue that never moves stop
   assert.ok(stuck.names('callTool').length < 100);
   assert.match(stuck.text('status'), /Tell the assistant/);
 });
+
+const locked = (card) => [card.el('font').disabled, card.el('external').disabled];
+
+test('a broken connection or a broken answer reads as plain words with a next step', async () => {
+  const next = 'The upload did not finish. Ask the assistant for a new font upload card.';
+  for (const fetch of [() => Promise.reject(new TypeError('Failed to fetch')), json(502, '<html>Bad gateway</html>')]) {
+    const card = open({ fetch });
+    await pick(card);
+    assert.equal(card.text('status'), next);
+    assert.deepEqual(locked(card), [true, true], 'the one-use ticket may be spent, so another try here would only fail');
+  }
+  const full = open({ fetch: json(429, { success: false, error: 'Font upload limit reached; remove unused fonts' }) });
+  await pick(full);
+  assert.equal(full.text('status'), 'Font upload limit reached; remove unused fonts. Ask the assistant for a new font upload card.');
+});
+
+test('a card that could not be prepared says why at once', () => {
+  const failed = open({ result: { isError: true, content: [{ type: 'text', text: 'Finish an existing upload before requesting another ticket' }] } });
+  assert.equal(failed.text('status'), 'Finish an existing upload before requesting another ticket');
+  assert.deepEqual(locked(failed), [true, true]);
+
+  // Some apps give the card only the text of the result.
+  const textOnly = open({ result: { content: [{ type: 'text', text: 'Choose a font in the upload card.' }] } });
+  assert.match(textOnly.text('status'), /could not be prepared/);
+
+  // Still running: nothing to say yet, and the real result opens the card.
+  const early = open({ result: { content: [{ type: 'text', text: '' }] } });
+  assert.equal(early.text('status'), '');
+  assert.deepEqual(locked(early), [false, false]);
+});
+
+test('an expired card says what to do, a wrong file can be corrected, and the browser route keeps the card open', async () => {
+  const card = open();
+  await pick(card, file('notes.txt'));
+  assert.match(card.text('status'), /OTF, TTF or WOFF2/);
+  await card.click('#external');
+  assert.match(card.names('openLink')[0][0], /upload-ui#ticket=/);
+  assert.deepEqual(locked(card), [false, false]);
+  await card.tick(700000);
+  await pick(card);
+  assert.equal(card.text('status'), 'This upload window expired. Ask the assistant for a new font upload card.');
+  assert.equal(card.names('fetch').length, 0);
+});

@@ -48,43 +48,54 @@ async function follow(data, name) {
   say('Uploaded to My Fonts. Tell the assistant so it can check when the font is ready.');
   offer('I uploaded the font "' + name + '" to My Fonts.' + (id ? ' Check get_font_upload_status with upload_id ' + id + ' until it is ready.' : ''));
 }
-window.kolbo.onToolResult(function(result) { state = result.structuredContent || structured(result); });
+function lock(on) { el('font').disabled = on; el('external').disabled = on; }
+window.kolbo.onToolResult(function(result) {
+  var sc = result.structuredContent || structured(result);
+  if (state) return;
+  if (sc && sc.upload_url) { state = sc; lock(false); return say(''); }
+  // No ticket: an error, or an app that gives the card only the result's text.
+  var text = ((result.content || []).filter(function(c) { return c.type === 'text'; })[0] || {}).text;
+  if (!text) return;
+  lock(true);
+  say(result.isError ? text.slice(0, 300) : 'This upload card could not be prepared. Ask the assistant to upload the font another way.');
+});
 function endpoint() {
-  if (!state) throw new Error('Waiting for upload ticket.');
-  var url = new URL(state.upload_url);
-  if (url.protocol !== 'https:' || !['api.kolbo.ai','upload-api.kolbo.ai'].includes(url.host) || url.pathname !== '/api/v1/fonts/ticket-upload' || url.search || url.hash || url.username || url.password) throw new Error('Unsupported font upload endpoint. Use a shell upload ticket instead.');
-  if (!Number.isFinite(Date.parse(state.expires_at)) || Date.now() >= Date.parse(state.expires_at)) throw new Error('Ticket expired. Open a new font upload card.');
-  if (!/^[A-Za-z0-9_-]{43}$/.test(state.token)) throw new Error('Invalid upload ticket. Open a new card.');
+  if (!state) throw new Error('This card is still loading. Try again in a moment.');
+  var url = {};
+  try { url = new URL(state.upload_url); } catch(error) {}
+  if (url.protocol !== 'https:' || !['api.kolbo.ai','upload-api.kolbo.ai'].includes(url.host) || url.pathname !== '/api/v1/fonts/ticket-upload' || url.search || url.hash || url.username || url.password) throw new Error('This card cannot upload from here. Ask the assistant to upload the font another way.');
+  if (!Number.isFinite(Date.parse(state.expires_at)) || Date.now() >= Date.parse(state.expires_at)) throw new Error(askAgain('This upload window expired'));
+  if (!/^[A-Za-z0-9_-]{43}$/.test(state.token)) throw new Error(askAgain('This upload card is not valid'));
   return url;
 }
-el('external').onclick = async function() {
+el('external').onclick = function() {
   try {
     var url = endpoint();
     url.pathname = '/api/v1/fonts/upload-ui';
     url.hash = 'ticket=' + encodeURIComponent(state.token);
-    await window.kolbo.openLink(url.href);
-    el('font').disabled = true;
-    this.disabled = true;
-    el('status').textContent = 'After uploading in the browser, return with the preparation ID shown there.';
-  } catch(error) { el('status').textContent = error.message; }
+    say('After uploading in the browser, come back and give the assistant the preparation ID shown there.');
+    window.kolbo.openLink(url.href).catch(function() { say('This app could not open the browser page. Choose the font here instead.'); });
+  } catch(error) { say(error.message); }
 };
 el('font').onchange = async function() {
-  var file = this.files[0];
-  if (!file || !state) return;
-  if (!/\\.(otf|ttf|woff2)$/i.test(file.name) || file.size > 5242880 || !file.size) { el('status').textContent = 'Choose a font up to 5 MiB.'; return; }
-  this.disabled = true;
-  el('external').disabled = true;
-  el('status').textContent = 'Uploading font…';
+  var file = this.files[0], url, response, result;
+  if (!file) return;
+  this.value = '';
+  if (!/\\.(otf|ttf|woff2)$/i.test(file.name) || file.size > 5242880 || !file.size) return say('Choose one OTF, TTF or WOFF2 font up to 5 MiB.');
+  try { url = endpoint(); } catch(error) { return say(error.message); }
+  // Never unlocked again: the server spends the one-use ticket before it reads
+  // the file, so a second try from this card would only be refused.
+  lock(true);
+  say('Uploading font…');
   try {
-    var url = endpoint();
     var body = new FormData(); body.append('file', file);
-    var response = await fetch(url.href, {method:'POST',headers:{Authorization:'Bearer '+state.token},body:body,credentials:'omit',redirect:'error',signal:AbortSignal.timeout(65000)});
-    var result = await response.json();
-    if (!response.ok) throw new Error(typeof result.error === 'string' ? result.error : 'Upload failed. Open a new font upload card to retry.');
-    note('Font uploaded to My Fonts. Poll get_font_upload_status before generating: '+JSON.stringify(result.data));
-    follow(result.data, file.name);
-  } catch(error) { el('status').textContent = error.message; }
-  window.kolbo.notifySize();
+    response = await fetch(url.href, {method:'POST',headers:{Authorization:'Bearer '+state.token},body:body,credentials:'omit',redirect:'error',signal:AbortSignal.timeout(65000)});
+    result = await response.json();
+  } catch(error) {} // dropped connection, timeout or an error page: its text helps nobody
+  if (!response || !response.ok) return say(askAgain(result && typeof result.error === 'string' ? result.error : 'The upload did not finish'));
+  var data = result && result.data;
+  note('Font uploaded to My Fonts. Poll get_font_upload_status before generating: '+JSON.stringify(data));
+  follow(data, file.name);
 };` });
 }
 module.exports = { fontUploadWidgetHtml };
