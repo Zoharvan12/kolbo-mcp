@@ -459,11 +459,11 @@ function syncCompose() {
 }
 
 function post() {
-  var body = el('ta').value.trim(); var a = A();
+  var body = el('ta').value.trim(); var a = A(); var replyTo = S.replyTo;
   if (!body || S.busy) return;
   S.busy = true; syncCompose(); setPlaying(false);
   var p;
-  if (S.replyTo) p = call('reply_review_comment', { note_id: S.replyTo, body: body });
+  if (replyTo) p = call('reply_review_comment', { note_id: replyTo, body: body });
   else {
     var args = { asset_id: a.id, body: body };
     if (!el('vid').hidden) {
@@ -477,10 +477,16 @@ function post() {
     var c = sc.comment;
     // Without the other notes on hand, one note would pass for the full list.
     if (c && S.comments[a.id]) {
-      if (S.replyTo && !c.parent_note_id) c.parent_note_id = S.replyTo;
+      if (replyTo && !c.parent_note_id) c.parent_note_id = replyTo;
       S.comments[a.id].push(c);
     } else loadComments(a.id, true);
-    el('ta').value = ''; S.replyTo = null; setRange(null);
+    // The user may have moved on while it was saved: only the posted text goes, wherever it is now.
+    var draft = S.drafts[a.id];
+    if (A().id !== a.id) { if (draft && draft.text.trim() === body) S.drafts[a.id] = null; }
+    else if (el('ta').value.trim() === body) {
+      el('ta').value = ''; setRange(null);
+      if (S.replyTo === replyTo) S.replyTo = null;
+    }
     if (S.filter === 'resolved') setFilter('open');
     msg(S.comments[a.id] ? '' : 'Note posted.'); renderNotes(); renderStrip();
   }).catch(function (e) { msg('Note not saved: ' + e.message, true); })
