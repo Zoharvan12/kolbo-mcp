@@ -103,6 +103,7 @@ kolbo-code/packages/opencode/skills/kolbo/
 
 **What to update when you change a tool:**
 - New tool → its guide is required: `check-skill-tools.js` fails the release when any tool in `tool-contract.json` is not named in backticks, by its exact name, somewhere in the skill (a `*_social_*` family pattern does not count). Write the guide in kolbo-code (the canonical tree). Merge this repo's code first, without a version bump, then the guide: the skill sync releases both together.
+- The same script stops a release when `skill/` or `skills/` holds a private path, a 24-character id, a skill that does not ship, "not released" beside a live tool, a `SKILL.md` over 48 KB, or a `kolbo` / `video-production` description without the users' words in its first 400 characters. Fix the text in kolbo-code.
 - New tool, new optional arg, or routing change → add a row to `SKILL.md`'s tool inventory + (if relevant) a row to the routing index pointing at the right `references/*.md`. Bump `references/models/*.md` or `references/workflows/*.md` content if the new behavior changes prompt rules or workflow shape.
 - Tool description tweak only → no skill change needed (the description ships from the MCP server itself).
 - New backend-only capability that needs a brand-new use case (e.g. a dedicated marketing-ad endpoint) → add a new `references/workflows/<name>.md` AND a row in SKILL.md's routing index.
