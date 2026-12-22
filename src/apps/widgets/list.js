@@ -117,10 +117,12 @@ function fetchNextPage(btn) {
       return;
     }
     if (!more.length) { state.next_args = undefined; render(); return; }
+    var had = state.items.length;
     state.items = state.items.concat(more);
     state.next_args = sc.next_args;
     if (sc.total != null) state.total = sc.total;
-    page = page + 1;
+    // The view with the first new row; page + 1 skipped rows when the last view was partly full.
+    page = Math.floor(had / PAGE);
     render();
   }).catch(function () { btn.disabled = false; btn.innerHTML = ICONS.chevronRight; btn.title = 'Could not load more — try again'; });
 }

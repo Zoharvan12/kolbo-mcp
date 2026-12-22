@@ -303,13 +303,16 @@ function fetchNextPage(btn) {
       render();
       return;
     }
+    var had = (state.items || []).length;
     state.items = (state.items || []).concat(more);
     state.page = (sc && sc.page) || nextPage;
     // The next page's args come from THIS response; none means this was the last page.
     state.next_args = sc && sc.next_args;
     if (sc && sc.total != null && sc.total >= 0) state.total = sc.total;
     state.has_next = sc && typeof sc.has_next === 'boolean' ? sc.has_next : undefined;
-    page = page + 1;
+    // The view with the first new item, not simply the next view: a fetched page rarely ends
+    // where a view does (50 items, 12 per view), and page + 1 skipped the rest of that view.
+    page = Math.floor(had / pageSize());
     render();
   }).catch(function () {
     btn.disabled = false;
