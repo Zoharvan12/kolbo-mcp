@@ -47,3 +47,17 @@ test('an API refusal sent with status 200 is not mistaken for a cut-off answer',
   await assert.rejects(call(...['generate_video', JOBS[0][2]]), /Generation not found/);
   assert.equal(calls.filter((c) => /status$/.test(c.path)).length, 1);
 });
+
+test('generate_creative_director: an error that ends the wait names the set and the tool that reads it', async (t) => {
+  const { call } = realServer(t, {
+    'GET /v1/models': { models: [] },
+    'POST /v1/generate/creative-director': { success: true, generation_id: 'set1', poll_interval_hint: 0.001 },
+    'GET /v1/generate/creative-director/set1/status': { status: 401, body: { message: 'Sign in again.', tokenExpired: true } },
+  });
+  await assert.rejects(call('generate_creative_director', { prompt: 'a red boat', scene_count: 2 }), (err) => {
+    assert.match(err.message, /^Set set1 was submitted and may still be running: call get_creative_director_status/);
+    assert.match(err.message, /do not run this tool again/);
+    assert.match(err.message, /\[KOLBO_AUTH_EXPIRED\]$/);
+    return true;
+  });
+});

@@ -634,6 +634,10 @@ function registerGenerateTools(server, client, options = {}) {
             _hint: `Still running after the poll window. Call get_creative_director_status with generation_id="${gen.generation_id}" to keep checking until state="completed" — do NOT re-run generate_creative_director.`
           }, null, 2) }] };
         }
+        // Only the check failed; the set is paid. Same rule as pollOrTimedOut.
+        if (err && err.name !== 'GenerationFailedError' && err.name !== 'AbortError') {
+          err.message = `Set ${gen.generation_id} was submitted and may still be running: call get_creative_director_status with that id, do not run this tool again. ${err.message}`;
+        }
         throw err;
       }
 
@@ -662,10 +666,14 @@ function registerGenerateTools(server, client, options = {}) {
     }
   );
 
-  // After a Stop the API leaves the scenes it never finished on "processing": those are cancelled.
-  const setScenes = (status) => (status.scenes || []).map(s => ({
+  // When a set is stopped or fails, the API leaves the scenes it never finished on
+  // "processing" or "pending". Nothing will finish them any more: they ended with the set.
+  const endScenes = (status) => (status.scenes || []).map(s => (
+    !['cancelled', 'failed'].includes(status.state) || ['completed', 'failed'].includes(s.status) ? s
+      : { ...s, status: status.state, ...(status.state === 'failed' && !s.error ? { error: failureReason(status) } : {}) }));
+  const setScenes = (status) => endScenes(status).map(s => ({
     scene_number: s.scene_number,
-    status: status.state === 'cancelled' && s.status !== 'completed' && s.status !== 'failed' ? 'cancelled' : s.status,
+    status: s.status,
     title: s.title,
     image_urls: s.image_urls || null,
     video_urls: s.video_urls || null,
@@ -696,7 +704,9 @@ function registerGenerateTools(server, client, options = {}) {
       count: scenes.length,
       scenes,
       credits_used: creditFields(status).credits_used,
-      items: sceneTiles(scenes, (s) => generation_id + '-' + s.scene_number),
+      // Stopped while the scenes were still being planned: there is none to draw, but the set did end.
+      items: !scenes.length && status.state === 'cancelled' ? [{ id: generation_id, state: 'cancelled' }]
+        : sceneTiles(scenes, (s) => generation_id + '-' + s.scene_number),
     }, text);
   };
 
@@ -1717,7 +1727,10 @@ function registerGenerateTools(server, client, options = {}) {
         const statusUrl = `/v1/generate/${encodeURIComponent(id)}/status?include=request`;
         const read = async (url) => {
           const answer = await client.get(url);
-          if (answer && Array.isArray(answer.scenes)) sets[id] = answer;
+          if (answer && Array.isArray(answer.scenes)) {
+            answer.scenes = endScenes(answer);
+            sets[id] = answer;
+          }
           return answer;
         };
         try {
@@ -1869,6 +1882,7 @@ function registerGenerateTools(server, client, options = {}) {
           credits_used: creditFields(single).credits_used,
           items: [{
             id: single.generation_id,
+            type: single.type,
             state: single.state,
             error: ['failed', 'unknown'].includes(single.state) ? single.error : undefined,
             http_status: checkFailures[single.generation_id],
@@ -1942,6 +1956,7 @@ function registerGenerateTools(server, client, options = {}) {
           const res = r.result || {};
           const item = {
             id: r.generation_id,
+            type: r.type,
             state: r.state,
             error: ['failed', 'unknown'].includes(r.state) ? r.error : undefined,
             http_status: checkFailures[r.generation_id],
