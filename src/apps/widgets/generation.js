@@ -1039,13 +1039,14 @@ function poll(sc) {
       renderResult(done);
       // Let the model know the outcome without it having to poll.
       try {
-        var completedUrls = (done.urls || []).slice();
+        var completedUrls = (done.urls || []).slice(), lost = '';
         (done.scenes || []).forEach(function (scene) {
+          if (scene.status === 'failed') lost += '\\nScene ' + scene.scene_number + ' failed: ' + (scene.error || 'no reason given');
           completedUrls = completedUrls.concat(scene.image_urls || [], scene.video_urls || []);
         });
         window.kolbo.updateModelContext(
           'Generation ' + (sc.generation_id || '') + ' completed (' + (sc.tool || '') + ').' +
-          '\\nOutput URLs:\\n' + completedUrls.join('\\n') +
+          '\\nOutput URLs:\\n' + completedUrls.join('\\n') + lost +
           (done.credits_used != null ? '\\nCredits used: ' + done.credits_used : ''));
       } catch (e) {}
     } else if (stateName === 'failed' || stateName === 'error' || stateName === 'cancelled') {

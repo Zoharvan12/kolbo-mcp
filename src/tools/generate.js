@@ -5,7 +5,7 @@
 
 const { z } = require('zod');
 const FormData = require('form-data');
-const { pollUntilDone, waitWindowMs } = require('../polling');
+const { pollUntilDone, waitWindowMs, failureReason } = require('../polling');
 const { resolveToBuffer, pollOrTimedOut, INLINE_WAIT_MS, creditFields, projectIdField, sessionIdField, inlineImageBlocks, linkFields, uiGenerating, asyncGenerating, uiCompleted, appsEnabled } = require('./_shared');
 const { ownedUrl } = require('./owned-url');
 const { UI, uiResult, canonicalModelId, assertModelSupportsType, modelInfo, voiceInfo, resolveCatalogAspectRatio } = require('../apps');
@@ -604,10 +604,14 @@ function registerGenerateTools(server, client, options = {}) {
           image_urls: s.image_urls,
           video_urls: s.video_urls
         }));
+      const failedScenes = (result.scenes || [])
+        .filter(s => s.status === 'failed')
+        .map(s => ({ scene_number: s.scene_number, title: s.title, error: s.error }));
 
       const cdText = JSON.stringify({
         ...creditFields(result),
         scenes,
+        ...(failedScenes.length ? { failed_scenes: failedScenes } : {}),
         total_scenes: result.scenes?.length || 0,
         completed_scenes: scenes.length,
         _followup_hint: 'Each scene is a separate asset. If the user asks to edit one scene, find that scene by scene_number/title and pass its image_urls[0] (or video_urls[0]) to generate_image_edit / image_tools / video_tools / generate_video_from_video. Do NOT re-run generate_creative_director unless the user explicitly wants a brand-new set.'
@@ -643,8 +647,9 @@ function registerGenerateTools(server, client, options = {}) {
           });
         } catch (err) {
           // A tracking timeout is not a failed paid generation. Return the
-          // latest batch state so the widget can start one new long wait.
-          if (!err?.timedOut) throw err;
+          // latest batch state so the widget can start one new long wait. A failed or
+          // cancelled batch is an answer too: read it back with its per-scene reasons.
+          if (!err?.timedOut && err?.name !== 'GenerationFailedError') throw err;
           status = await client.get(statusUrl);
         }
       } else {
@@ -655,12 +660,15 @@ function registerGenerateTools(server, client, options = {}) {
         status: s.status,
         title: s.title,
         image_urls: s.image_urls || null,
-        video_urls: s.video_urls || null
+        video_urls: s.video_urls || null,
+        ...(s.error ? { error: s.error } : {})
       }));
+      const error = status.state === 'failed' ? failureReason(status) : undefined;
       const completed = scenes.filter(s => s.status === 'completed').length;
       const text = JSON.stringify({
         ...creditFields(status),
         state: status.state,
+        ...(error ? { error } : {}),
         generation_id,
         progress: status.progress,
         scenes,
@@ -668,6 +676,8 @@ function registerGenerateTools(server, client, options = {}) {
         completed_scenes: completed,
         _hint: status.state === 'completed'
           ? 'All scenes terminal. Every completed scene\'s image_urls/video_urls are final.'
+          : status.state === 'failed' || status.state === 'cancelled'
+          ? `FINAL: this batch ${status.state === 'failed' ? 'failed. Tell the user why (see error)' : 'was cancelled'}. Do not check it again. Any completed scene's image_urls/video_urls are still valid.`
           : `Still running — not a failure. Each wait=true call blocks for at most ~${WAIT_WINDOW_S}s, and a video batch routinely outlasts several windows, so call get_creative_director_status again with wait=true and keep going until state is terminal. Scenes that already carry image_urls/video_urls are done; never re-run generate_creative_director.`
       }, null, 2);
       // Same text-only gap as get_generation_status/pollBatch, called out in
@@ -682,13 +692,13 @@ function registerGenerateTools(server, client, options = {}) {
         // The live card polls this tool and reads the batch state from here. Without
         // it the first check, taken before any scene exists, looked finished.
         state: status.state,
-        error: status.state === 'failed' ? status.error : undefined,
+        error,
         count: scenes.length,
         scenes,
         credits_used: creditFields(status).credits_used,
         // One tile per output: a scene can hold several images.
         items: scenes.flatMap(s => {
-          const tile = { id: generation_id + '-' + s.scene_number, state: s.status, title: s.title || ('Scene ' + s.scene_number) };
+          const tile = { id: generation_id + '-' + s.scene_number, state: s.status, error: s.error, title: s.title || ('Scene ' + s.scene_number) };
           const media = [...(s.image_urls || []), ...(s.video_urls || [])];
           return media.length ? media.map((url) => ({ ...tile, url })) : [tile];
         }),
