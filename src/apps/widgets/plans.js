@@ -62,7 +62,7 @@ el('kolbo-link').onclick = function (e) { e.preventDefault(); window.kolbo.openL
 el('logo').onclick = function (e) { e.stopPropagation(); window.kolbo.openLink(homeUrl()); };
 
 function pricingUrl() {
-  return (state && state.pricing_url) || 'https://app.kolbo.ai/pricing';
+  return (state && state.pricing_url) || 'https://app.kolbo.ai/pricing?upgrade_entry=mcp_plans_card';
 }
 function packUrl() { return (state && state.pack_url) || pricingUrl(); }
 function money(v, currency) {
@@ -158,10 +158,15 @@ function renderActions() {
   el('btn-pricing').onclick = function () { window.kolbo.openLink(pricingUrl()); };
 }
 
-window.kolbo.onToolResult(function (result) {
+function onResult(result) {
   var sc = result.structuredContent || structured(result);
-  if (sc) boot(sc);
-});
+  if (sc && (sc.widget === 'plans' || !result.isError)) return boot(sc);
+  if (state) return;
+  el('stage').innerHTML = '<div class="k-empty">Plans could not be loaded.</div>';
+  renderActions();
+  window.kolbo.notifySize();
+}
+window.kolbo.onToolResult(onResult);
 window.kolbo.onToolInput(function () {
   if (state) return;
   el('stage').innerHTML = '<div class="k-skel square" style="min-height:240px"></div>';
@@ -169,9 +174,7 @@ window.kolbo.onToolInput(function () {
 });
 window.kolbo.ready(function (ctx) {
   var info = ctx && ctx.toolInfo;
-  if (state || !info) return;
-  var raw = info.result && (info.result.structuredContent || structured(info.result));
-  if (raw) boot(raw);
+  if (!state && info && info.result) onResult(info.result);
 });
 `;
 

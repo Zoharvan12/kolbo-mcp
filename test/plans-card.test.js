@@ -39,3 +39,19 @@ test('F049: a personal annual plan says its credits come every month', () => {
   assert.match(plan(w, 'Enterprise Organization (Annual)'), /240,000 credits \/ year/, 'the organization plan grants the year at once');
   assert.match(plan(open({}), 'Professional'), /9,500 credits \/ month/);
 });
+
+test('F068: plans that cannot be loaded say so and keep the way to the pricing page', () => {
+  const w = mount('plans');
+  w.input('show_plans', {});
+  assert.match(w.html('stage'), /k-skel/);
+  w.window.__onResult({ content: [{ type: 'text', text: 'Something broke' }], isError: true });
+  assert.doesNotMatch(w.html('stage'), /k-skel/, 'the card is still a grey box');
+  assert.match(w.html('stage'), /Plans could not be loaded\./);
+  assert.match(w.html('actions'), /btn-pricing/);
+  w.click('btn-pricing');
+  assert.deepEqual(w.links, ['https://app.kolbo.ai/pricing?upgrade_entry=mcp_plans_card']);
+  // A refused generation arrives as an error WITH a plans payload: that is the card, not a failure.
+  const refusal = mount('plans');
+  refusal.window.__onResult({ isError: true, content: [], structuredContent: { widget: 'plans', reason: 'insufficient_credits', plans: PLANS } });
+  assert.match(refusal.html('stage'), /Professional/);
+});
