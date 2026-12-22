@@ -409,7 +409,7 @@ function renderChips(sc) {
   // One chip says what and how many: "7 images", not "image" + "×7".
   var many = sc.count > 1;
   var noun = kind === '3d' ? '3D model' : kind === 'audio' ? 'track' : kind;
-  if (kind) h += chip(iconFor(kind) + ' ' + (many ? sc.count + ' ' + noun + 's' : (kind === '3d' ? '3D' : kind)));
+  if (kind) h += chip(iconFor(kind) + ' ' + (many ? sc.count + ' ' + esc(noun) + 's' : (kind === '3d' ? '3D' : esc(kind))));
   // Shot count when we know it, otherwise just say multishot is on — the
   // provider picks the count in that case, and showing nothing made an
   // enabled toggle look like it had not applied.
@@ -560,7 +560,7 @@ function dnaChipsHTML(sc, s) {
     // Payloads from before the ids were resolved (or an offline resolve).
     var ids = s.visual_dna_ids || [];
     if (ids.length) return chipT(ids.length + ' Visual DNA', ids.join('\\n'));
-    if (s.visual_dna) return chip(s.visual_dna + ' Visual DNA');
+    if (s.visual_dna) return chip(esc(s.visual_dna) + ' Visual DNA');
     return '';
   }
   var h = '';
