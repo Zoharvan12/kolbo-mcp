@@ -941,7 +941,20 @@ function renderCancelled(creditsRefunded) {
 // job may still complete.
 var MAX_POLL_MS = 35 * 60 * 1000;
 var MAX_POLL_ERRORS = 30;
-var pollStart = 0, pollErrors = 0;
+var pollStart = 0, pollErrors = 0, refusals = 0;
+// Count one failed check; true when it is time to stop. A refused check (no such
+// generation, signed out) will be refused again, so three in a row are enough. A server
+// or connection error may pass: keep trying, slower each time, up to MAX_POLL_ERRORS.
+function shouldStopChecking(why, httpStatus) {
+  var refused = [401, 403, 404].indexOf(httpStatus) !== -1 || /not found|KOLBO_AUTH_EXPIRED/i.test(why || '');
+  refusals = refused ? refusals + 1 : 0;
+  return ++pollErrors >= MAX_POLL_ERRORS || refusals >= 3;
+}
+function checkFailedText(why) {
+  why = String(why || '').replace(/\\s*\\[[A-Z_]+\\]/g, '').trim().slice(0, 300);
+  if (why && !/[.!?]$/.test(why)) why += '.';
+  return why ? 'Kolbo could not check this generation. ' + why : 'Tracking paused. The generation may still be running.';
+}
 var pollInFlight = false;
 var cancelRequested = false;   // set by the Stop button; freezes the poll loop
 
@@ -1025,8 +1038,9 @@ function poll(sc) {
     // A failed status CALL (tool error / not-found / {success:false}) is not a
     // generation state — count it toward the consecutive-error cap so a record
     // that can't be resolved errors out fast instead of polling forever.
-    if ((res && res.isError) || st.success === false || (st.error && !stateName)) {
-      if (++pollErrors >= MAX_POLL_ERRORS) return renderTrackingIssue(st.error || 'Tracking paused. The generation may still be running.');
+    if ((res && res.isError) || st.success === false || (st.error && !stateName) || stateName === 'unknown') {
+      var why = st.error || ((res && res.content) || []).map(function (c) { return c.text || ''; }).join(' ');
+      if (shouldStopChecking(why, st.http_status)) return renderTrackingIssue(checkFailedText(why));
       return schedulePoll(sc);
     }
     // Batch (prompts[] fan-out): multi-id status shape { all_done, generations[] },
@@ -1039,7 +1053,7 @@ function poll(sc) {
       });
     }
     if (stateName === 'completed') {
-      pollErrors = 0;
+      pollErrors = refusals = 0;
       var r = st.result || st;
       // A status result with no model (lipsync reports none) arrives as the
       // 'Generations' placeholder; merged as-is it wiped the submit-time chip.
@@ -1077,11 +1091,11 @@ function poll(sc) {
           (done.credits_used != null ? '\\nCredits used: ' + done.credits_used : ''));
       } catch (e) {}
     } else if (stateName === 'failed' || stateName === 'error' || stateName === 'cancelled') {
-      var why = st.error || 'Generation ' + stateName;
-      renderError(why);
-      tellModel('Generation ' + (sc.generation_id || '') + ' did not finish: ' + why + ' Do not poll it again.');
+      var reason = st.error || 'Generation ' + stateName;
+      renderError(reason);
+      tellModel('Generation ' + (sc.generation_id || '') + ' did not finish: ' + reason + ' Do not poll it again.');
     } else {
-      pollErrors = 0; // a valid in-progress response resets the failure streak
+      pollErrors = refusals = 0; // a valid in-progress response resets the failure streak
       schedulePoll(sc);
     }
   }).catch(function (error) {
@@ -1105,7 +1119,6 @@ function tellModel(text) {
 // scenes carousel: that collapses eight tiles into one big image plus a thumb
 // strip, which is where the grouping (and the per-tile prompt caption) was lost.
 function handleBatchStatus(sc, st) {
-  pollErrors = 0;
   var gens = st.generations || [];
   // Cells are laid out in submit order; match results by id, not position.
   var cellIndex = function (g, i) {
@@ -1115,7 +1128,12 @@ function handleBatchStatus(sc, st) {
   gens.forEach(function (g, i) {
     if (isTerminal(g.state)) fillBatchCell(sc, cellIndex(g, i), g);
   });
-  if (!st.all_done) return schedulePoll(sc);
+  var open = gens.filter(function (g) { return !isTerminal(g.state); });
+  // Nothing left but ids that cannot be checked: give up on those, keep the rest.
+  var lost = open.length && open.every(function (g) { return g.state === 'unknown'; });
+  if (!lost) pollErrors = refusals = 0;
+  if (lost ? !shouldStopChecking(open[0].error, open[0].http_status) : !st.all_done) return schedulePoll(sc);
+  if (lost && !gens.some(function (g) { return g.state === 'completed'; })) return renderTrackingIssue(checkFailedText(open[0].error));
 
   var scenes = [], ended = [], credits = 0, haveCredits = false, allUrls = [];
   // get_generation_status resolves model_name/model_icon into EACH result
@@ -1153,7 +1171,8 @@ function handleBatchStatus(sc, st) {
     });
   });
   var stopped = ended.filter(function (x) { return x.state === 'cancelled'; }).length;
-  var failedCount = ended.length - stopped;
+  var unchecked = lost ? open.length : 0;
+  var failedCount = ended.length - stopped - unchecked;
   var reason = ended.map(function (x) { return x.error; }).filter(Boolean)[0];
   if (!scenes.length && stopped === gens.length) return renderCancelled();
   if (!scenes.length) {
@@ -1168,11 +1187,11 @@ function handleBatchStatus(sc, st) {
     credits_used: haveCredits ? credits : sc.credits_used
   });
   state = done;
-  cacheDone(done);
+  if (!lost) cacheDone(done); // a reopened card checks the missing ones again
   el('credits').textContent = done.credits_used != null ? fmtCredits(done.credits_used) : '';
   renderResult(done);
   // After renderResult — it resets the chip, so setting this first erased it.
-  setPhaseChip([failedCount && failedCount + ' failed', stopped && stopped + ' cancelled'].filter(Boolean).join(', '), false);
+  setPhaseChip([failedCount && failedCount + ' failed', stopped && stopped + ' cancelled', unchecked && unchecked + ' not checked'].filter(Boolean).join(', '), false);
   if (sc.generations) return; // arrived finished: the model already has these urls
   try {
     window.kolbo.updateModelContext(
@@ -1180,13 +1199,14 @@ function handleBatchStatus(sc, st) {
       '\\nOutput URLs:\\n' + allUrls.join('\\n') +
       (failedCount ? '\\nFailed: ' + failedCount + (reason ? ' (' + reason + ')' : '') : '') +
       (stopped ? '\\nCancelled: ' + stopped : '') +
+      (unchecked ? '\\nCould not be checked: ' + unchecked + (reason ? ' (' + reason + ')' : '') : '') +
       (haveCredits ? '\\nCredits used: ' + credits : ''));
   } catch (e) {}
 }
 
 // A tile that will never hold media says what happened, and why, in its place.
 function endedTileHTML(st, error) {
-  return '<span class="k-gen-badge">' + ICONS.x + esc(st === 'cancelled' ? st : 'failed') + '</span>' +
+  return '<span class="k-gen-badge">' + ICONS.x + esc(st === 'cancelled' ? st : st === 'unknown' ? 'not checked' : 'failed') + '</span>' +
     (error ? '<span class="k-fail-why" title="' + esc(error) + '">' + esc(error) + '</span>' : '');
 }
 
@@ -1694,7 +1714,7 @@ function renderTrackingIssue(msg) {
   // the agent learned the job had finished.
   el('status-btn').onclick = function () {
     if (!state) return;
-    pollErrors = 0; pollStart = 0;
+    pollErrors = refusals = 0; pollStart = 0;
     setPhaseChip('Checking', true);
     schedulePoll(state);
   };

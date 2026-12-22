@@ -1188,6 +1188,7 @@ async function uiCompleted(p, textPayload, extraContent) {
     // resolved as completed-with-no-media and painted a red failure card.
     ...(p.state ? { state: p.state } : {}),
     ...(p.error ? { error: p.error } : {}),
+    ...(p.http_status ? { http_status: p.http_status } : {}),
     ...(p.generation_id ? { generation_id: p.generation_id } : {}),
     credits_used: p.credits_used,
     ...linkFields(p.tool, p.gen),

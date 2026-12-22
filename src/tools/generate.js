@@ -1655,6 +1655,9 @@ function registerGenerateTools(server, client, options = {}) {
       // on Generating and then "Tracking paused". Widgets pass wait_seconds.
       const windowMs = wait_seconds ? Math.min(wait_seconds * 1000, WAIT_WINDOW_MS) : WAIT_WINDOW_MS;
 
+      // Card-only, like `inputs` below: a refused check (404, 401) will be refused again,
+      // a server error may pass, and the card has to tell them apart.
+      const checkFailures = {};
       // One status check (or blocking poll) per id. Never let one bad id
       // reject the whole batch — surface it as a failed entry instead.
       const checkOne = async (id) => {
@@ -1680,6 +1683,7 @@ function registerGenerateTools(server, client, options = {}) {
           if (err.name === 'GenerationFailedError') {
             return { generation_id: id, state: err.state || 'failed', error: err.message };
           }
+          checkFailures[id] = err.status || undefined;
           return { generation_id: id, state: 'unknown', error: err.message };
         }
       };
@@ -1760,7 +1764,8 @@ function registerGenerateTools(server, client, options = {}) {
           state: single.state,
           // The failure reason. The SDK always sends it, but this card dropped it, so a
           // failed generation surfaced as a bare "failed" with no way to act on it.
-          error: single.state === 'failed' ? single.error : undefined,
+          error: ['failed', 'unknown'].includes(single.state) ? single.error : undefined,
+          http_status: checkFailures[single.generation_id],
           urls: done ? urls : undefined,
           playback_urls: done ? playbackFor(urls, res.urls, res.playback_urls) : undefined,
           thumbnail_url: res.thumbnail_url,
@@ -1803,7 +1808,8 @@ function registerGenerateTools(server, client, options = {}) {
           items: [{
             id: single.generation_id,
             state: single.state,
-            error: single.state === 'failed' ? single.error : undefined,
+            error: ['failed', 'unknown'].includes(single.state) ? single.error : undefined,
+            http_status: checkFailures[single.generation_id],
             title: res.prompt_used || res.prompt || undefined,
             url: Array.isArray(res.urls) ? res.urls[0] : undefined,
             playback_urls: playbackFor(res.urls, res.urls, res.playback_urls),
@@ -1873,7 +1879,8 @@ function registerGenerateTools(server, client, options = {}) {
           return {
             id: r.generation_id,
             state: r.state,
-            error: r.state === 'failed' ? r.error : undefined,
+            error: ['failed', 'unknown'].includes(r.state) ? r.error : undefined,
+            http_status: checkFailures[r.generation_id],
             title: res.prompt_used || res.prompt || undefined,
             url: Array.isArray(res.urls) ? res.urls[0] : undefined,
             // A live batch card reads these from structuredContent (its only
