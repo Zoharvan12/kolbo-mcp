@@ -563,6 +563,9 @@ function registerModelTools(server, client, options = {}) {
         plans: data?.plans || [],
         credit_packs: data?.credit_packs || [],
         pricing_url: withUpgradeEntry(data?.pricing_url || 'https://app.kolbo.ai/pricing', 'mcp_plans_card'),
+        _hint: ui()
+          ? 'A plans card is rendered for the user. Summarise briefly; do NOT paste the price table. Purchases are completed by the user on the pricing page — you cannot buy on their behalf.'
+          : 'This app may not show the plans card, so answer in text: the plans and credit packs with their prices from this result, then pricing_url. Purchases are completed by the user on the pricing page — you cannot buy on their behalf.',
       };
       // structuredContent SHADOWS the text on widget hosts, so everything the
       // agent needs to talk about pricing has to live in the object above.
@@ -572,7 +575,7 @@ function registerModelTools(server, client, options = {}) {
         plans: structured.plans,
         credit_packs: structured.credit_packs,
         pricing_url: structured.pricing_url,
-        _hint: 'A plans card is rendered for the user. Summarise briefly; do NOT paste the price table. Purchases are completed by the user on the pricing page — you cannot buy on their behalf.',
+        _hint: structured._hint,
       }, null, 2);
       return uiResult(UI.plans, text, structured);
     }

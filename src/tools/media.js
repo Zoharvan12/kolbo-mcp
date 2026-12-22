@@ -8,7 +8,7 @@ const fs = require('fs');
 const FormData = require('form-data');
 const { resolveToBuffer, DEFAULT_MAX_FILE_MB, compactList } = require('./_shared');
 const { ownedUrl } = require('./owned-url');
-const { UI, uiResult, listResult } = require('../apps');
+const { UI, uiResult, listResult, appsEnabled } = require('../apps');
 const { LARGE_PURPOSES, startLargeUpload, uploadLargeFromPath, registerLargeUploadTools } = require('./large-upload');
 
 // Server pagination bounds the page. Never slice it again: both text readers
@@ -114,13 +114,6 @@ function registerMediaTools(server, client, options = {}) {
     async ({ purpose, media_types, max_files, project_id }) => {
       const ticket = await mintUploadTicket(client);
 
-      const info = {
-        status: 'upload_widget_opened',
-        instructions: 'An upload card is now shown to the user. WAIT for them to upload — the uploaded file URLs will arrive in a follow-up message (or in the model context). Do not guess URLs.',
-        accepted: ticket.accepted,
-        expires_in_seconds: ticket.expires_in,
-      };
-
       // Always ship structuredContent. Kolbo Code does NOT advertise MCP Apps, so
       // gating the grid payload on appsEnabled() sent it text only; the host then
       // rebuilt items from the compactList text, whose field names are
@@ -130,7 +123,7 @@ function registerMediaTools(server, client, options = {}) {
       // <input type=file> selections are dropped by WebKit (see upload widget).
       const uploadUiUrl = ticket.upload_ui_url
         || String(ticket.upload_url || '').replace(/\/upload\/?$/, '/upload-ui');
-      return uiResult(UI.upload, JSON.stringify(info, null, 2), {
+      const card = {
         widget: 'upload',
         title: purpose || 'Upload media',
         upload_url: ticket.upload_url,
@@ -141,22 +134,31 @@ function registerMediaTools(server, client, options = {}) {
         max_files: Math.min(Math.max(Number(max_files) || 20, 1), 50),
         max_mb: ticket.max_file_mb || DEFAULT_MAX_FILE_MB,
         ...(project_id ? { project_id } : {}),
-      });
-
-      // Text-only host (Claude Code, Codex CLI, Cursor): no iframe to render —
-      // but these are exactly the hosts that CAN reach a filesystem, so hand
-      // back the ticket already minted instead of dead-ending. Additive fields
-      // only; `status` is unchanged for any existing consumer.
-      return {
-        content: [{
-          type: 'text',
-          text: JSON.stringify({
-            status: 'widget_unavailable',
-            hint: 'This host cannot render the upload card, but it can usually reach the filesystem. Upload the file yourself by POSTing it to upload_url with this ticket — the recipe is below. On a LOCAL stdio install you can also just call upload_media with the absolute path.',
-            ...uploadTicketPayload(ticket),
-          }, null, 2)
-        }]
       };
+      const info = {
+        status: 'upload_widget_opened',
+        instructions: 'An upload card is now shown to the user. WAIT for them to upload — the uploaded file URLs will arrive in a follow-up message (or in the model context). Do not guess URLs.',
+        accepted: ticket.accepted,
+        expires_in_seconds: ticket.expires_in,
+      };
+
+      // A host that never said it renders cards. Some still do (Kolbo Code draws
+      // this one from the TEXT, hence the card's own keys in it; Claude Code
+      // desktop from structuredContent), most show nothing — so say "may", and
+      // hand over both ways to finish without a card.
+      if (!appsEnabled(server, options)) {
+        const { if_you_cannot_run_shell_or_http, ...recipe } = uploadTicketPayload(ticket); // that hint points back at this tool
+        Object.assign(info, card, recipe, {
+          instructions: 'An upload link is ready. This app may not show the upload card, so do not wait for one. If you can reach the file, upload it yourself: '
+            + (isRemoteConnector ? '' : 'call upload_media with its absolute path, or ')
+            + 'POST it to upload_url with the token (recipe in how_to_upload). Otherwise give the user upload_page_url, the full-screen uploader: it ends with a message to paste back here with the file URLs. Do not guess URLs.',
+          // Same #settings the card's "full-screen uploader" button builds.
+          upload_page_url: uploadUiUrl + '#' + Buffer.from(JSON.stringify(card)).toString('base64url'),
+        });
+        return uiResult(UI.upload, JSON.stringify(info, null, 2), info);
+      }
+      // structuredContent is all the model reads on these hosts.
+      return uiResult(UI.upload, JSON.stringify(info, null, 2), { ...card, instructions: info.instructions });
     }
   );
 
