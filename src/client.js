@@ -254,9 +254,15 @@ class KolboClient {
    */
   constructor(opts = {}) {
     this.baseUrl = opts.apiBase ? String(opts.apiBase).replace(/\/$/, '') : resolveApiBase();
-    this._explicitKey = opts.apiKey || null;
-    this._envKey = process.env.KOLBO_API_KEY || null;
-    this._authStoreKey = null; // lazy-loaded
+    // One shared object, not plain fields: withLocalRehost() wraps this client with
+    // Object.create(), so a key set through the wrapper must reach the client under it.
+    // source: 'host' (injected per request) | 'env' | 'store' | 'login' (this process).
+    const envKey = process.env.KOLBO_API_KEY || null;
+    this._auth = {
+      key: opts.apiKey || envKey || readCliAuthKey(),
+      source: opts.apiKey ? 'host' : envKey ? 'env' : 'store',
+      login: null, // the sign-in in progress
+    };
     // Local stdio servers (raw `npx @kolbo/mcp` in Claude Desktop / Code / Cursor)
     // may start with no key and log in via the browser on first use. Disabled when:
     //   - the host opts out (remote HTTP connector passes allowBrowserLogin:false —
@@ -268,8 +274,6 @@ class KolboClient {
       opts.allowBrowserLogin !== undefined
         ? opts.allowBrowserLogin
         : !process.env.KOLBO_CALLER_SESSION_ID;
-    this._loginPromise = null;
-    this.apiKey = this._explicitKey || this._envKey || this._readAuthStore();
 
     if (!this.apiKey && !this._allowBrowserLogin) {
       throw new Error(
@@ -280,27 +284,37 @@ class KolboClient {
     // the first request triggers an interactive browser login (see _ensureLogin).
   }
 
+  get apiKey() { return this._auth.key; }
+  set apiKey(key) { this._auth.key = key; }
+
   /**
-   * Ensure we have a key before a request. If none, run the one-time browser
-   * login (single-flight so concurrent first calls share one login window).
+   * Ensure we have a key before a request. If none, run the browser login.
    */
   async _ensureLogin() {
     if (this.apiKey) return;
     if (!this._allowBrowserLogin) {
       throw new Error('Kolbo API key not found. Sign in to Kolbo to continue. [KOLBO_AUTH_MISSING]');
     }
-    if (!this._loginPromise) {
-      const { browserLogin } = require('./auth');
-      this._loginPromise = browserLogin({ apiBase: this.baseUrl })
-        .then((key) => { this.apiKey = key; this._explicitKey = key; return key; })
-        .catch((err) => { this._loginPromise = null; throw err; });
-    }
-    await this._loginPromise;
+    await this._login();
   }
 
-  _readAuthStore() {
-    this._authStoreKey = readCliAuthKey();
-    return this._authStoreKey;
+  /** A key the user typed into their config can only be replaced there. Kolbo Code sets its own. */
+  _envKeyHint() {
+    return this._auth.source === 'env' && this._allowBrowserLogin
+      ? ' The key in KOLBO_API_KEY was refused: create a new one at https://app.kolbo.ai/developer, or remove KOLBO_API_KEY to sign in with your browser.'
+      : '';
+  }
+
+  /** Browser login, single-flight: concurrent calls share one login window. */
+  async _login() {
+    const auth = this._auth;
+    if (!auth.login) {
+      const { browserLogin } = require('./auth');
+      auth.login = browserLogin({ apiBase: this.baseUrl })
+        .then((key) => { auth.key = key; auth.source = 'login'; })
+        .finally(() => { auth.login = null; });
+    }
+    await auth.login;
   }
 
   /**
@@ -308,35 +322,43 @@ class KolboClient {
    * since the MCP server started. Returns true if a new key was found.
    */
   _tryRefreshKey() {
-    // Host-injected per-request key is authoritative — never override it from
-    // the local CLI auth store (which may not even exist in a server context).
-    if (this._explicitKey) return false;
-    if (this._envKey) {
-      // Env var is set but invalid — can't override it, but try auth store
-      const fresh = readCliAuthKey();
-      if (fresh && fresh !== this._envKey) {
-        this.apiKey = fresh;
-        return true;
-      }
-      return false;
-    }
     const fresh = readCliAuthKey();
-    if (fresh && fresh !== this.apiKey) {
-      this.apiKey = fresh;
-      return true;
+    if (!fresh || fresh === this.apiKey) return false;
+    this.apiKey = fresh;
+    this._auth.source = 'store';
+    return true;
+  }
+
+  /**
+   * Run a request; when the server refuses the key, get a working one and retry ONCE.
+   * A 401 is refused before the route runs, so replaying a paid submit is safe. Saved
+   * logins die on a password change and after a year: take a newer key from the auth
+   * store, else sign in again. Never for a key the host injected (the host owns it).
+   * `background` reads (cards repeat a status read on a timer) never open a browser, and
+   * neither does a 401 a route passed on from somewhere else (err.keyRefused is unset).
+   */
+  async _withAuth(attempt, { background = false } = {}) {
+    const auth = this._auth;
+    if (!auth.key) await this._ensureLogin();
+    const usedKey = auth.key;
+    try {
+      return await attempt();
+    } catch (err) {
+      if (err?.status !== 401 || auth.source === 'host' || require('./usd').refusal(err)) throw err;
+      // Another call may have replaced the key while this one was in flight.
+      if (auth.key === usedKey && !this._tryRefreshKey()) {
+        if (background || !err.keyRefused || auth.source === 'env' || !this._allowBrowserLogin) throw err;
+        await this._login();
+      }
+      return attempt();
     }
-    return false;
   }
 
   async request(method, reqPath, body = null, requestOptions = {}) {
-    if (!this.apiKey) await this._ensureLogin();
-    const result = await this._doRequest(method, reqPath, body, requestOptions);
-
-    // On 401, try re-reading auth store and retry once
-    if (result._status === 401 && this._tryRefreshKey()) {
-      return this._doRequest(method, reqPath, body, requestOptions);
-    }
-    return result;
+    return this._withAuth(
+      () => this._doRequest(method, reqPath, body, requestOptions),
+      { background: method === 'GET' && /\/status(\?|$)/.test(reqPath) }
+    );
   }
 
   async _doRequest(method, reqPath, body = null, requestOptions = {}) {
@@ -410,21 +432,20 @@ class KolboClient {
       const code = data.code || null;
       let fullMessage = code ? `${message} [${code}]` : message;
       if (response.status === 401) {
-        // Tag the response so the retry logic in request() can see it AND so
-        // the Kolbo Code parent process can intercept this error before the
+        // Tag the message so the Kolbo Code parent process can intercept this error before the
         // agent sees it — trigger the in-app reconnect flow, refresh the key,
         // and transparently retry the tool call. Never instruct the user to
         // open a terminal: most users run Kolbo Code as a desktop / web app
         // and have no terminal context.
-        data._status = 401;
-        data._kolbo_auth_expired = true;
-        fullMessage = `${fullMessage} [KOLBO_AUTH_EXPIRED]`;
+        fullMessage = `${fullMessage}${this._envKeyHint()} [KOLBO_AUTH_EXPIRED]`;
       }
       const apiError = new KolboApiError(fullMessage, {
         code,
         status: response.status,
         data: publicApiErrorData(data)
       });
+      // kolbo-api's key check, and only it, sends `tokenExpired` with a 401.
+      if (response.status === 401) apiError.keyRefused = typeof data.tokenExpired === 'boolean';
       if (response.status === 429) apiError.retryAfterSeconds = retryAfterSeconds(response);
       throw apiError;
     }
@@ -492,14 +513,7 @@ class KolboClient {
   }
 
   async _multipart(method, reqPath, formData) {
-    if (!this.apiKey) await this._ensureLogin();
-    return retryOnce429(async () => {
-      const result = await this._doMultipart(method, reqPath, formData);
-      if (result._status === 401 && this._tryRefreshKey()) {
-        return this._doMultipart(method, reqPath, formData);
-      }
-      return result;
-    });
+    return retryOnce429(() => this._withAuth(() => this._doMultipart(method, reqPath, formData)));
   }
 
   async _doMultipart(method, reqPath, formData) {
@@ -572,15 +586,15 @@ class KolboClient {
         // Multipart uploads: same auth-expired contract as _doRequest. The
         // Kolbo Code parent process intercepts [KOLBO_AUTH_EXPIRED] and runs
         // the in-app reconnect flow — no terminal command needed.
-        data._status = 401;
-        data._kolbo_auth_expired = true;
-        fullMessage = `${fullMessage} [KOLBO_AUTH_EXPIRED]`;
+        fullMessage = `${fullMessage}${this._envKeyHint()} [KOLBO_AUTH_EXPIRED]`;
       }
       const apiError = new KolboApiError(fullMessage, {
         code,
         status: response.status,
         data: publicApiErrorData(data)
       });
+      // kolbo-api's key check, and only it, sends `tokenExpired` with a 401.
+      if (response.status === 401) apiError.keyRefused = typeof data.tokenExpired === 'boolean';
       if (response.status === 429) apiError.retryAfterSeconds = retryAfterSeconds(response);
       throw apiError;
     }
