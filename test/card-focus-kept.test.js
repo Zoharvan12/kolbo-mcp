@@ -55,6 +55,19 @@ for (const [name, html, size, widget] of [['grid', mediaGridWidgetHtml(), 12, 'm
     assert.equal(card.names()[0], 'Row ' + size);
     card.on('#page-next');
   });
+
+  test('R34 ' + name + ': when the last page fits in the view and the pager goes, the focus moves to the last row', async () => {
+    for (const items of [rows(1, 3), []]) {
+      const card = open(html, { widget, title: 'T', items: rows(3), page_tool: 'list_x', next_args: { page: 2 } },
+        { callTool: async () => ({ structuredContent: { widget, items } }) });
+      await card.enter('#page-next');
+      assert.equal(card.$('#page-next'), null);
+      const last = card.$$('[data-i="' + (2 + items.length) + '"]').at(-1);
+      let at = card.document.activeElement;
+      while (at && at !== last) at = at.parentNode;
+      assert.ok(at, 'the focus is not on the last row');
+    }
+  });
 }
 
 test('R34: the focus is never taken from the chat, or from nothing', async () => {

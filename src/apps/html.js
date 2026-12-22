@@ -104,6 +104,7 @@ function redraw(box, html, instead) {
   if (!key) return;
   var now = box.querySelector(same);
   if (!now && instead) { var all = box.querySelectorAll(instead); now = all[Math.min(place, all.length - 1)]; }
+  if (!now) now = Array.prototype.slice.call(box.querySelectorAll('button, [tabindex="0"]')).pop(); // no pager any more: the last row
   if (now && now.disabled) now = box.querySelector(now.id === 'page-next' ? '#page-prev' : '#page-next');
   if (now && !now.disabled) now.focus({ preventScroll: true });
 }
