@@ -850,7 +850,7 @@ function itemsToGens(items) {
   if (!Array.isArray(items)) return null;
   return items.map(function (it) {
     return {
-      generation_id: it.id, state: it.state, error: it.error, credits_used: it.credits_used,
+      generation_id: it.id, state: it.state, error: it.error, http_status: it.http_status, credits_used: it.credits_used,
       result: {
         urls: Array.isArray(it.urls) ? it.urls : (it.url ? [it.url] : []),
         playback_urls: it.playback_urls,
@@ -876,7 +876,12 @@ function renderGenerating(sc) {
   schedulePoll(sc);
 }
 
+// The warning replaced the canvas and Stop. The first answer that says the job runs brings them back.
+var trackingLost = false;
+function trackingFound(sc) { if (trackingLost) paintGenerating(sc); }
+
 function paintGenerating(sc) {
+  trackingLost = false;
   setPhaseChip('Generating', true);
   var n = Math.min(sc.count || 1, isBatch(sc) ? 8 : 4);
   var kind = displayKind(sc);
@@ -1190,6 +1195,7 @@ function poll(sc) {
       tellModel('Generation ' + (sc.generation_id || '') + ' did not finish: ' + reason + ' Do not poll it again.');
     } else {
       pollErrors = refusals = 0; // a valid in-progress response resets the failure streak
+      trackingFound(sc);
       schedulePoll(sc);
     }
   }).catch(function (error) {
@@ -1219,6 +1225,8 @@ function handleBatchStatus(sc, st) {
     var idx = sc.generation_ids ? sc.generation_ids.indexOf(g.generation_id) : -1;
     return idx < 0 ? i : idx;
   };
+  // Before the finished tiles are filled: the grid has to be there again first.
+  if (gens.some(function (g) { return g.state !== 'unknown'; })) trackingFound(sc);
   gens.forEach(function (g, i) {
     if (isTerminal(g.state)) fillBatchCell(sc, cellIndex(g, i), g);
   });
@@ -1826,6 +1834,7 @@ function renderUnconfirmed() {
 
 function renderTrackingIssue(msg) {
   clearTimeout(pollTimer);
+  trackingLost = true;
   setPhaseChip('Tracking paused', false);
   el('stage').innerHTML = '<div class="k-error" dir="auto">' + ICONS.clock + ' ' + esc(msg) + '</div>';
   el('actions').innerHTML = '<button class="k-btn primary" id="status-btn">' + ICONS.clock + ' Check status</button>' +
