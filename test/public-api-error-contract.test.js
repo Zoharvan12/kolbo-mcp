@@ -67,3 +67,15 @@ test('the list of reasons stays short and leaks nothing', async (t) => {
   const odd = await refusal(t, { error: 'Bad', code: 'X', errors: { a: 1 }, details: 'provider text', failed: 3 });
   assert.equal(odd.message, 'Bad [X]');
 });
+
+test('an out-of-credits refusal keeps the numbers, and only that one does', async (t) => {
+  const body = { error: 'Not enough credits', code: 'INSUFFICIENT_CREDITS', balance: 40, required: 900, provider_cost_usd: 1.2, pricing_url: 'https://x.test' };
+  assert.deepEqual((await refusal(t, body, 403)).data, { code: 'INSUFFICIENT_CREDITS', balance: 40, required: 900 });
+  t.mock.restoreAll();
+  assert.deepEqual((await refusal(t, { ...body, balance: 0, required: 10, required_is_minimum: true }, 403)).data,
+    { code: 'INSUFFICIENT_CREDITS', balance: 0, required: 10, required_is_minimum: true });
+  t.mock.restoreAll();
+  assert.deepEqual((await refusal(t, { ...body, balance: '40', required: null, required_is_minimum: 'yes' }, 403)).data, { code: 'INSUFFICIENT_CREDITS' });
+  t.mock.restoreAll();
+  assert.deepEqual((await refusal(t, { ...body, code: 'OTHER' }, 403)).data, { code: 'OTHER' });
+});

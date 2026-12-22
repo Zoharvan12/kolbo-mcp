@@ -30,8 +30,14 @@ function publicApiErrorReasons(data) {
 
 function publicApiErrorData(data) {
   if (!data || typeof data !== 'object') return null;
+  // The customer's own credits, never a cost of ours. With required_is_minimum the
+  // number is only the least any job needs, not the price of this one.
+  const credits = data.code === 'INSUFFICIENT_CREDITS';
   return {
     ...(data.code && { code: data.code }),
+    ...(credits && Number.isFinite(data.balance) && { balance: data.balance }),
+    ...(credits && Number.isFinite(data.required) && { required: data.required }),
+    ...(credits && typeof data.required_is_minimum === 'boolean' && { required_is_minimum: data.required_is_minimum }),
     ...(typeof data.retryable === 'boolean' && { retryable: data.retryable }),
     ...(data.category && { category: data.category }),
     ...(data.failure && typeof data.failure === 'object' && {
