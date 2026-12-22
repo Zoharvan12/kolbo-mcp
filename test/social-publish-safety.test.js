@@ -74,3 +74,34 @@ test('cancel_social_post says that a repeating post goes on and names the tool t
   assert.match(reg.cancel_social_post.description, /skips only this run/);
   assert.match(reg.cancel_social_post.description, /stop_social_post_repeat/);
 });
+
+// ---- F129: a slow upload must not invite a second public post
+test('a post still uploading answers inside the host limit and says not to post again', async () => {
+  const timeout = Object.assign(new Error('Request timed out after 45s: POST /v1/social/posts. ... poll get_generation_status before retrying.'), { code: 'REQUEST_TIMEOUT', status: 504 });
+  const { calls, call } = setup(() => { throw timeout; });
+  const sends = [
+    ['publish_social_post', { account_id: ID, format: 'video' }],
+    ['cross_post_social', { targets: [{ account_id: ID }], format: 'video' }],
+    ['retry_social_post', { post_id: ID }],
+  ];
+  for (const [name, args] of sends) {
+    const r = await call(name, args);
+    const body = parse(r);
+    assert.ok(!r.isError, name);
+    assert.equal(body.pending, true);
+    assert.match(body.message, /list_social_posts/);
+    assert.match(body.message, /do not call this tool again/i);
+    assert.doesNotMatch(r.content[0].text, /get_generation_status/);
+  }
+  for (const c of calls) assert.ok(c.options.timeoutMs < 60000, 'answers before a 60 s host gives up');
+});
+
+test('any other failure of a post still surfaces as the error it is', async () => {
+  const { call } = setup(() => { throw Object.assign(new Error('Account not found [NOT_FOUND]'), { code: 'NOT_FOUND', status: 404 }); });
+  await assert.rejects(call('publish_social_post', { account_id: ID, format: 'video' }), /Account not found/);
+});
+
+test('the posting tools say to check the calendar after a timeout', () => {
+  const { reg } = setup();
+  for (const name of ['publish_social_post', 'cross_post_social']) assert.match(reg[name].description, /time[sd]? out[^.]*list_social_posts/, name);
+});

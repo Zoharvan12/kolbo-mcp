@@ -7,6 +7,7 @@
  * Their safety hints live in src/toolAnnotations.js with every other tool (the ANN values below match it).
  */
 const { z } = require('zod');
+const { REMOTE_WAIT_MS } = require('../polling');
 
 const id = z.string().regex(/^[a-f0-9]{24}$/i);
 const result = value => ({ content: [{ type: 'text', text: JSON.stringify(value) }] });
@@ -37,6 +38,22 @@ const refusePast = (times) => {
   };
 };
 const WHEN = 'ISO 8601 with the timezone offset, e.g. 2027-01-15T18:00:00+02:00. The offset is required: a time without one is read as UTC and goes out hours off. A time that has just passed posts at once; one more than 5 minutes in the past is refused';
+// Sending a video uploads it to the platform inside the request, which can outlast the 60 s many hosts give a
+// tool. Answer before that, and never with the client's generic timeout text: an agent that posts again puts
+// the same video on the account twice. The API keeps sending, and its post row exists before the upload starts.
+const SEND = { timeoutMs: REMOTE_WAIT_MS };
+async function send(post) {
+  try {
+    return result(await post());
+  } catch (err) {
+    if (err?.code !== 'REQUEST_TIMEOUT') throw err;
+    const from = new Date(Date.now() - 3600000).toISOString();
+    return result({
+      pending: true, status: 'submitting',
+      message: `Kolbo is still sending this to the platform; it is not confirmed yet. Do not call this tool again: that would post it twice. In a minute call list_social_posts with from "${from}" to see the post and its status. If the post is not in that list, it was not created and may be sent again.`,
+    });
+  }
+}
 const PLATFORMS = ['instagram', 'facebook', 'threads', 'tiktok', 'youtube', 'linkedin', 'x', 'bluesky', 'pinterest'];
 // A recurring post: every run is its own post; the next one is queued when a run goes out or is skipped.
 const repeat = z.object({
@@ -184,7 +201,7 @@ function registerSocialTools(server, client, options = {}) {
     async (args) => result(await client.post('/v1/social/caption-ideas', args)));
 
   tool('publish_social_post', ANN.write,
-    'Social Planner (beta): publish now, or schedule with scheduled_at, ONE post to ONE connected account. Cross-posting = one call per account. media_ids are Kolbo media library ids (list_media), or the upload_id of a social-publish large upload (files over 500 MB, up to 5 GB: create_upload_ticket / upload_media with purpose social-publish). A large file is sent from the Kolbo queue in the background: the post comes back "queued" and moves on within a minute. This posts publicly on the user\'s real account: get the user\'s explicit approval of the account, media, caption and time first, never post on your own initiative. status "processing" means the platform is still preparing it: check get_social_post. "unconfirmed" means the outcome is unknown: do NOT retry, ask the user to check the account. TikTok needs settings.privacy_level from get_tiktok_creator_info. YouTube needs title, and the upload stays PRIVATE unless settings.privacy is public or unlisted: ask the user which one first, and never call a private video live (its status still says published). settings.publish_at is the other way: YouTube makes it public at that time.',
+    'Social Planner (beta): publish now, or schedule with scheduled_at, ONE post to ONE connected account. Cross-posting = one call per account. media_ids are Kolbo media library ids (list_media), or the upload_id of a social-publish large upload (files over 500 MB, up to 5 GB: create_upload_ticket / upload_media with purpose social-publish). A large file is sent from the Kolbo queue in the background: the post comes back "queued" and moves on within a minute. This posts publicly on the user\'s real account: get the user\'s explicit approval of the account, media, caption and time first, never post on your own initiative. status "processing" means the platform is still preparing it: check get_social_post. "unconfirmed" means the outcome is unknown: do NOT retry, ask the user to check the account. If this call times out or answers pending, look in list_social_posts before calling it again: the post may already be going out. TikTok needs settings.privacy_level from get_tiktok_creator_info. YouTube needs title, and the upload stays PRIVATE unless settings.privacy is public or unlisted: ask the user which one first, and never call a private video live (its status still says published). settings.publish_at is the other way: YouTube makes it public at that time.',
     {
       account_id: id,
       format: z.string().min(1).max(40).describe('From get_social_capabilities, e.g. reel, image, carousel, story, video, short, text, document'),
@@ -195,10 +212,10 @@ function registerSocialTools(server, client, options = {}) {
       scheduled_at: z.string().optional().describe(`${WHEN}. Up to 180 days ahead, or "next_slot" for the account's next free queue slot (set_social_queue). Omit to post now`),
       repeat,
     },
-    async (args) => refusePast([args.scheduled_at]) || result(await client.post('/v1/social/posts', args)));
+    async (args) => refusePast([args.scheduled_at]) || send(() => client.post('/v1/social/posts', args, SEND)));
 
   tool('cross_post_social', ANN.write,
-    'Social Planner (beta): the same content to several accounts in ONE call (up to 20), e.g. a Reel to Instagram + TikTok + YouTube Short + Threads. Top-level fields are defaults; each target can override format, caption, title, settings, media_ids or scheduled_at (platforms name formats differently: Instagram "reel", TikTok "video", YouTube "short"). Every account succeeds or fails on its own; results come back per account with a shared group_id. A YouTube upload stays PRIVATE unless settings.privacy is public or unlisted: ask the user which one first. Needs the user\'s explicit approval first, like publish_social_post.',
+    'Social Planner (beta): the same content to several accounts in ONE call (up to 20), e.g. a Reel to Instagram + TikTok + YouTube Short + Threads. Top-level fields are defaults; each target can override format, caption, title, settings, media_ids or scheduled_at (platforms name formats differently: Instagram "reel", TikTok "video", YouTube "short"). Every account succeeds or fails on its own; results come back per account with a shared group_id. If this call times out or answers pending, look in list_social_posts before calling it again: the posts may already be going out. A YouTube upload stays PRIVATE unless settings.privacy is public or unlisted: ask the user which one first. Needs the user\'s explicit approval first, like publish_social_post.',
     {
       targets: z.array(z.object({
         account_id: id,
@@ -217,12 +234,12 @@ function registerSocialTools(server, client, options = {}) {
       scheduled_at: z.string().optional().describe(`${WHEN}. Or "next_slot" per account; omit to post now`),
       repeat: repeat.describe('Repeat on every account; one stop_social_post_repeat on any of the posts stops them all'),
     },
-    async (args) => refusePast(args.targets.map((t) => t.scheduled_at ?? args.scheduled_at)) || result(await client.post('/v1/social/posts/batch', args)));
+    async (args) => refusePast(args.targets.map((t) => t.scheduled_at ?? args.scheduled_at)) || send(() => client.post('/v1/social/posts/batch', args, SEND)));
 
   tool('retry_social_post', ANN.write,
     'Social Planner (beta): send a FAILED post again as a new post (the failed one stays as history). An "unconfirmed" post may already be live: retry it only after the user checked the account, with confirm_not_live=true.',
     { post_id: id, confirm_not_live: z.boolean().optional() },
-    async ({ post_id, confirm_not_live }) => result(await client.post(`/v1/social/posts/${post_id}/retry`, { confirm_not_live })));
+    async ({ post_id, confirm_not_live }) => send(() => client.post(`/v1/social/posts/${post_id}/retry`, { confirm_not_live }, SEND)));
 
   tool('delete_published_social_post', ANN.destroy,
     'Social Planner (beta): delete a PUBLISHED post from the platform itself (YouTube, Facebook, Threads, LinkedIn). Instagram and TikTok do not allow it through their API. Irreversible: only when the user explicitly asks.',
