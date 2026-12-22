@@ -809,7 +809,7 @@ function cachedDone(sc) {
     // Older cards stored a Creative Director batch as finished on its first check.
     // No media and no final items is not a finished result: keep polling.
     var settled = d.items && d.items.length && d.items.every(function (it) { return isTerminal(it.state); });
-    return (d.urls && d.urls.length) || (d.scenes && d.scenes.length) || settled ? d : null;
+    return (d.urls && d.urls.length) || (d.scenes && d.scenes.length) || (d.ended && d.ended.length) || settled ? d : null;
   } catch (e) { return null; }
 }
 function isTerminal(s) { return s === 'completed' || s === 'failed' || s === 'cancelled'; }
@@ -1256,7 +1256,7 @@ function handleBatchStatus(sc, st) {
     var r = g.result || g;
     var urls = (r && r.urls) || [];
     if (g.state !== 'completed' || !urls.length) {
-      ended.push({ scene_number: cellIndex(g, i) + 1, title: capAt(sc, cellIndex(g, i)), state: g.state, error: g.error });
+      ended.push({ scene_number: cellIndex(g, i) + 1, title: capAt(sc, cellIndex(g, i)), state: g.state, error: g.error, generation_id: g.generation_id });
       return;
     }
     allUrls = allUrls.concat(urls);
@@ -1283,10 +1283,12 @@ function handleBatchStatus(sc, st) {
   });
   var stopped = ended.filter(function (x) { return x.state === 'cancelled'; }).length;
   var unchecked = lost ? open.length : 0;
-  var failedCount = ended.length - stopped - unchecked;
+  // A transcript, a chat answer or MIDI: finished and paid for, only without a file to draw.
+  var ready = ended.filter(function (x) { return x.state === 'completed'; });
+  var failedCount = ended.length - stopped - unchecked - ready.length;
   var reason = ended.map(function (x) { return x.error; }).filter(Boolean)[0];
   if (!scenes.length && stopped === gens.length) return renderCancelled(0, true);
-  if (!scenes.length) {
+  if (!scenes.length && !ready.length) {
     var allFailed = (stopped ? failedCount + ' failed, ' + stopped + ' cancelled' : 'All ' + gens.length + ' generations failed') + (reason ? ': ' + reason : '');
     renderError(allFailed);
     if (!sc.generations) tellModel(allFailed + '\\nIds: ' + (sc.generation_ids || []).join(', ') + '. Do not poll them again.');
@@ -1306,8 +1308,9 @@ function handleBatchStatus(sc, st) {
   if (sc.generations) return; // arrived finished: the model already has these urls
   try {
     window.kolbo.updateModelContext(
-      'Batch generation completed (' + (sc.tool || '') + '): ' + scenes.length + ' of ' + gens.length + ' succeeded.' +
-      '\\nOutput URLs:\\n' + allUrls.join('\\n') +
+      'Batch generation completed (' + (sc.tool || '') + '): ' + (scenes.length + ready.length) + ' of ' + gens.length + ' succeeded.' +
+      (allUrls.length ? '\\nOutput URLs:\\n' + allUrls.join('\\n') : '') +
+      (ready.length ? '\\nFinished without a media file (get_generation_status has the result): ' + ready.map(function (x) { return x.generation_id; }).join(', ') : '') +
       (failedCount ? '\\nFailed: ' + failedCount + (reason ? ' (' + reason + ')' : '') : '') +
       (stopped ? '\\nCancelled: ' + stopped : '') +
       (unchecked ? '\\nCould not be checked: ' + unchecked + (reason ? ' (' + reason + ')' : '') : '') +
@@ -1317,6 +1320,7 @@ function handleBatchStatus(sc, st) {
 
 // A tile that will never hold media says what happened, and why, in its place.
 function endedTileHTML(st, error) {
+  if (st === 'completed') return '<span class="k-gen-badge">' + ICONS.check + 'Ready</span>';
   return '<span class="k-gen-badge">' + ICONS.x + esc(st === 'cancelled' ? st : st === 'unknown' ? 'not checked' : 'failed') + '</span>' +
     (error ? '<span class="k-fail-why" dir="auto" title="' + esc(error) + '">' + esc(error) + '</span>' : '');
 }
@@ -1336,13 +1340,12 @@ function fillBatchCell(sc, i, g) {
   if (!cell || cell.getAttribute('data-done')) return;
   var r = g.result || g;
   var u = (r.urls || [])[0];
-  if (!u && g.state === 'completed') return;
   cell.setAttribute('data-done', '1');
   cell.classList.add('done');
   if (g.state === 'failed') cell.classList.add('fail');
   var cap = captionHTML(capAt(sc, i), sc.prompts && sc.prompts[i]);
   if (sc.prompts && sc.prompts[i]) cell.title = sc.prompts[i];
-  cell.innerHTML = (g.state !== 'completed' ? endedTileHTML(g.state, g.error)
+  cell.innerHTML = (g.state !== 'completed' || !u ? endedTileHTML(g.state, g.error)
     : tileMediaHTML(fileKind(u, sc.kind), u, playableAt(r, r.urls, 0), capAt(sc, i), r.thumbnail_url)) + cap;
   keepMasters();
   window.kolbo.notifySize();
@@ -1357,7 +1360,7 @@ function renderResult(sc) {
   // voice that actually ran, so the finished card must not keep the guess.
   renderChips(sc);
   setPhaseChip('', false);
-  if (sc.batch && sc.scenes && sc.scenes.length) return renderBatchGrid(sc);
+  if (sc.batch && ((sc.scenes && sc.scenes.length) || (sc.ended && sc.ended.length))) return renderBatchGrid(sc);
   if (sc.kind === 'scenes' && sc.scenes && sc.scenes.length) return renderScenes(sc);
   var urls = preferKolbo(sc.urls || []);
   // Key the per-item grid on items[], not on kind === 'status': a host bridge
@@ -1697,17 +1700,17 @@ function sceneItems(sc) {
 // are per-tile (a batch has no single "current" url); click a tile to focus it.
 function renderBatchGrid(sc) {
   var items = sceneItems(sc);
-  if (!items.length) return renderError('No completed results received');
   var type = widestKind(items.map(function (it) { return it.type; }));
   var shape = type === 'video' ? 'video' : 'square';
   // The ones that did not make it keep their place in the grid.
   items = items.concat((sc.ended || []).map(function (x) {
     return { ended: x.state || 'failed', error: x.error, label: x.title, n: x.scene_number };
   })).sort(function (a, b) { return a.n - b.n; });
+  if (!items.length) return renderError('No completed results received');
   el('stage').innerHTML = '<div class="k-gen-grid n' + gridCols(items.length, type) + '">' +
     items.map(function (it, i) {
       var cap = captionHTML(it.label);
-      if (it.ended) return '<div class="k-skel done ' + (it.ended === 'cancelled' ? '' : 'fail ') + shape + '">' + endedTileHTML(it.ended, it.error) + cap + '</div>';
+      if (it.ended) return '<div class="k-skel done ' + (it.ended === 'cancelled' || it.ended === 'completed' ? '' : 'fail ') + shape + '">' + endedTileHTML(it.ended, it.error) + cap + '</div>';
       return '<div class="k-skel done ' + shape + '" data-focus="' + i + '"' +
         (it.label ? ' title="' + esc(it.label) + '"' : '') + '>' +
         tileMediaHTML(it.type, it.url, it.play, it.label) +
@@ -1754,7 +1757,7 @@ function renderStatusGrid(sc) {
       }
       // MIDI, a chat answer or a transcript: finished, with nothing to draw here.
       if (it.state === 'completed') {
-        return '<div class="k-skel done square"><span class="k-gen-badge">' + ICONS.check + 'Ready</span>' + cap + '</div>';
+        return '<div class="k-skel done square">' + endedTileHTML(it.state) + cap + '</div>';
       }
       if (it.state === 'failed' || it.state === 'cancelled') {
         return '<div class="k-skel done ' + (it.state === 'failed' ? 'fail ' : '') + 'square">' + endedTileHTML(it.state, it.error) + cap + '</div>';
