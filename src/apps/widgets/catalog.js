@@ -38,6 +38,7 @@ function boot(sc) {
   if (!sc || !sc.groups || !sc.groups.length) return false;
   if (state !== sc) group = 0;
   state = sc;
+  document.querySelector('.k-card').style.display = '';
   el('title').textContent = sc.title || 'AI Models';
   el('collapse').style.display = sc.compact ? 'none' : '';
   // Internal lookup (Claude checking caps mid-task): a full catalog card would
@@ -52,7 +53,7 @@ function boot(sc) {
     return true;
   }
   var models = sc.groups[group].models;
-  el('stage').innerHTML = (sc.groups.length > 1
+  redraw(el('stage'), (sc.groups.length > 1
     ? '<div class="k-chips">' + sc.groups.map(function (g, gi) {
         return '<button class="k-chip' + (gi === group ? ' brand' : '') + '" data-g="' + gi + '" aria-pressed="' + (gi === group) +
           '" style="padding:6px 12px;font-family:inherit;cursor:pointer">' + esc(g.name) + '</button>';
@@ -67,7 +68,7 @@ function boot(sc) {
         '<div style="display:flex;gap:4px;flex:none">' + (m.chips || []).slice(0, 3).map(function (c) {
           return '<span class="k-chip" style="padding:2px 7px;font-size:10px">' + esc(c) + '</span>';
         }).join('') + '</div></div>';
-    }).join('');
+    }).join(''));
   Array.prototype.forEach.call(document.querySelectorAll('[data-g]'), function (b) {
     b.onclick = function () { group = +b.getAttribute('data-g'); boot(state); };
   });
@@ -86,11 +87,7 @@ window.kolbo.onToolResult(function (result) {
   // that was never defined, so on any host sending no structuredContent this
   // threw a ReferenceError and the card sat on Loading instead of collapsing.
   if (boot(result.structuredContent)) return;
-  // No catalog data reached the iframe (host/version mismatch, or a filter
-  // that matched nothing) — collapse instead of showing a dead card.
-  var card = document.querySelector('.k-card');
-  if (card) card.style.display = 'none';
-  window.kolbo.notifySize();
+  if (!state) noCardData(result); // a late message never wipes a catalog that is on screen
 });
 `;
 

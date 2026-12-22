@@ -28,6 +28,13 @@ const { widgetPage } = require('../html');
  */
 
 const BODY = `
+<style>
+/* On a phone the name comes first: two lines for it, and no date beside a badge and Open. */
+@media (max-width: 520px) {
+  .k-audio-title { white-space: normal; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+  .k-row-date { display: none; }
+}
+</style>
 <div class="k-card">
   <div class="k-head">
     <span class="k-logo" id="logo"></span>
@@ -80,7 +87,7 @@ function render() {
   }
   if (page > pageCount() - 1) page = pageCount() - 1;
   var h = state.items.slice(page * PAGE, page * PAGE + PAGE).map(itemHTML).join('') + '<div id="pager">' + pagerHTML() + '</div>';
-  el('stage').innerHTML = h;
+  redraw(el('stage'), h);
   el('stage').classList.remove('k-empty');
   wire();
   window.kolbo.notifySize();
@@ -89,7 +96,7 @@ function render() {
 function pagerHTML() {
   var n = pageCount();
   var more = hasMore();
-  var wait = loading && page >= n - 1;
+  var wait = loading && page >= n - 1; // Next only looks disabled then: a disabled button loses the focus
   if (n <= 1 && !more) return '';
   var mid;
   if (n <= 8) {
@@ -105,14 +112,14 @@ function pagerHTML() {
   return '<div class="k-pager">' +
     '<button class="k-pager-btn" id="page-prev" aria-label="Previous"' + (page === 0 ? ' disabled' : '') + '>' + ICONS.chevronLeft + '</button>' +
     mid +
-    '<button class="k-pager-btn" id="page-next" aria-label="Next"' + (wait || (page >= n - 1 && !more) ? ' disabled' : '') + '>' +
+    '<button class="k-pager-btn" id="page-next" aria-label="Next"' + (wait ? ' aria-disabled="true"' : page >= n - 1 && !more ? ' disabled' : '') + '>' +
       (wait ? '<span class="k-spin"></span>' : ICONS.chevronRight) + '</button>' +
     '</div>' +
     (loadError ? '<div role="status" style="margin-top:8px;text-align:center;font-size:12px;color:var(--error-text)">Could not load more. Try again.</div>' : '');
 }
 
 function drawPager() {
-  el('pager').innerHTML = pagerHTML();
+  redraw(el('pager'), pagerHTML());
   wirePager();
   window.kolbo.notifySize();
 }
@@ -182,7 +189,7 @@ function itemHTML(item) {
     '<div class="k-audio-meta"' + (clickable ? ' role="button" tabindex="0"' : '') + '><div class="k-audio-title" dir="auto">' + esc(item.title || '') + '</div>' +
     (item.subtitle ? '<div class="k-audio-sub" dir="auto">' + esc(item.subtitle) + '</div>' : '') + '</div>' +
     (item.badge ? '<span class="k-chip" style="flex:none">' + esc(item.badge) + '</span>' : '') +
-    (item.meta ? '<span style="flex:none;font-size:10.5px;color:var(--text-faint)">' + esc(item.meta) + '</span>' : '') +
+    (item.meta ? '<span' + (item.open_url ? ' class="k-row-date"' : '') + ' style="flex:none;font-size:10.5px;color:var(--text-faint)">' + esc(item.meta) + '</span>' : '') +
     (item.open_url ? '<button class="k-btn" data-open="' + i + '">Open</button>' : '') +
     '</div>';
 }

@@ -86,7 +86,7 @@ function boot(sc) {
   }
   if (sc.phase === 'failed') {
     el('phase-chip').style.display = 'none';
-    el('stage').innerHTML = '<div class="k-error">' + ICONS.warn + ' ' + esc(sc.error || 'Transcription failed') + '</div>';
+    el('stage').innerHTML = '<div class="k-error">' + ICONS.warn + ' ' + esc(String(sc.error || 'Transcription failed').replace(/\\s*\\[[A-Z_]+\\]/g, '')) + '</div>';
     return;
   }
   el('phase-chip').style.display = '';
@@ -243,11 +243,11 @@ window.kolbo.onToolResult(function (result) {
   }
   var txt = '';
   try { txt = (result.content || []).filter(function (c) { return c.type === 'text'; }).map(function (c) { return c.text; }).join(' '); } catch (e) {}
-  if (/timed out|timeout/i.test(txt)) return trackingIssue((txt || 'Tracking timed out.').slice(0, 300));
+  if (/timed out|timeout/i.test(txt)) return trackingIssue(resultText(result) || 'Tracking timed out.');
   if (result.isError || /error|failed/i.test(txt)) {
     el('phase-chip').style.display = 'none';
     el('stage').classList.remove('k-empty');
-    el('stage').innerHTML = '<div class="k-error">' + ICONS.warn + ' ' + esc((txt || 'Transcription failed').slice(0, 300)) + '</div>';
+    el('stage').innerHTML = '<div class="k-error">' + ICONS.warn + ' ' + esc(resultText(result) || 'Transcription failed') + '</div>';
     window.kolbo.notifySize();
     return;
   }

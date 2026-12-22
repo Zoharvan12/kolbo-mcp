@@ -220,16 +220,17 @@ function call(name, args, ms) {
 }
 
 function loadComments(id, force) {
-  if (!id || S.loading[id] || (S.comments[id] && !force)) return;
-  S.loading[id] = true; S.failed[id] = '';
-  call('list_review_comments', { asset_id: id }, 30000).then(function (sc) {
+  if (S.loading[id]) return force ? S.loading[id].then(function () { return loadComments(id, true); }) : S.loading[id];
+  if (S.comments[id] && !force) return;
+  S.failed[id] = '';
+  return S.loading[id] = call('list_review_comments', { asset_id: id }, 30000).then(function (sc) {
     S.comments[id] = sc.comments || [];
   }).catch(function (e) {
     // renderNotes shows this with a Try again button and does not load by itself:
     // every retry is a host tool call, and an automatic one looped forever.
     S.failed[id] = e.code === 'KOLBO_HOST_TIMEOUT' ? 'This app is not answering the card. Open the review in Kolbo to see them.' : e.message;
   })
-    .then(function () { S.loading[id] = false; if (A() && A().id === id) renderNotes(); renderStrip(); });
+    .then(function () { S.loading[id] = null; if (A() && A().id === id) renderNotes(); renderStrip(); });
 }
 
 // Cuts per page of the strip: two rows at most, so the player stays near the top.
@@ -246,11 +247,12 @@ function renderPager() {
   var total = Math.max(S.assets.length, more && S.paging.pagination ? S.paging.pagination.total : 0);
   var last = (S.page + 1) * STRIP >= S.assets.length && !more;
   el('stripPager').hidden = S.assets.length <= STRIP && !more;
-  el('stripPager').innerHTML =
+  var wait = S.fetching && (S.page + 1) * STRIP >= S.assets.length; // it only looks disabled then: a disabled button loses the focus
+  redraw(el('stripPager'),
     '<button type="button" class="k-pager-btn" id="page-prev" aria-label="Previous cuts"' + (S.page ? '' : ' disabled') + '>' + ICONS.chevronLeft + '</button>' +
     '<span class="k-pager-label">' + (S.page + 1) + ' / ' + Math.ceil(total / STRIP) + '</span>' +
-    '<button type="button" class="k-pager-btn" id="page-next" aria-label="Next cuts"' + (last || S.fetching ? ' disabled' : '') + '>' +
-    (S.fetching ? '<span class="k-spin"></span>' : ICONS.chevronRight) + '</button>';
+    '<button type="button" class="k-pager-btn" id="page-next" aria-label="Next cuts"' + (wait ? ' aria-disabled="true"' : last ? ' disabled' : '') + '>' +
+    (wait ? '<span class="k-spin"></span>' : ICONS.chevronRight) + '</button>');
   el('page-prev').onclick = function () { if (S.page) { S.page--; renderStrip(); } };
   el('page-next').onclick = function () {
     if ((S.page + 1) * STRIP < S.assets.length) { S.page++; renderStrip(); } else if (more && !S.fetching) loadCuts(more);
@@ -274,14 +276,14 @@ function renderStrip() {
   strip.hidden = S.assets.length < 2;
   renderPager();
   if (strip.hidden) return;
-  strip.innerHTML = S.assets.slice(S.page * STRIP, (S.page + 1) * STRIP).map(function (a, k) {
+  redraw(strip, S.assets.slice(S.page * STRIP, (S.page + 1) * STRIP).map(function (a, k) {
     var i = S.page * STRIP + k; var v = version(a); var st = STATUS[a.review_status] || STATUS.in_progress; var n = openCount(a.id);
     var thumb = v.thumbnail_url || a.cover_url || (kindOf(v) === 'image' ? v.url : '');
     return '<button type="button" class="rv-thumb' + (i === S.ai ? ' on' : '') + '" data-i="' + i + '" title="' + esc(a.name) + '">' +
       '<span class="rv-sw">' + (thumb ? '<img src="' + esc(thumb) + '" alt="">' : '') +
       '<span class="rv-dot" style="background:' + st[1] + '"></span>' + (n ? '<span class="rv-n">' + n + '</span>' : '') + '</span>' +
       '<span class="rv-name" dir="auto">' + esc(a.name) + '</span></button>';
-  }).join('');
+  }).join(''));
 }
 
 function renderHead() {
@@ -367,8 +369,10 @@ function renderNotes() {
   all.forEach(function (c) { if (c.parent_note_id) (byParent[c.parent_note_id] = byParent[c.parent_note_id] || []).push(c); });
   var top = topNotes(all).filter(function (c) { return S.filter === 'all' || (S.filter === 'resolved' ? c.resolved : !c.resolved); });
   top.sort(function (x, y) { return (x.time_start == null ? 1e9 : x.time_start) - (y.time_start == null ? 1e9 : y.time_start); });
-  el('list').innerHTML = top.length ? top.map(function (c) { return noteHtml(c, byParent[c.id] || []); }).join('')
-    : '<div class="rv-empty">' + (S.filter === 'resolved' ? 'No resolved notes.' : (S.filter === 'open' && all.length ? 'All notes resolved.' : 'No notes yet. Pause on a moment and leave one.')) + '</div>';
+  // A resolved note can leave the list. The focus goes to the next note's Reply, not to its
+  // Resolve: Enter held down would then close one note after the other.
+  redraw(el('list'), top.length ? top.map(function (c) { return noteHtml(c, byParent[c.id] || []); }).join('')
+    : '<div class="rv-empty">' + (S.filter === 'resolved' ? 'No resolved notes.' : (S.filter === 'open' && all.length ? 'All notes resolved.' : 'No notes yet. Pause on a moment and leave one.')) + '</div>', '[data-reply]');
   renderTime();
   window.kolbo.notifySize();
 }
@@ -458,11 +462,11 @@ function syncCompose() {
 }
 
 function post() {
-  var body = el('ta').value.trim(); var a = A();
+  var body = el('ta').value.trim(); var a = A(); var replyTo = S.replyTo;
   if (!body || S.busy) return;
   S.busy = true; syncCompose(); setPlaying(false);
   var p;
-  if (S.replyTo) p = call('reply_review_comment', { note_id: S.replyTo, body: body });
+  if (replyTo) p = call('reply_review_comment', { note_id: replyTo, body: body });
   else {
     var args = { asset_id: a.id, body: body };
     if (!el('vid').hidden) {
@@ -476,10 +480,16 @@ function post() {
     var c = sc.comment;
     // Without the other notes on hand, one note would pass for the full list.
     if (c && S.comments[a.id]) {
-      if (S.replyTo && !c.parent_note_id) c.parent_note_id = S.replyTo;
+      if (replyTo && !c.parent_note_id) c.parent_note_id = replyTo;
       S.comments[a.id].push(c);
     } else loadComments(a.id, true);
-    el('ta').value = ''; S.replyTo = null; setRange(null);
+    // The user may have moved on while it was saved: only the posted text goes, wherever it is now.
+    var draft = S.drafts[a.id];
+    if (A().id !== a.id) { if (draft && draft.text.trim() === body) S.drafts[a.id] = null; }
+    else if (el('ta').value.trim() === body) {
+      el('ta').value = ''; setRange(null);
+      if (S.replyTo === replyTo) S.replyTo = null;
+    }
     if (S.filter === 'resolved') setFilter('open');
     msg(S.comments[a.id] ? '' : 'Note posted.'); renderNotes(); renderStrip();
   }).catch(function (e) { msg('Note not saved: ' + e.message, true); })
@@ -526,8 +536,17 @@ function share() {
 }
 
 function sendToAgent() {
-  var a = A(); var n = openCount(a.id); // null: the notes are not on hand, so let the agent read them
-  if (n === 0) return msg('No open notes to send.');
+  var a = A();
+  if (openCount(a.id) !== 0) return passNotes(a);
+  // None on hand, but clients comment while the card stays open: look again before saying so.
+  el('agentBtn').disabled = true; msg('Looking for new notes...');
+  loadComments(a.id, true).then(function () {
+    el('agentBtn').disabled = false;
+    if (openCount(a.id) === 0 && !S.failed[a.id]) msg('No open notes to send.'); else passNotes(a);
+  });
+}
+function passNotes(a) {
+  var n = openCount(a.id); // null or 0: the notes could not be read here, so let the agent read them
   var text = 'Apply the ' + (n ? n + ' ' : '') + 'open Kolbo Review notes on "' + a.name + '" (review asset ' + a.id + '). Read them with list_review_comments, fix the cut against their timecodes, then upload the new cut with add_review_version and resolve each note you addressed.';
   var btn = el('agentBtn');
   btn.disabled = true; msg('');
@@ -629,7 +648,9 @@ function render(result) {
   var idx = 0; for (var i = 0; i < assets.length; i++) if (assets[i].id === want) idx = i;
   S.ai = idx;
   if (!prev) S.page = Math.floor(idx / STRIP);
-  if (Array.isArray(sc.comments) && assets[idx]) S.comments[assets[idx].id] = sc.comments;
+  // An empty list is what every new cut ships with, and this card is opened again after clients have
+  // commented: renderNotes() then asks the server. Sent again: what was loaded since is newer.
+  if (sc.comments && sc.comments.length && !S.comments[assets[idx].id]) S.comments[assets[idx].id] = sc.comments;
   renderStrip(); loadMedia(); renderNotes(); syncCompose();
 }
 window.kolbo.onToolInput(function (args) { S.input = args; if (S.assets.length) renderPager(); });

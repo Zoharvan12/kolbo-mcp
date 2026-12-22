@@ -90,6 +90,24 @@ function esc(s) {
   });
 }
 function el(id) { return document.getElementById(id); }
+// Fill a box again. That removes the button that has the keyboard focus, and the next Tab would
+// start at the top of the card, so the focus goes to the same button in the new drawing. An arrow
+// at its end gives it to the other arrow. If the button is gone and instead is given, the element
+// of that kind that now has its place gets it. Nothing is taken from the chat around the card.
+function redraw(box, html, instead) {
+  var was = document.activeElement;
+  if (!was || !box.contains(was) || (document.hasFocus && !document.hasFocus())) was = null;
+  var key = was && ['id', 'data-page', 'data-i', 'data-g', 'data-res', 'data-reply'].filter(function (k) { return was.getAttribute(k); })[0];
+  var same = key && '[' + key + '=' + JSON.stringify(was.getAttribute(key)) + ']';
+  var place = key ? Array.prototype.indexOf.call(box.querySelectorAll('[' + key + ']'), was) : -1;
+  box.innerHTML = html;
+  if (!key) return;
+  var now = box.querySelector(same);
+  if (!now && instead) { var all = box.querySelectorAll(instead); now = all[Math.min(place, all.length - 1)]; }
+  if (!now) now = Array.prototype.slice.call(box.querySelectorAll('button, [tabindex="0"]')).pop(); // no pager any more: the last row
+  if (now && now.disabled) now = box.querySelector(now.id === 'page-next' ? '#page-prev' : '#page-next');
+  if (now && !now.disabled) now.focus({ preventScroll: true });
+}
 // Force-download via the api.kolbo.ai proxy (CDN files open inline otherwise —
 // browsers display images/videos instead of saving them). The proxy serves Kolbo
 // hosts only (kolbo-api mcpConnector/download.js, same list): any other file,
@@ -661,6 +679,15 @@ function resultText(res) {
   var t = ((res && res.content) || []).filter(function (c) { return c.type === 'text'; })[0];
   t = String((t && t.text) || '').replace(/\\s*\\[[A-Z]+(_[A-Z]+)+\\]/g, '').trim(); // no [ERROR_CODES] on a card
   return t.length > 300 ? t.slice(0, 299) + '…' : t;
+}
+// A result a grid or the catalog cannot draw. A failed call says why; anything else (a payload of
+// an old host, no match) folds the card away instead of leaving it on Loading.
+function noCardData(result) {
+  if (result.isError) {
+    el('stage').classList.remove('k-empty');
+    el('stage').innerHTML = '<div class="k-error">' + ICONS.warn + ' <span>' + esc(resultText(result) || 'Something went wrong. Please ask again.') + '</span></div>';
+  } else document.querySelector('.k-card').style.display = 'none';
+  window.kolbo.notifySize();
 }
 // Hosts that do not advertise MCP Apps (Kolbo Code) get plain JSON
 // ({ sessions }, { generations }, { projects }, …) with no items[].
