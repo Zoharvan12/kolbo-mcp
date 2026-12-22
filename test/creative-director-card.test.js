@@ -96,3 +96,16 @@ test('a failed Creative Director batch ends as Failed, not as finished', async (
   assert.match(card.text('stage'), /Creative Director generation failed/);
   assert.equal(card.storage.size, 0, 'a failure must not be stored as a finished result');
 });
+
+test('a status check of a running batch becomes a live card that finishes on its own', async () => {
+  for (const start of [0, 2]) { // no scenes yet / one of two scenes done
+    const { call } = setup(LIFE.slice(start));
+    const card = mount({ call });
+    await card.input('get_creative_director_status', { generation_id: ID });
+    await card.deliver(await call('get_creative_director_status', { generation_id: ID }));
+    assert.equal(card.chip(), 'Generating');
+    await card.pass(40000);
+    assert.ok(card.calls.length && card.calls.every((c) => c.name === 'get_creative_director_status' && c.args.generation_id === ID), JSON.stringify(card.calls));
+    assert.ok(card.html('stage').includes(img(1)) && card.html('stage').includes(img(2)));
+  }
+});

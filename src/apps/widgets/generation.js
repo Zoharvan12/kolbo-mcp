@@ -723,6 +723,13 @@ function cachedDone(sc) {
 }
 function isTerminal(s) { return s === 'completed' || s === 'failed' || s === 'cancelled'; }
 function liveFromStatus(sc) {
+  if (sc && sc.phase === 'completed' && sc.tool === 'get_creative_director_status' && sc.generation_id && sc.state && !isTerminal(sc.state)) {
+    // Scenes are not generations: their tile ids cannot be polled, the batch id can.
+    return Object.assign({}, sc, {
+      phase: 'generating', kind: 'scenes', tool: 'generate_creative_director', items: undefined,
+      poll_tool: 'get_creative_director_status', status_args: { generation_id: sc.generation_id, wait: true }
+    });
+  }
   if (!sc || sc.phase !== 'completed' || !Array.isArray(sc.items) || !sc.items.length) return sc;
   var ids = sc.items.map(function (it) { return it && it.id; });
   if (ids.some(function (id) { return !id; })) return sc;
