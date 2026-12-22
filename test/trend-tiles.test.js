@@ -29,3 +29,11 @@ test('a finished run keeps its video or image', async (t) => {
   assert.deepEqual([v.url, v.media_type, v.thumbnail, v.subtitle], ['https://x.test/o.mp4', 'video', cover, 'Done']);
   assert.deepEqual([i.url, i.media_type, i.thumbnail], ['https://x.test/o.png', 'image', 'https://x.test/o.png']);
 });
+
+test('workflow trends can be filtered, and the Morphious styles are pointed to', async (t) => {
+  const { call, calls, tool } = realServer(t, { 'GET /v1/trends': { status: true, data: { trends: [{ slug: 'w', name: 'W', family: 'workflow', output_type: 'video' }] } } });
+  assert.equal(tool('list_trends').inputSchema.safeParse({ family: 'workflow' }).success, true);
+  assert.match(tool('list_trends').description, /list_morphious_styles/);
+  assert.equal(json(await call('list_trends', { family: 'workflow' })).count, 1);
+  assert.deepEqual(calls.map((c) => [c.path, c.query]), [['/v1/trends', { family: 'workflow' }]]);
+});

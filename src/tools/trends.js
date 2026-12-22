@@ -98,9 +98,9 @@ function registerTrendTools(server, client, options = {}) {
 
   server.tool(
     'list_trends',
-    'Browse Kolbo Trends: one-click generations with a hidden recipe (e.g. put yourself in a viral clip, turn a photo into an action figure). Includes Motion Library presets (slugs starting "motion/") that restyle or recast a video. Each trend lists the inputs it needs, its output type and an estimated credit cost. Run one with run_trend.',
+    'Browse Kolbo Trends: one-click generations with a hidden recipe (e.g. put yourself in a viral clip, turn a photo into an action figure). Includes Motion Library presets (slugs starting "motion/") that restyle or recast a video. Morphious styles are listed by list_morphious_styles, not here. Each trend lists the inputs it needs, its output type and an estimated credit cost. Run one with run_trend.',
     {
-      family: z.enum(['viral', 'image', 'swap', 'product', 'motion']).optional().describe('Filter by family. "motion" = Motion Library presets only.'),
+      family: z.enum(['viral', 'image', 'swap', 'product', 'motion', 'workflow']).optional().describe('Filter by family. "motion" = Motion Library presets only.'),
       search: z.string().max(100).optional().describe('Case-insensitive match on name, description and tags.'),
       include_motion: z.boolean().optional().describe('Include Motion Library presets when no family is set. Default true.'),
     },
