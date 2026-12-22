@@ -1,6 +1,12 @@
 'use strict';
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const https = require('node:https');
+const { Readable, Writable } = require('node:stream');
+const { KolboApiError } = require('../src/client');
 const { registerMediaTools } = require('../src/tools/media');
 const { resolvePurpose, PART_PAGE } = require('../src/tools/large-upload');
 
@@ -76,6 +82,59 @@ test('upload_media never puts a private recording in the public library', async 
   await assert.rejects(upload({ source: 'https://example.com/call.mp3', purpose: 'meeting' }), /create_upload_ticket/);
   await assert.rejects(upload({ source_base64: 'AAAA', filename: 'call.mp3', purpose: 'meeting' }), /create_upload_ticket/);
   assert.equal(calls.length, 0);
+});
+
+/** upload_media of a small local file; storage takes every part, then `fail(step)` may throw at "status" or "complete". */
+async function uploadFailing(t, fail) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'kolbo-large-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const file = path.join(dir, 'clip.mp4');
+  fs.writeFileSync(file, 'x'.repeat(10));
+  let stored = 0;
+  t.mock.method(https, 'request', (options, onResponse) => new Writable({
+    write(chunk, _enc, done) { stored += chunk.length; done(); },
+    final(done) { done(); onResponse(Object.assign(Readable.from([]), { statusCode: 200 })); },
+  }));
+  const { tools, calls } = harness((method, url) => {
+    if (url === '/v1/uploads/large') return { data: { upload_id: 'u9', purpose: 'video-tool', part_size: 6, part_count: 2, parts: parts(2) } };
+    fail(method === 'get' ? 'status' : 'complete');
+    return { data: { upload_id: 'u9', status: 'uploading', missing_parts: [], parts: [] } };
+  });
+  const err = await tools.get('upload_media').handler({ source: file, purpose: 'video-tool' }).then(() => assert.fail('must reject'), e => e);
+  assert.equal(stored, 10, 'every byte was sent before the failure');
+  assert.equal(calls.filter(c => c.args[0] === '/v1/uploads/large').length, 1);
+  return err;
+}
+
+test('a large upload that fails after the bytes were sent says how to finish it', async (t) => {
+  for (const step of ['status', 'complete']) {
+    const err = await uploadFailing(t, (at) => {
+      if (at === step) throw new KolboApiError('Upload storage error. Retry in a moment. [UPLOAD_FAILED]', { code: 'UPLOAD_FAILED', status: 500, data: { code: 'UPLOAD_FAILED' } });
+    });
+    assert.match(err.message, /^Upload storage error/);
+    assert.match(err.message, /finish_large_upload \{ upload_id: "u9", action: "complete" \}.*do not upload the file again/);
+    assert.deepEqual([err.code, err.status, err.data], ['UPLOAD_FAILED', 500, { code: 'UPLOAD_FAILED', upload_id: 'u9' }]);
+  }
+});
+
+test('a lost connection at the last step keeps the upload id too', async (t) => {
+  const err = await uploadFailing(t, (at) => { if (at === 'complete') throw new TypeError('fetch failed'); });
+  assert.match(err.message, /fetch failed.*upload_id: "u9"/);
+  assert.equal(err.data.upload_id, 'u9');
+});
+
+test('missing parts point at the part URLs, not at a full upload', async (t) => {
+  const err = await uploadFailing(t, (at) => {
+    if (at === 'complete') throw new KolboApiError('1 part(s) not uploaded yet [UPLOAD_INCOMPLETE]', { code: 'UPLOAD_INCOMPLETE', status: 409 });
+  });
+  assert.match(err.message, /upload_id: "u9", action: "status"/);
+});
+
+test('an upload the server dropped is never offered as finishable', async (t) => {
+  for (const code of ['UPLOAD_ABORTED', 'UNSUPPORTED_TYPE', 'SIZE_MISMATCH']) {
+    const err = await uploadFailing(t, (at) => { if (at === 'complete') throw new KolboApiError(`Refused [${code}]`, { code, status: 409 }); });
+    assert.doesNotMatch(err.message, /finish_large_upload/);
+  }
 });
 
 test('publish_social_post tells agents a large upload id is a valid media id', () => {

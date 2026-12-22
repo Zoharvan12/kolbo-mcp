@@ -21,6 +21,7 @@ const path = require('path');
 const https = require('https');
 const { z } = require('zod');
 const { assertLocalPathAllowed } = require('../localPathPolicy');
+const { KolboApiError } = require('../client');
 
 const LARGE_PURPOSES = ['social-publish', 'review', 'shorts-source', 'transcription', 'video-tool', 'meeting'];
 const PART_PAGE = 25;
@@ -88,6 +89,20 @@ function putPart(url, fd, start, end) {
   });
 }
 
+// The server drops the stored bytes with these answers: only a new upload helps.
+const UPLOAD_GONE = new Set(['NOT_FOUND', 'UPLOAD_ABORTED', 'SIZE_MISMATCH', 'UNSUPPORTED_TYPE', 'INSUFFICIENT_PERMISSION', 'REVIEW_ATTACH_FAILED']);
+
+/** A failure after the bytes were sent names the upload_id, so the caller finishes it instead of sending up to 5 GB again. */
+function unfinishedUpload(err, uploadId) {
+  if (UPLOAD_GONE.has(err.code)) return err;
+  const next = err.code === 'UPLOAD_INCOMPLETE'
+    ? `Only the missing parts are left: call finish_large_upload { upload_id: "${uploadId}", action: "status" } for their URLs, PUT those, then action "complete"; do not upload the whole file again.`
+    : `The uploaded bytes are kept: call finish_large_upload { upload_id: "${uploadId}", action: "complete" } to finish, do not upload the file again.`;
+  const out = new KolboApiError(`${err.message} ${next}`, { code: err.code, status: err.status, data: { ...err.data, upload_id: uploadId } });
+  out.cause = err;
+  return out;
+}
+
 /**
  * Local install: the whole flow from a path on disk. Parts stream from the file (memory
  * stays at a few socket buffers), each retried on its own; whatever still fails is
@@ -121,14 +136,16 @@ async function uploadLargeFromFd(client, fd, filePath, args) {
     return failed;
   };
   await send(u.parts);
-  for (let round = 0; round < 3; round++) {
-    const st = await client.get(`/v1/uploads/large/${u.upload_id}`);
-    const s = st.data || st;
-    if (!s.missing_parts || !s.missing_parts.length) break;
-    await send(s.parts);
-  }
-  const done = await client.post(`/v1/uploads/large/${u.upload_id}/complete`, {});
-  return done.data || done;
+  try {
+    for (let round = 0; round < 3; round++) {
+      const st = await client.get(`/v1/uploads/large/${u.upload_id}`);
+      const s = st.data || st;
+      if (!s.missing_parts || !s.missing_parts.length) break;
+      await send(s.parts);
+    }
+    const done = await client.post(`/v1/uploads/large/${u.upload_id}/complete`, {});
+    return done.data || done;
+  } catch (err) { throw unfinishedUpload(err, u.upload_id); }
 }
 
 function registerLargeUploadTools(server, client) {
