@@ -30,3 +30,24 @@ test('create_video_editor_session explains trims, lengths and the quiet audio de
   assert.match(audio.volume.description, /narration/);
   assert.match(tools.create_video_editor_session.description, /duration_ms/);
 });
+
+// ---- F133: the API holds an export for a minute, as long as many hosts wait
+test('a long export answers inside the host limit and says how to collect it', async () => {
+  const { tools, calls } = setup(() => { throw Object.assign(new Error('Request timed out ... poll get_generation_status'), { code: 'REQUEST_TIMEOUT', status: 504 }); });
+  const r = await tools.export_video_editor_session.handler({ session_id: 's1', quality: '1080p' });
+  assert.ok(!r.isError);
+  const { data } = parse(r);
+  assert.equal(data.pending, true);
+  assert.match(data.message, /same arguments/);
+  assert.match(data.message, /not rendered twice/);
+  assert.doesNotMatch(r.content[0].text, /get_generation_status/);
+  assert.ok(calls[0].options.timeoutMs < 60000);
+  // Checking a known job keeps its id in the answer.
+  assert.equal(parse(await tools.export_video_editor_session.handler({ session_id: 's1', job_id: 'act-1' })).data.job_id, 'act-1');
+  assert.match(tools.export_video_editor_session.description, /times out/);
+});
+
+test('an export error that is not a timeout still surfaces', async () => {
+  const { tools } = setup(() => { throw Object.assign(new Error('Editor session not found (or not yours).'), { code: 'EDITOR_OPERATION_FAILED', status: 400 }); });
+  await assert.rejects(tools.export_video_editor_session.handler({ session_id: 's1' }), /not found/);
+});

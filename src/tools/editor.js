@@ -1,5 +1,6 @@
 'use strict';
 const { z } = require('zod');
+const { REMOTE_WAIT_MS } = require('../polling');
 
 function registerEditorTools(server, client) {
   const output = data => ({ content: [{ type: 'text', text: JSON.stringify(data) }] });
@@ -43,9 +44,18 @@ function registerEditorTools(server, client) {
     async args => ({ content: [{ type: 'text', text: JSON.stringify(await client.post('/v1/editor/sessions', args)) }] })
   );
   server.tool('export_video_editor_session',
-    'Export an owned Video Editor timeline to MP4. Identical snapshots reuse the same job. If pending, call again with the returned job_id; do not recreate the timeline. retry_failed explicitly retries a terminal failed/cancelled snapshot and cannot be combined with job_id. This exports media to the library, not a public website.',
+    'Export an owned Video Editor timeline to MP4. Identical snapshots reuse the same job. If pending, call again with the returned job_id; do not recreate the timeline. If the call times out or comes back without a job_id, the render goes on: call again with the same arguments, an unchanged timeline is not rendered twice. retry_failed explicitly retries a terminal failed/cancelled snapshot and cannot be combined with job_id. This exports media to the library, not a public website.',
     { session_id: z.string().min(1), quality: z.enum(['480p', '720p', '1080p']).optional(), job_id: z.string().min(1).max(100).optional(), retry_failed: z.boolean().optional() },
-    async args => ({ content: [{ type: 'text', text: JSON.stringify(await client.post('/v1/editor/exports', args)) }] })
+    async args => {
+      // The API holds this request for a minute while it renders, as long as many hosts wait for a tool.
+      // Answer first: the render goes on, and the same timeline and quality always find the same job.
+      try { return output(await client.post('/v1/editor/exports', args, { timeoutMs: REMOTE_WAIT_MS })); }
+      catch (err) {
+        if (err?.code !== 'REQUEST_TIMEOUT') throw err;
+        return output({ success: true, data: { ...(args.job_id ? { job_id: args.job_id } : {}), status: 'processing', pending: true,
+          message: 'The export is still being prepared. Call export_video_editor_session again with the same arguments to collect it; an unchanged timeline is not rendered twice.' } });
+      }
+    }
   );
 }
 module.exports = { registerEditorTools };
