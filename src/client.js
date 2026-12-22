@@ -76,11 +76,13 @@ class KolboApiError extends Error {
 
 // fetch() reports every connection problem as "fetch failed". Status 0 keeps it a passing
 // problem for polling.js, so one dropped status read never ends the wait for a paid job.
-const NEVER_SENT = new Set(['ECONNREFUSED', 'ENOTFOUND', 'EAI_AGAIN', 'UND_ERR_CONNECT_TIMEOUT']);
+// Node puts the code on the cause; Bun (Kolbo Code) on the error itself, with a text of its own.
+const NEVER_SENT = new Set(['ECONNREFUSED', 'ConnectionRefused', 'ENOTFOUND', 'EAI_AGAIN', 'UND_ERR_CONNECT_TIMEOUT']);
+const NETWORK_CODE = /^(E(?!RR_)|Connection)/;
 const MAYBE_STARTED = ' If this was a generation, check get_generation_status or list_media before trying again; it may have started.';
 function networkError(err, url, method) {
-  if (err.name === 'TypeError' && err.message !== 'fetch failed') return err; // a bad address or key, not the network
-  const mayHaveStarted = method === 'POST' && !NEVER_SENT.has(err.cause?.code);
+  if (err.name === 'TypeError' && err.message !== 'fetch failed' && !NETWORK_CODE.test(err.code)) return err; // a bad address, not the network
+  const mayHaveStarted = method === 'POST' && !NEVER_SENT.has(err.cause?.code || err.code);
   const error = new KolboApiError(
     `Could not reach Kolbo at ${new URL(url).host}. Check the internet connection, VPN or firewall.${mayHaveStarted ? MAYBE_STARTED : ''}`,
     { code: 'NETWORK_ERROR', status: 0 }

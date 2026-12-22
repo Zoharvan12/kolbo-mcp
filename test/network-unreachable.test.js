@@ -70,6 +70,25 @@ test('a submit whose connection drops warns that it may have started; one that n
   await assert.rejects(client.post('/v1/generate/video', {}), (e) => !maybe.test(e.message));
 });
 
+test('under Bun, an unreachable Kolbo is told apart from a submit that may have started', async (t) => {
+  const client = new KolboClient({ apiKey: 'k', apiBase: 'https://example.test/api' });
+  const maybe = /it may have started/;
+  // Bun puts the code on the error itself: a plain Error up to 1.3, a TypeError from 1.4.
+  for (const [Kind, code, warns] of [[Error, 'ConnectionRefused', false], [Error, 'ECONNRESET', true], [Error, 'ConnectionClosed', true],
+    [TypeError, 'ECONNREFUSED', false], [TypeError, 'ENOTFOUND', false], [TypeError, 'ECONNRESET', true]]) {
+    t.mock.method(global, 'fetch', async () => { throw Object.assign(new Kind('Unable to connect. Is the computer able to access the url?'), { code }); });
+    await assert.rejects(client.post('/v1/generate/video', {}), (error) => {
+      assert.match(error.message, /^Could not reach Kolbo at example\.test/, `${Kind.name} ${code}`);
+      assert.equal(maybe.test(error.message), warns, `${Kind.name} ${code}`);
+      assert.equal(error.status, 0);
+      return true;
+    });
+    t.mock.restoreAll();
+  }
+  // A wrong address is still not called a network problem.
+  await assert.rejects(new KolboClient({ apiKey: 'k', apiBase: 'not-a-url' }).get('/v1/models'), (error) => !/Could not reach/.test(error.message));
+});
+
 test('one dropped status check does not end the wait for a paid job', async (t) => {
   let reads = 0;
   t.mock.method(global, 'fetch', async () => {
