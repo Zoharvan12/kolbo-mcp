@@ -779,7 +779,7 @@ var DONE_KEEP = 40;
 function doneKey(sc) {
   var ids = sc && sc.generation_ids;
   var id = (sc && sc.generation_id) || (ids && ids[0]);
-  return id ? DONE_PREFIX + id + (ids && ids.length > 1 ? ':' + ids.length : '') : '';
+  return id ? DONE_PREFIX + (ids && ids.length > 1 ? ids.join(',') : id) : '';
 }
 function cacheDone(done) {
   try {
@@ -811,6 +811,19 @@ function cachedDone(sc) {
     var settled = d.items && d.items.length && d.items.every(function (it) { return isTerminal(it.state); });
     return (d.urls && d.urls.length) || (d.scenes && d.scenes.length) || (d.ended && d.ended.length) || settled ? d : null;
   } catch (e) { return null; }
+}
+// Another card about the same job may have stored the result last, and a status check does
+// not know what was asked for: that stays as this card has it.
+function withDone(sc, d) {
+  var done = Object.assign({}, sc, d, {
+    tool: sc.tool || d.tool, prompt: sc.prompt || d.prompt,
+    settings: Object.assign({}, d.settings, sc.settings),
+    open_url: sc.open_url || d.open_url, session_id: sc.session_id || d.session_id, project_id: sc.project_id || d.project_id,
+    _caps: undefined
+  });
+  if ((sc.prompts || []).some(Boolean)) done.prompts = sc.prompts;
+  if (!modelLabel(d)) { done.model = sc.model; done.model_name = sc.model_name; done.model_icon = sc.model_icon; }
+  return done;
 }
 function isTerminal(s) { return s === 'completed' || s === 'failed' || s === 'cancelled'; }
 function liveFromStatus(sc) {
@@ -875,7 +888,7 @@ function renderGenerating(sc) {
   // not "Generating" until a poll gets through the host's queue.
   var hit = cachedDone(sc);
   if (hit) {
-    state = hit;
+    state = hit = withDone(sc, hit);
     el('credits').textContent = hit.credits_used != null ? fmtCredits(hit.credits_used) : '';
     renderResult(hit);
     return;
@@ -1716,7 +1729,7 @@ function sceneItems(sc) {
   (sc.scenes || []).forEach(function (scene) {
     // Batch sets carry the raw user prompt as title — no "Scene N" framing.
     var label = sc.batch
-      ? (scene.title || 'Prompt ' + scene.scene_number)
+      ? (capAt(sc, scene.scene_number - 1) || scene.title || 'Prompt ' + scene.scene_number)
       : 'Scene ' + scene.scene_number + (scene.title ? ' — ' + scene.title : '');
     (scene.image_urls || []).forEach(function (u) { items.push({ url: u, type: fileKind(u, sc.kind), label: label, n: scene.scene_number }); });
     (scene.video_urls || []).forEach(function (u, i) { items.push({ url: u, play: playableAt(scene, scene.video_urls, i), at: i, scene: scene, type: 'video', label: label, n: scene.scene_number }); });
@@ -1741,7 +1754,7 @@ function renderBatchGrid(sc) {
   var shape = type === 'video' ? 'video' : 'square';
   // The ones that did not make it keep their place in the grid.
   items = items.concat((sc.ended || []).map(function (x) {
-    return { ended: x.state || 'failed', error: x.error, label: x.title, n: x.scene_number };
+    return { ended: x.state || 'failed', error: x.error, label: capAt(sc, x.scene_number - 1) || x.title, n: x.scene_number };
   })).sort(function (a, b) { return a.n - b.n; });
   if (!items.length) return renderError('No completed results received');
   el('stage').innerHTML = '<div class="k-gen-grid n' + gridCols(items.length, type) + '">' +
