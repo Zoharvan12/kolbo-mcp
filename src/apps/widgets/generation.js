@@ -1816,7 +1816,10 @@ function renderStatusGrid(sc) {
   items.forEach(function (it) {
     if (it.state === 'completed' && it.url) it.kind = fileKind(it.url, 'image');
   });
-  el('stage').innerHTML = '<div class="k-gen-grid n' + gridCols(items.length, widestKind(items.map(function (it) { return it.kind; }))) + '">' +
+  // n1 is the canvas of a running job, with the prompt and the chips written over it. One
+  // finished tile has its own label, so the chips stay below it.
+  var lone = items.length === 1 && isTerminal(items[0].state);
+  el('stage').innerHTML = '<div class="' + (lone ? 'k-gen-grid one' : 'k-gen-grid n' + gridCols(items.length, widestKind(items.map(function (it) { return it.kind; })))) + '">' +
     items.map(function (it, i) {
       var cap = captionHTML(it.title);
       if (it.state === 'completed' && it.url) {
