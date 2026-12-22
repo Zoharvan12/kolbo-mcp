@@ -12,6 +12,8 @@ const SECRET_PATH_PARTS = [
   '/google/chrome/', '/google-chrome/', '/chromium/', '/microsoft/edge/', '/microsoft-edge/', '/bravesoftware/', '/brave-browser/',
   '/mozilla/firefox/', '/.mozilla/', '/library/keychains/', '/etc/shadow', '/etc/sudoers',
   '/.config/git/credentials', '/.config/doctl/', '/.terraform.d/credentials', '/.cargo/credentials', '/.local/share/keyrings/',
+  '/appdata/roaming/gcloud/', '/github cli/', // gcloud and gh on Windows
+  '/.cursor/mcp.json', '/.vscode/mcp.json', '/.codex/config.toml', '/.claude/settings', // agent settings: API keys in env blocks
 ];
 const SECRET_NAMES = [
   /^(.*\.)?env$/, // .env, prod.env
@@ -19,6 +21,7 @@ const SECRET_NAMES = [
   /^\.(envrc|npmrc|netrc|pgpass|pypirc|git-credentials|claude\.json|credentials\.json|vault-token)$/,
   /^_netrc$/, // Windows netrc
   /^\.(bash|zsh|sh|python|psql|mysql)_history$/,
+  /^(claude_desktop_config|mcp_config|\.mcp|application_default_credentials)\.json$/, // install.js writes the first two
   /^(credentials\.json|secrets?\.(json|ya?ml|toml)|partner\.json|auth\.json|rclone\.conf)$/,
   /\.(tfstate|tfstate\.backup|pem|pfx|p12|ppk|kdbx|keystore)$/,
   /^id_(rsa|dsa|ecdsa|ed25519)(\.pub)?$/,
