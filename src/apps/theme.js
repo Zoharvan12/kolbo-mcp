@@ -726,6 +726,11 @@ video::-webkit-media-controls-fullscreen-button { display: none !important; }
 /* Failed: dark canvas, red glow, light red message. */
 .k-gen #stage > .k-error { background: radial-gradient(120% 80% at 50% -10%, rgba(239, 68, 68, 0.28), transparent 70%), #17171a;
   border: 0; color: #ff9c9c; font-weight: 500; }
+/* One failed tile in a grid: the failed card's canvas, its reason where the media would be. */
+.k-gen .k-gen-grid .k-skel.fail { background: radial-gradient(120% 80% at 50% -10%, rgba(239, 68, 68, 0.28), transparent 70%), #17171a; }
+.k-skel.fail .k-gen-badge { color: #ff9c9c; }
+.k-fail-why { position: absolute; top: 44px; left: 12px; right: 12px; color: #ff9c9c; font-size: 12px; font-weight: 500; line-height: 1.4;
+  display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 4; overflow: hidden; overflow-wrap: anywhere; }
 /* Waveforms use the full row; reference-audio stays compact. */
 .k-generated-audio > .k-wave, .k-audio-row > .k-wave { grid-column: 1 / -1; flex: 1 1 100%; width: 100%; }
 .k-ref-audio .k-wave { width: 240px; max-width: 100%; }

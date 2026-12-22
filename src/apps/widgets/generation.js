@@ -756,7 +756,7 @@ function itemsToGens(items) {
   if (!Array.isArray(items)) return null;
   return items.map(function (it) {
     return {
-      generation_id: it.id, state: it.state, credits_used: it.credits_used,
+      generation_id: it.id, state: it.state, error: it.error, credits_used: it.credits_used,
       result: {
         urls: Array.isArray(it.urls) ? it.urls : (it.url ? [it.url] : []),
         model: it.model, model_name: it.model_name, model_icon: it.model_icon,
@@ -1049,7 +1049,9 @@ function poll(sc) {
           (done.credits_used != null ? '\\nCredits used: ' + done.credits_used : ''));
       } catch (e) {}
     } else if (stateName === 'failed' || stateName === 'error' || stateName === 'cancelled') {
-      renderError(st.error || 'Generation ' + stateName);
+      var why = st.error || 'Generation ' + stateName;
+      renderError(why);
+      tellModel('Generation ' + (sc.generation_id || '') + ' did not finish: ' + why + ' Do not poll it again.');
     } else {
       pollErrors = 0; // a valid in-progress response resets the failure streak
       schedulePoll(sc);
@@ -1061,6 +1063,10 @@ function poll(sc) {
     if (++pollErrors >= MAX_POLL_ERRORS) return renderTrackingIssue('Tracking paused after repeated connection errors. The generation may still be running.');
     schedulePoll(sc);
   });
+}
+
+function tellModel(text) {
+  try { window.kolbo.updateModelContext(text); } catch (e) {}
 }
 
 /* ---------- batch (prompts[] fan-out) ---------- */
@@ -1079,11 +1085,11 @@ function handleBatchStatus(sc, st) {
     return idx < 0 ? i : idx;
   };
   gens.forEach(function (g, i) {
-    if (g.state === 'completed') fillBatchCell(sc, cellIndex(g, i), g);
+    if (isTerminal(g.state)) fillBatchCell(sc, cellIndex(g, i), g);
   });
   if (!st.all_done) return schedulePoll(sc);
 
-  var scenes = [], failedCount = 0, credits = 0, haveCredits = false, allUrls = [];
+  var scenes = [], ended = [], credits = 0, haveCredits = false, allUrls = [];
   // get_generation_status resolves model_name/model_icon into EACH result
   // (addDisplayNames in generate.js) — sc is only the submit-time guess
   // (usually "Smart Select"). Every id in one batch ran the same model, so the
@@ -1092,7 +1098,10 @@ function handleBatchStatus(sc, st) {
   gens.forEach(function (g, i) {
     var r = g.result || g;
     var urls = (r && r.urls) || [];
-    if (g.state !== 'completed' || !urls.length) { failedCount++; return; }
+    if (g.state !== 'completed' || !urls.length) {
+      ended.push({ scene_number: cellIndex(g, i) + 1, title: capAt(sc, cellIndex(g, i)), state: g.state, error: g.error });
+      return;
+    }
     allUrls = allUrls.concat(urls);
     var c = g.credits_used != null ? g.credits_used : (r.credits_used != null ? r.credits_used : null);
     if (c != null) { credits += c; haveCredits = true; }
@@ -1113,10 +1122,17 @@ function handleBatchStatus(sc, st) {
       video_urls: sc.kind === 'video' ? urls : []
     });
   });
-  if (!scenes.length) return renderError('All ' + gens.length + ' generations failed');
+  var failedCount = ended.length;
+  var reason = ended.map(function (x) { return x.error; }).filter(Boolean)[0];
+  if (!scenes.length) {
+    var allFailed = 'All ' + gens.length + ' generations failed' + (reason ? ': ' + reason : '');
+    renderError(allFailed);
+    if (!sc.generations) tellModel(allFailed + '\\nIds: ' + (sc.generation_ids || []).join(', ') + '. Do not poll them again.');
+    return;
+  }
 
   var done = Object.assign({}, sc, resolved, {
-    phase: 'completed', kind: 'scenes', batch: true, scenes: scenes, urls: [],
+    phase: 'completed', kind: 'scenes', batch: true, scenes: scenes, ended: ended, urls: [],
     credits_used: haveCredits ? credits : sc.credits_used
   });
   state = done;
@@ -1130,9 +1146,15 @@ function handleBatchStatus(sc, st) {
     window.kolbo.updateModelContext(
       'Batch generation completed (' + (sc.tool || '') + '): ' + scenes.length + ' of ' + gens.length + ' succeeded.' +
       '\\nOutput URLs:\\n' + allUrls.join('\\n') +
-      (failedCount ? '\\nFailed: ' + failedCount : '') +
+      (failedCount ? '\\nFailed: ' + failedCount + (reason ? ' (' + reason + ')' : '') : '') +
       (haveCredits ? '\\nCredits used: ' + credits : ''));
   } catch (e) {}
+}
+
+// A tile that will never hold media says what happened, and why, in its place.
+function endedTileHTML(st, error) {
+  return '<span class="k-gen-badge">' + ICONS.x + esc(st === 'cancelled' ? st : 'failed') + '</span>' +
+    (error ? '<span class="k-fail-why" title="' + esc(error) + '">' + esc(error) + '</span>' : '');
 }
 
 function fillBatchCell(sc, i, g) {
@@ -1140,16 +1162,17 @@ function fillBatchCell(sc, i, g) {
   if (!cell || cell.getAttribute('data-done')) return;
   var r = g.result || g;
   var u = (r.urls || [])[0];
-  if (!u) return;
+  if (!u && g.state === 'completed') return;
   cell.setAttribute('data-done', '1');
   cell.classList.add('done');
+  if (g.state === 'failed') cell.classList.add('fail');
   var cap = (sc.prompts && sc.prompts[i])
     ? '<span class="k-skel-cap" title="' + esc(sc.prompts[i]) + '">' + esc(capAt(sc, i)) + '</span>' : '';
   if (sc.prompts && sc.prompts[i]) cell.title = sc.prompts[i];
   // The controls attribute is not optional here: this cell is a FINISHED result
   // the user is meant to watch, and without it the tile was a muted poster with
   // no way to play, seek or unmute until the whole batch finished and repainted.
-  cell.innerHTML = (sc.kind === 'video'
+  cell.innerHTML = (g.state !== 'completed' ? endedTileHTML(g.state, g.error) : sc.kind === 'video'
     ? '<video class="k-cell-fill" src="' + esc(playableAt(r, r.urls || [], 0)) + '"' + (r.thumbnail_url ? ' poster="' + esc(r.thumbnail_url) + '"' : '') + ' controls playsinline preload="metadata"></video>'
     : '<img class="k-cell-fill" src="' + esc(u) + '" alt="">') + cap;
   window.kolbo.notifySize();
@@ -1445,8 +1468,8 @@ function sceneItems(sc) {
     var label = sc.batch
       ? (scene.title || 'Prompt ' + scene.scene_number)
       : 'Scene ' + scene.scene_number + (scene.title ? ' — ' + scene.title : '');
-    (scene.image_urls || []).forEach(function (u) { items.push({ url: u, type: 'image', label: label }); });
-    (scene.video_urls || []).forEach(function (u) { items.push({ url: u, type: 'video', label: label }); });
+    (scene.image_urls || []).forEach(function (u) { items.push({ url: u, type: 'image', label: label, n: scene.scene_number }); });
+    (scene.video_urls || []).forEach(function (u) { items.push({ url: u, type: 'video', label: label, n: scene.scene_number }); });
   });
   return items;
 }
@@ -1457,16 +1480,22 @@ function sceneItems(sc) {
 function renderBatchGrid(sc) {
   var items = sceneItems(sc);
   if (!items.length) return renderError('No completed results received');
-  var shape = items[0].type === 'video' ? 'video' : 'square';
-  el('stage').innerHTML = '<div class="k-gen-grid n' + gridCols(items.length, items[0].type) + '">' +
+  var type = items[0].type;
+  var shape = type === 'video' ? 'video' : 'square';
+  // The ones that did not make it keep their place in the grid.
+  items = items.concat((sc.ended || []).map(function (x) {
+    return { ended: x.state || 'failed', error: x.error, label: x.title, n: x.scene_number };
+  })).sort(function (a, b) { return a.n - b.n; });
+  el('stage').innerHTML = '<div class="k-gen-grid n' + gridCols(items.length, type) + '">' +
     items.map(function (it, i) {
+      var cap = it.label ? '<span class="k-skel-cap" title="' + esc(it.label) + '">' + esc(it.label) + '</span>' : '';
+      if (it.ended) return '<div class="k-skel done ' + (it.ended === 'cancelled' ? '' : 'fail ') + shape + '">' + endedTileHTML(it.ended, it.error) + cap + '</div>';
       return '<div class="k-skel done ' + shape + '" data-focus="' + i + '"' +
         (it.label ? ' title="' + esc(it.label) + '"' : '') + '>' +
         (it.type === 'video'
           ? '<video class="k-cell-fill" src="' + esc(it.url) + '" controls playsinline preload="metadata"></video>'
           : '<img class="k-cell-fill k-peek-hit" src="' + esc(it.url) + '" alt="" loading="lazy"' + peekAttrs(it.url, 'image', it.label) + '>') +
-        (it.label ? '<span class="k-skel-cap" title="' + esc(it.label) + '">' + esc(it.label) + '</span>' : '') +
-        dlBtnHTML(it.url) + '</div>';
+        cap + dlBtnHTML(it.url) + '</div>';
     }).join('') + '</div>';
   wireDlButtons(el('stage'));
   renderActions(sc);
@@ -1506,11 +1535,10 @@ function renderStatusGrid(sc) {
               : '<img class="k-cell-fill k-peek-hit" src="' + esc(it.url) + '" alt="" loading="lazy"' + peekAttrs(it.url, 'image', it.title) + '>') +
           cap + dlBtnHTML(it.url) + '</div>';
       }
-      var failed = it.state === 'failed' || it.state === 'cancelled';
-      var badge = failed
-        ? '<span class="k-gen-badge" style="background:var(--error,#e5484d)"><span aria-hidden="true">✕</span>' + esc(it.state) + '</span>'
-        : '<span class="k-gen-badge"><span class="k-spin"></span>' + esc(it.state || 'processing') + '</span>';
-      return '<div class="k-skel square">' + badge + cap + '</div>';
+      if (it.state === 'failed' || it.state === 'cancelled') {
+        return '<div class="k-skel done ' + (it.state === 'failed' ? 'fail ' : '') + 'square">' + endedTileHTML(it.state, it.error) + cap + '</div>';
+      }
+      return '<div class="k-skel square"><span class="k-gen-badge"><span class="k-spin"></span>' + esc(it.state || 'processing') + '</span>' + cap + '</div>';
     }).join('') + '</div>';
   wireDlButtons(el('stage'));
   renderActions(sc);
