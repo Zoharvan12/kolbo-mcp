@@ -91,11 +91,11 @@ async function submitBatch(rawItems, submitOne) {
       `Split them across ${Math.ceil(rawItems.length / MAX_BATCH_PROMPTS)} calls of at most ${MAX_BATCH_PROMPTS}.`
     );
   }
-  const items = rawItems
+  const rows = rawItems
     .map((it) => (typeof it === 'object' && it !== null
       ? { input: it, label: String(it.prompt || '').trim() }
-      : { input: String(it).trim(), label: String(it).trim() }))
-    .filter((x) => x.label);
+      : { input: String(it).trim(), label: String(it).trim() }));
+  const items = rows.filter((x) => x.label);
   if (!items.length) throw new Error('All prompts are empty: write what each one should show.');
   const settled = await Promise.allSettled(items.map((x) => submitOne(x.input)));
   const ok = [], failed = [];
@@ -109,6 +109,8 @@ async function submitBatch(rawItems, submitOne) {
     const { message = failed[0].error, code, status, data } = reasons.find((r) => r.code === 'INSUFFICIENT_CREDITS') || reasons[0] || {};
     throw Object.assign(new Error(`All ${items.length} batch submissions failed: ${message}`), { code, status, data });
   }
+  // A blank one is not sent. Unsaid, the set looks complete with one result missing.
+  rows.forEach((x, i) => { if (!x.label) failed.push({ prompt: `(item ${i + 1}: no prompt)`, error: 'Empty prompt, not submitted.' }); });
   return { ok, failed, ids: ok.map((o) => o.gen.generation_id) };
 }
 
