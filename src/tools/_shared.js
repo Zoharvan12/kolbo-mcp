@@ -1276,23 +1276,23 @@ function upgradeCardUrl(path, content, query = {}) {
   return url.toString();
 }
 
-// Smallest pack that covers the shortfall; the largest when none does; the
-// smallest when the shortfall is unknown.
+// The smallest pack that covers the shortfall. None when the shortfall is unknown or no
+// pack is big enough: a pack called the quickest fix must not leave the user short again.
 function packForShortfall(packs, shortfall) {
-  const sized = (packs || [])
-    .filter((p) => p && Number.isFinite(p.credits) && p.price != null)
-    .sort((a, b) => a.credits - b.credits);
-  if (!sized.length) return null;
-  return sized.find((p) => !(shortfall > 0) || p.credits >= shortfall) || sized[sized.length - 1];
+  if (!(shortfall > 0)) return null;
+  return (packs || [])
+    .filter((p) => p && p.credits >= shortfall && p.price != null)
+    .sort((a, b) => a.credits - b.credits)[0] || null;
 }
 
 /**
  * Turn a 403 INSUFFICIENT_CREDITS into the plans/upgrade card.
  *
  * Without this the user just sees the raw API sentence and has to go find the
- * pricing page themselves. The card states the shortfall, leads with the
- * credit pack that covers it, shows live promo-adjusted plans below, and links
- * to app.kolbo.ai/pricing with MCP attribution tags.
+ * pricing page themselves. The card states the shortfall when the API gave the
+ * real price, leads with the credit pack that covers it, shows live
+ * promo-adjusted plans and packs, and links to app.kolbo.ai/pricing with MCP
+ * attribution tags.
  *
  * Returns null for any other error so callers can rethrow untouched. The plan
  * fetch is best-effort: if it fails we still return a card carrying the
@@ -1301,6 +1301,10 @@ function packForShortfall(packs, shortfall) {
  */
 async function insufficientCreditsResult(client, err, options = {}) {
   if (!err || err.code !== 'INSUFFICIENT_CREDITS') return null;
+  // kolbo-api's first gate answers with the least ANY job of the kind needs, today without
+  // saying so. Only a number that is marked as the real price may be shown as one: the card
+  // works out what is missing from it, and "6 more credits" for a 400-credit video is false.
+  const required = err.data?.required_is_minimum === false ? err.data.required : undefined;
   if (options.commerce === false) {
     // ChatGPT profile: no plans, no prices, no pricing link â€” OpenAI's
     // directory treats those as disallowed digital-goods commerce. The card
@@ -1311,14 +1315,14 @@ async function insufficientCreditsResult(client, err, options = {}) {
       phase: 'failed',
       error: 'This needs more Kolbo credits than the account has left. Nothing was generated or charged.',
       balance,
-      required: err.data?.required,
+      required,
       _hint: 'The generation did NOT run and nothing was charged. Tell the user their Kolbo account is out of credits for this request. Do not quote prices, do not link to pricing or checkout, and do not offer to purchase anything.',
     };
     const text = JSON.stringify({
       error: structured.error,
       code: 'INSUFFICIENT_CREDITS',
       balance,
-      required: structured.required,
+      required,
       _hint: structured._hint,
     }, null, 2);
     return uiResult(UI.generation, text, structured);
@@ -1332,7 +1336,6 @@ async function insufficientCreditsResult(client, err, options = {}) {
   }
 
   const balance = err.data?.balance ?? data?.credits?.total;
-  const required = err.data?.required;
   const shortfall = (Number.isFinite(balance) && Number.isFinite(required))
     ? Math.max(0, required - balance) : undefined;
   const credit_packs = data?.credit_packs || [];
@@ -1349,9 +1352,7 @@ async function insufficientCreditsResult(client, err, options = {}) {
     // plans 17.5%. Plans stay below as the alternative.
     recommended_pack: pack ? {
       ...pack,
-      // Only when the shortfall is known (and `required` is the API's lower
-      // bound, so this is a floor, not a promise).
-      covers_shortfall: shortfall > 0 && pack.credits >= shortfall,
+      covers_shortfall: true,
       url: pack_url,
     } : null,
     plans: data?.plans || [],
@@ -1368,7 +1369,9 @@ async function insufficientCreditsResult(client, err, options = {}) {
   // content must still understand that nothing was generated.
   structured.error = err.message;
   structured._hint = 'The generation did NOT run and nothing was charged. An upgrade card is shown to the user. Tell them they are out of credits and point at the card; '
-    + (pack ? 'the quickest fix is the one-time credit pack it leads with (recommended_pack), with plans as the alternative; ' : '')
+    + (pack ? 'the quickest fix is the one-time credit pack it leads with (recommended_pack), with plans as the alternative; '
+      : shortfall > 0 ? 'no single credit pack covers what is missing, so mention a plan or several packs; '
+        : 'a one-time credit pack or a plan adds credits, but how many this generation needs is not known, so never say that a certain pack is enough; ')
     + 'do not retry the generation, and do not attempt to purchase anything for them.';
 
   const text = JSON.stringify({
