@@ -46,6 +46,9 @@ el('kolbo-link').onclick = function (e) { e.preventDefault(); window.kolbo.openL
 var state = null;
 var page = 0;
 var PAGE = 8;
+// A page is on its way. Not kept on the button: Back redraws the pager.
+var loading = false;
+var loadError = false; // the last page did not arrive; said under the pager until the next try
 
 function pageCount() { return Math.max(1, Math.ceil(((state && state.items) || []).length / PAGE)); }
 function hasMore() { return !!(state && state.page_tool && state.next_args); }
@@ -57,6 +60,7 @@ function boot(sc) {
   if (sc && sc.page_tool && !list.page_tool) { list.page_tool = sc.page_tool; list.next_args = sc.next_args; list.page = sc.page; }
   state = list;
   page = 0;
+  document.querySelector('.k-card').style.display = '';
   el('title').textContent = list.title || 'List';
   render();
   return true;
@@ -73,7 +77,7 @@ function render() {
     return;
   }
   if (page > pageCount() - 1) page = pageCount() - 1;
-  var h = state.items.slice(page * PAGE, page * PAGE + PAGE).map(itemHTML).join('') + pagerHTML();
+  var h = state.items.slice(page * PAGE, page * PAGE + PAGE).map(itemHTML).join('') + '<div id="pager">' + pagerHTML() + '</div>';
   el('stage').innerHTML = h;
   el('stage').classList.remove('k-empty');
   wire();
@@ -83,6 +87,7 @@ function render() {
 function pagerHTML() {
   var n = pageCount();
   var more = hasMore();
+  var wait = loading && page >= n - 1;
   if (n <= 1 && !more) return '';
   var mid;
   if (n <= 8) {
@@ -98,37 +103,63 @@ function pagerHTML() {
   return '<div class="k-pager">' +
     '<button class="k-pager-btn" id="page-prev" aria-label="Previous"' + (page === 0 ? ' disabled' : '') + '>' + ICONS.chevronLeft + '</button>' +
     mid +
-    '<button class="k-pager-btn" id="page-next" aria-label="Next"' + (page >= n - 1 && !more ? ' disabled' : '') + '>' + ICONS.chevronRight + '</button>' +
-    '</div>';
+    '<button class="k-pager-btn" id="page-next" aria-label="Next"' + (wait || (page >= n - 1 && !more) ? ' disabled' : '') + '>' +
+      (wait ? '<span class="k-spin"></span>' : ICONS.chevronRight) + '</button>' +
+    '</div>' +
+    (loadError ? '<div role="status" style="margin-top:8px;text-align:center;font-size:12px;color:var(--error)">Could not load more. Try again.</div>' : '');
 }
 
-function fetchNextPage(btn) {
-  if (!state || !state.page_tool || !state.next_args || btn.disabled) return;
-  btn.disabled = true;
-  btn.innerHTML = '<span class="k-spin"></span>';
+function drawPager() {
+  el('pager').innerHTML = pagerHTML();
+  wirePager();
+  window.kolbo.notifySize();
+}
+
+function fetchNextPage() {
+  if (!state || !state.page_tool || !state.next_args || loading) return;
+  var from = page; // the view moves on only if the user is still here when the page lands
+  loading = true;
+  loadError = false;
+  drawPager();
   window.kolbo.callTool(state.page_tool, state.next_args, 30000).then(function (res) {
     var sc = structured(res);
     var next = sc ? listPayload(sc) || sc : null;
     var more = (next && next.items) || [];
-    if ((res && res.isError) || !next) {
-      btn.disabled = false;
-      btn.innerHTML = ICONS.chevronRight;
-      btn.title = 'Could not load more — try again';
-      return;
-    }
+    if ((res && res.isError) || !next) return loadFailed();
+    loading = false;
     if (!more.length) { state.next_args = undefined; render(); return; }
+    var had = state.items.length;
     state.items = state.items.concat(more);
     state.next_args = sc.next_args;
     if (sc.total != null) state.total = sc.total;
-    page = page + 1;
+    // The view with the first new row; page + 1 skipped rows when the last view was partly full.
+    if (page === from) page = Math.floor(had / PAGE);
     render();
-  }).catch(function () { btn.disabled = false; btn.innerHTML = ICONS.chevronRight; btn.title = 'Could not load more — try again'; });
+  }).catch(loadFailed);
+}
+
+function loadFailed() {
+  loading = false;
+  loadError = true;
+  drawPager();
 }
 
 function apply(result) {
-  if (!result) return false;
+  if (!result) return;
   var inner = result.result || result;
-  return boot(inner.structuredContent || structured(inner) || inner);
+  if (boot(inner.structuredContent || structured(inner) || inner) || state) return;
+  // No rows. A failed call used to leave the card on Loading for good.
+  var text = resultText(inner);
+  var stage = el('stage');
+  if (inner.isError) {
+    stage.classList.remove('k-empty');
+    stage.innerHTML = '<div class="k-error">' + ICONS.warn + ' <span>' + esc(text || 'Something went wrong. Please ask again.') + '</span></div>';
+  } else if (inner.structuredContent || /^[\\[{]/.test(text)) {
+    document.querySelector('.k-card').style.display = 'none'; // data this card cannot show
+  } else if (text) {
+    stage.textContent = text;
+  } // Nothing at all: the host may send the real result later.
+  window.kolbo.notifySize();
 }
 
 function itemHTML(item) {
@@ -166,10 +197,14 @@ function wire() {
     if (!item || !item.id) return;
     row.onclick = function (e) {
       if (e.target && e.target.closest && e.target.closest('[data-open],[data-peek]')) return;
-      window.kolbo.insertText(String(item.id));
+      toChat(row, item.id, item.title, false);
     };
   });
-  Array.prototype.forEach.call(stage.querySelectorAll('[data-page]'), function (d) {
+  wirePager();
+}
+
+function wirePager() {
+  Array.prototype.forEach.call(el('stage').querySelectorAll('[data-page]'), function (d) {
     d.onclick = function () { var p = +d.getAttribute('data-page'); if (p !== page) { page = p; render(); } };
   });
   var prev = el('page-prev');
@@ -177,13 +212,11 @@ function wire() {
   var next = el('page-next');
   if (next) next.onclick = function () {
     if (page < pageCount() - 1) { page++; render(); return; }
-    fetchNextPage(next);
+    fetchNextPage();
   };
 }
 
-window.kolbo.onToolResult(function (result) {
-  apply(result);
-});
+window.kolbo.onToolResult(apply);
 window.kolbo.ready(function (ctx) {
   var info = ctx && ctx.toolInfo;
   if (info && info.result) apply(info.result);

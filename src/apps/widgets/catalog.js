@@ -18,7 +18,7 @@ const BODY = `
     <span class="k-logo" id="logo"></span>
     <span class="k-title" id="title"></span>
     <span class="k-spacer"></span>
-    <span class="k-chip" id="count-chip" style="display:none"></span>
+    <button class="k-chip" id="collapse" style="display:none;padding:6px 12px;font-family:inherit;cursor:pointer">Collapse</button>
   </div>
   <div class="k-body" id="stage"><div class="k-empty">Loading…</div></div>
   <div class="k-footer"><span>Powered by <a href="#" id="kolbo-link">Kolbo.AI</a></span></div>
@@ -29,11 +29,17 @@ const SCRIPT = `
 el('logo').innerHTML = KOLBO_LOGO + '<span>Kolbo</span>';
 el('kolbo-link').onclick = function (e) { e.preventDefault(); window.kolbo.openLink('https://app.kolbo.ai'); };
 var state = null;
+var group = 0; // the kind on screen: all of them at once made a card several screens tall
+
+el('collapse').innerHTML = ICONS.chevronUp + ' Collapse';
+el('collapse').onclick = function () { state.compact = true; boot(state); };
 
 function boot(sc) {
   if (!sc || !sc.groups || !sc.groups.length) return false;
+  if (state !== sc) group = 0;
   state = sc;
   el('title').textContent = sc.title || 'AI Models';
+  el('collapse').style.display = sc.compact ? 'none' : '';
   // Internal lookup (Claude checking caps mid-task): a full catalog card would
   // be chat spam, an empty card would look broken. One expandable row instead.
   if (sc.compact) {
@@ -45,29 +51,30 @@ function boot(sc) {
     window.kolbo.notifySize();
     return true;
   }
-  var shown = sc.groups.reduce(function (n, g) { return n + g.models.length; }, 0);
-  el('count-chip').style.display = '';
-  el('count-chip').textContent = sc.total_available && sc.total_available > shown
-    ? 'top picks · ' + sc.total_available + ' total'
-    : shown + ' models';
-  el('stage').innerHTML = sc.groups.map(function (g, gi) {
-    return '<div style="margin-bottom:10px">' +
-      '<div style="font-size:11px;font-weight:600;letter-spacing:.04em;text-transform:uppercase;color:var(--text-faint);margin-bottom:6px">' + esc(g.name) + '</div>' +
-      g.models.map(function (m, mi) {
-        return '<div class="k-audio-row" data-g="' + gi + '" data-m="' + mi + '" style="cursor:pointer;padding:6px 8px;margin-bottom:4px">' +
-          (m.icon ? '<img class="k-audio-art" style="width:24px;height:24px;border-radius:6px" src="' + esc(liveIconUrl(m.icon)) + '" data-mono="' + esc(m.name) + '">'
-                  : '<span style="flex:none">' + monogram(m.name) + '</span>') +
-          '<div class="k-audio-meta"><div class="k-audio-title" style="font-size:12px">' + esc(m.name) + '</div>' +
-          (m.description ? '<div class="k-audio-sub" style="font-size:10.5px">' + esc(m.description) + '</div>' : '') + '</div>' +
-          '<div style="display:flex;gap:4px;flex:none">' + (m.chips || []).slice(0, 3).map(function (c) {
-            return '<span class="k-chip" style="padding:2px 7px;font-size:10px">' + esc(c) + '</span>';
-          }).join('') + '</div></div>';
-      }).join('') + '</div>';
-  }).join('');
-  Array.prototype.forEach.call(document.querySelectorAll('[data-g]'), function (row) {
+  var models = sc.groups[group].models;
+  el('stage').innerHTML = (sc.groups.length > 1
+    ? '<div class="k-chips">' + sc.groups.map(function (g, gi) {
+        return '<button class="k-chip' + (gi === group ? ' brand' : '') + '" data-g="' + gi + '" aria-pressed="' + (gi === group) +
+          '" style="padding:6px 12px;font-family:inherit;cursor:pointer">' + esc(g.name) + '</button>';
+      }).join('') + '</div>'
+    : '<div style="font-size:11px;font-weight:600;letter-spacing:.04em;text-transform:uppercase;color:var(--text-faint);margin-bottom:6px">' + esc(sc.groups[0].name) + '</div>') +
+    models.map(function (m, mi) {
+      return '<div class="k-audio-row" data-m="' + mi + '" style="cursor:pointer;padding:6px 8px;margin-bottom:4px">' +
+        (m.icon ? '<img class="k-audio-art" style="width:24px;height:24px;border-radius:6px" src="' + esc(liveIconUrl(m.icon)) + '" data-mono="' + esc(m.name) + '">'
+                : '<span style="flex:none">' + monogram(m.name) + '</span>') +
+        '<div class="k-audio-meta"><div class="k-audio-title" style="font-size:12px">' + esc(m.name) + '</div>' +
+        (m.description ? '<div class="k-audio-sub" style="font-size:10.5px">' + esc(m.description) + '</div>' : '') + '</div>' +
+        '<div style="display:flex;gap:4px;flex:none">' + (m.chips || []).slice(0, 3).map(function (c) {
+          return '<span class="k-chip" style="padding:2px 7px;font-size:10px">' + esc(c) + '</span>';
+        }).join('') + '</div></div>';
+    }).join('');
+  Array.prototype.forEach.call(document.querySelectorAll('[data-g]'), function (b) {
+    b.onclick = function () { group = +b.getAttribute('data-g'); boot(state); };
+  });
+  Array.prototype.forEach.call(document.querySelectorAll('[data-m]'), function (row) {
     row.onclick = function () {
-      var m = state.groups[+row.getAttribute('data-g')].models[+row.getAttribute('data-m')];
-      window.kolbo.insertText(m.identifier || m.name || '');
+      var m = models[+row.getAttribute('data-m')];
+      toChat(row, m.identifier || m.name || '', m.name, false);
     };
   });
   window.kolbo.notifySize();

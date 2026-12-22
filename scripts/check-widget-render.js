@@ -53,7 +53,9 @@ assert.ok(/\.k-cell-fill\s*\{[^}]*object-fit:\s*contain/s.test(generationHtml),
   'generation batch media is cropped with object-fit: cover');
 assert.ok(/\.k-media img, \.k-media video\s*\{[^}]*object-fit:\s*contain/s.test(generationHtml),
   'generation media tiles do not preserve the full frame');
-assert.ok(/insertText\(String\(item.id\)\)/.test(mediaGridHtml),
+// Pasting the bare id comes first; only a host that cannot do that gets a message, and only from
+// an explicit Use (test/card-use.test.js).
+assert.ok(/insertText\(String\(id\)\)/.test(mediaGridHtml) && /toChat\([^;]*item\.id/.test(mediaGridHtml),
   'media-grid Use must paste the item id, not send a prompt sentence');
 assert.ok(/object-fit:contain;background:transparent/.test(mediaGridHtml),
   'in-place media grid video playback is cropped');
@@ -61,8 +63,8 @@ assert.ok(/object-fit:contain;background:transparent/.test(mediaGridHtml),
 const listHtml = widgetHtml(UI.list);
 assert.ok(/-webkit-line-clamp:\s*2/.test(listHtml),
   'list subtitles must clamp so a DNA description cannot blow the row open');
-assert.ok(/insertText\(String\(item.id\)\)/.test(listHtml),
-  'list Use/click must paste the item id, not send a prompt sentence');
+assert.ok(/insertText\(String\(id\)\)/.test(listHtml) && /toChat\(row, item\.id, item\.title, false\)/.test(listHtml),
+  'list click must paste the item id, and never send a message');
 assert.ok(/k-text-tools/.test(generationHtml), 'prompt toolbar class missing');
 assert.ok(/data-act=.copy/.test(generationHtml), 'copy control missing');
 assert.ok(/data-act=.expand/.test(generationHtml), 'expand control missing');
@@ -502,7 +504,7 @@ async function chatgptHostSeedsAndRenders() {
   assert.equal(deliveries, 1, 'theme changes must not replay an unchanged result');
   // JSON-RPC results can also arrive before a widget subscribes.
   const early = { structuredContent: { phase: 'completed', widget: 'generation', kind: 'image', urls: ['https://media.kolbo.ai/early.png'] } };
-  window.dispatchEvent({ type: 'message', data: { jsonrpc: '2.0', method: 'ui/notifications/tool-result', params: early } });
+  window.dispatchEvent({ type: 'message', source: window.parent, data: { jsonrpc: '2.0', method: 'ui/notifications/tool-result', params: early } });
   let replay;
   window.kolbo.onToolResult((result) => { replay = result; });
   assert.strictEqual(replay, early, 'MCP Apps result was not retained for late subscribers');

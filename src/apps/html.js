@@ -85,9 +85,12 @@ function esc(s) {
 }
 function el(id) { return document.getElementById(id); }
 // Force-download via the api.kolbo.ai proxy (CDN files open inline otherwise —
-// browsers display images/videos instead of saving them).
+// browsers display images/videos instead of saving them). The proxy serves Kolbo
+// hosts only (kolbo-api mcpConnector/download.js, same list): any other file,
+// like a stock photo, got an error page, so it opens at its own address.
+var PROXY_HOSTS = /^https:\\/\\/((media|media-staging|media-dev|cdn)\\.kolbo\\.ai|kolboai-(production|development|staging)\\.ams3(\\.cdn)?\\.digitaloceanspaces\\.com|kolbo-general-media\\.fra1(\\.cdn)?\\.digitaloceanspaces\\.com)\\//i;
 function downloadUrl(u) {
-  if (!u) return u;
+  if (!PROXY_HOSTS.test(u)) return u;
   return 'https://api.kolbo.ai/mcp/download?url=' + encodeURIComponent(u);
 }
 // Copy from a sandboxed widget iframe. Order: Clipboard API (Kolbo Code
@@ -119,6 +122,53 @@ function writeClipboard(text) {
   }
   if (fallback()) return Promise.resolve(true);
   return host();
+}
+// A picked item goes to the chat. Kobi Code pastes the id into the message box; most other hosts
+// have no such call (they reject it, or never answer), so a click there did nothing at all.
+// After that only an explicit Use button (send) may post a message, because it goes out at once;
+// a plain click on a row or tile gets the same line to copy.
+var chatBusy = false;
+function toChat(anchor, id, title, send) {
+  if (chatBusy) return;
+  chatBusy = true;
+  // Titles can come from other people: one short line of it, never a paragraph.
+  function line(s) { s = String(s || '').replace(/\\s+/g, ' ').trim(); return s.length > 80 ? s.slice(0, 79) + '…' : s; }
+  function answered(p) {
+    return Promise.race([p, new Promise(function (_, no) { setTimeout(function () { no(new Error('no host reply')); }, 1500); })]);
+  }
+  function note(html) {
+    var old = el('chat-note');
+    if (old) old.parentNode.removeChild(old);
+    if (html) {
+      // The view may have been redrawn while the host was silent.
+      var stage = el('stage');
+      var n = document.createElement('div');
+      n.id = 'chat-note';
+      n.setAttribute('role', 'status');
+      n.setAttribute('style', 'margin:8px 0;font-size:12px;color:var(--text-muted)');
+      n.innerHTML = html;
+      if (stage.contains(anchor)) anchor.parentNode.insertBefore(n, anchor.nextSibling);
+      else stage.appendChild(n);
+    }
+    window.kolbo.notifySize();
+  }
+  var from = line(el('title').textContent);
+  var text = 'Use ' + (title ? '"' + line(title) + '" ' : '') + '(id: ' + id + ')' + (from ? ' from ' + from : '') + '.';
+  answered(window.kolbo.insertText(String(id))).then(function () { note(''); }, function () {
+    return (send ? answered(window.kolbo.sendMessage(text)) : Promise.reject()).then(function () {
+      note(ICONS.check + ' Sent to the chat.');
+    }, function () {
+      note((send ? 'If it did not appear in the chat, copy this line into your message:' : 'Copy this line into your message:') +
+        '<textarea readonly rows="2" style="display:block;width:100%;margin:6px 0;padding:8px;resize:none;font:inherit;color:var(--text);background:var(--surface);border:1px solid var(--border);border-radius:8px">' + esc(text) + '</textarea>' +
+        '<button class="k-btn" id="chat-copy">' + ICONS.copy + ' Copy</button>');
+      var box = el('chat-note').querySelector('textarea');
+      box.focus(); // also brings it into view
+      box.select();
+      el('chat-copy').onclick = function () {
+        writeClipboard(text).then(function (ok) { if (ok) el('chat-copy').innerHTML = ICONS.check + ' Copied'; });
+      };
+    });
+  }).then(function () { chatBusy = false; });
 }
 function fmtCredits(n) { return (n == null) ? '' : (Math.round(n * 100) / 100) + ' cr'; }
 function fmtDur(s) { if (s == null) return ''; s = Math.round(s); return s >= 60 ? Math.floor(s/60) + 'm ' + (s%60) + 's' : s + 's'; }
@@ -575,6 +625,12 @@ function structured(res) {
     var t = (res.content || []).filter(function (c) { return c.type === 'text'; })[0];
     return t ? JSON.parse(t.text) : null;
   } catch (e) { return null; }
+}
+// What a result without card data says (an error, "No projects found."), cut to a short note.
+function resultText(res) {
+  var t = ((res && res.content) || []).filter(function (c) { return c.type === 'text'; })[0];
+  t = String((t && t.text) || '').trim();
+  return t.length > 300 ? t.slice(0, 299) + '…' : t;
 }
 // Hosts that do not advertise MCP Apps (Kolbo Code) get plain JSON
 // ({ sessions }, { generations }, { projects }, …) with no items[].

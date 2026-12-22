@@ -310,7 +310,7 @@ function build() {
   // catalog
   const model = (n, i) => ({ identifier: 'model-' + i, name: n, description: 'Strengths: fast, photoreal, cheap. Weak: text.', icon: SAMPLE.icon, chips: ['1 credit', '2K', 'refs 4'] });
   scenarios.push({ tool: 'list_models', title: 'Catalog — compact (Browse row)', args: {}, result: { widget: 'catalog', compact: true, groups: [{ name: 'Image', models: [model('Nano Banana 2', 1), model('GPT Image 2', 2), model('Z-Image Turbo', 3)] }, { name: 'Video', models: [model('Seedance 2.5', 4), model('Veo 3.1', 5)] }] } });
-  scenarios.push({ tool: 'list_models', title: 'Catalog — expanded', args: { type: 'text_to_img' }, result: { widget: 'catalog', compact: false, groups: [{ name: 'Image', models: [1, 2, 3, 4, 5, 6].map((i) => model('Image model ' + i, i)) }] } });
+  scenarios.push({ tool: 'list_models', title: 'Catalog — expanded', args: { type: 'text_to_img' }, result: { widget: 'catalog', compact: false, groups: [{ name: 'Image', models: [1, 2, 3, 4, 5, 6].map((i) => model('Image model ' + i, i)) }, { name: 'Video', models: [model('Seedance 2.5', 7)] }] } });
 
   // transcript
   scenarios.push({
