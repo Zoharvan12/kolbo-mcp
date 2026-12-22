@@ -1840,6 +1840,26 @@ function currentUrl() {
   return (state.urls && state.urls[state.kind === 'image' ? selected : 0]) || '';
 }
 
+// Everything the assistant needs to make it again. A long chat holds many results, so the
+// ids say which one is meant, and a set says all its prompts.
+function recreateText(sc) {
+  var s = sc.settings || {};
+  var ids = isBatch(sc) ? sc.generation_ids : [sc.generation_id].filter(Boolean);
+  var prompts = (sc.prompts || []).map(function (p, i) {
+    p = String(p || '');
+    return p && '\\n' + (i + 1) + '. ' + (p.length > 1000 ? p.slice(0, 999) + '…' : p);
+  }).join('');
+  var line = function (name, value) { return value ? '\\n' + name + ': ' + value : ''; };
+  return 'Recreate this with the same settings' +
+    line('Operation', s.mode) +
+    line('Model', sc.model !== 'Generations' && sc.model) +
+    line('Resolution', s.resolution) + line('Aspect ratio', s.aspect_ratio) +
+    line('Duration', s.duration && (isNaN(s.duration) ? s.duration : s.duration + ' seconds')) +
+    (prompts ? '\\nPrompts:' + prompts : line('Prompt', sc.prompt)) +
+    line(ids.length > 1 ? 'Generation ids' : 'Generation id', ids.join(', ')) +
+    '\\n(from the ' + (TOOL_TITLES[sc.tool] || 'generation') + ' widget)';
+}
+
 function renderActions(sc) {
   var a = [];
   var hasSingleUrl = !!(sc.urls && sc.urls.length);
@@ -1861,13 +1881,7 @@ function renderActions(sc) {
 
   once(el('btn-download'), function () { return window.kolbo.openLink(downloadUrl(currentUrl())); });
   once(el('btn-open'), function () { return openInKolbo(state); });
-  once(el('btn-recreate'), function () {
-    return window.kolbo.sendMessage('Recreate this with the same settings' +
-      (state.settings && state.settings.mode ? '\\nOperation: ' + state.settings.mode : '') +
-      (state.model ? '\\nModel: ' + state.model : '') +
-      (state.prompt ? '\\nPrompt: ' + state.prompt : '') +
-      '\\n(from the ' + (TOOL_TITLES[state.tool] || 'generation') + ' widget)');
-  }, true);
+  once(el('btn-recreate'), function () { return window.kolbo.sendMessage(recreateText(state)); }, true);
   bind('btn-animate', function () {
     openPromptRow('Describe the motion (optional)…', function (text) {
       return window.kolbo.sendMessage('Animate this image into a short video' +
