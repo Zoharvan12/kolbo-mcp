@@ -203,7 +203,7 @@ function registerAvatarTools(server, client) {
 
   server.tool(
     'list_avatar_stock_voices',
-    'Library voices an avatar can use instead of a cloned voice. Pass a voice_id as stock_voice_id to create_avatar or update_avatar. To hear a voice, use the preview_url of the same voice_id in list_voices.',
+    'Library voices an avatar can use instead of a cloned voice. Pass a voice_id as stock_voice_id to create_avatar or update_avatar. To hear a voice, use the preview link of the same voice_id in list_voices.',
     {},
     // The API may send its web app's own path, which opens nowhere else.
     async () => text((await client.get('/v1/avatars/stock-voices'))?.voices?.map((v) => ({ ...v, preview_url: /^https:/.test(v.preview_url) ? v.preview_url : null })))

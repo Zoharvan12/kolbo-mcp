@@ -10,5 +10,5 @@ test('a stock voice only carries a preview link that opens', async (t) => {
     voice('v1', '/api/avatars/stock-voices/v1/preview'), voice('v2', null), voice('v3', 'https://x.test/v3.mp3'),
   ] } });
   assert.deepEqual(json(await call('list_avatar_stock_voices', {})), [voice('v1', null), voice('v2', null), voice('v3', 'https://x.test/v3.mp3')]);
-  assert.match(tool('list_avatar_stock_voices').description, /preview_url of the same voice_id in list_voices/);
+  assert.match(tool('list_avatar_stock_voices').description, /preview link of the same voice_id in list_voices/);
 });
