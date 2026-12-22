@@ -111,11 +111,29 @@ function realSkillTargets() {
   });
 }
 
+// A `kolbo` skill folder without our marker is the user's own (or an old zip of
+// ours): keep a copy before replacing it. The copy lives outside every skills
+// folder, where an agent would load it as a second skill named kolbo, and not in
+// ~/.kolbo, which would make Kolbo Code look installed to skillTargets().
+function backupUserSkill(t) {
+  if (!fs.existsSync(t.dir) || fs.existsSync(path.join(t.dir, MANAGED_FILE)) || !fs.readdirSync(t.dir).length) return null;
+  const stamp = new Date().toISOString().replace(/[:.]/g, '-');
+  const saved = path.join(os.homedir(), '.kolbo-skill-backups', `kolbo-${path.basename(t.root).replace(/^\./, '')}-${stamp}`);
+  fs.mkdirSync(path.dirname(saved), { recursive: true });
+  try {
+    fs.renameSync(t.dir, saved);
+  } catch (_) {
+    fs.cpSync(t.dir, saved, { recursive: true }); // another drive, or a file in use
+  }
+  return saved;
+}
+
 function installSkill(t) {
   const src = path.join(__dirname, '..', 'skill');
   if (!fs.existsSync(src)) return { ...t, status: 'skill not bundled' };
   if (!fs.existsSync(t.root)) return { ...t, status: 'not found' };
   const tmp = `${t.dir}.tmp-${process.pid}-${Math.random().toString(36).slice(2, 8)}`;
+  let saved = null;
   try {
     // Replace the generated tree so source deletions propagate too. A simple
     // recursive copy leaves obsolete references behind indefinitely.
@@ -128,14 +146,18 @@ function installSkill(t) {
       version: fs.readFileSync(path.join(src, 'VERSION'), 'utf8').trim(),
       packageVersion: PACKAGE_VERSION,
     }, null, 2) + '\n');
+    saved = backupUserSkill(t);
     fs.rmSync(t.dir, { recursive: true, force: true });
     fs.renameSync(tmp, t.dir);
-    return { ...t, status: 'installed' };
+    return { ...t, status: 'installed', saved };
   } catch (e) {
     fs.rmSync(tmp, { recursive: true, force: true });
-    return { ...t, status: `failed — ${e.message}` };
+    return { ...t, status: `failed — ${e.message}`, saved };
   }
 }
+
+const skillLine = (s) => `  ${s.status === 'installed' ? '✓' : '·'} ${s.name}: ${s.status}`
+  + (s.saved ? `  (your previous copy was saved to ${s.saved})` : '');
 
 // Local MCP launches refresh only installs created by Kolbo. A manually
 // authored `kolbo` skill without the marker is never overwritten.
@@ -184,7 +206,7 @@ async function run() {
   }
   for (const s of skills) {
     if (s.status === 'not found' || s.status === 'skill not bundled') continue;
-    out(`  ${s.status === 'installed' ? '✓' : '·'} ${s.name}: ${s.status}`);
+    out(skillLine(s));
   }
   out();
 
@@ -224,9 +246,7 @@ async function runSkillOnly() {
   out();
   out('  Kolbo Skill — standalone install');
   out('  ────────────────────────────────');
-  for (const s of skills) {
-    out(`  ${s.status === 'installed' ? '✓' : '·'} ${s.name}: ${s.status}`);
-  }
+  for (const s of skills) out(skillLine(s));
   out();
 
   if (ready.length === 0) {
