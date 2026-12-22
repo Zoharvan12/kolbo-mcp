@@ -133,17 +133,47 @@ function kolboUrl(sc) {
   return url;
 }
 
+// One click, one request. Nothing on these buttons used to say that a click had worked, so
+// people clicked again, and every message can start another paid generation. The button waits
+// for the app's answer: two seconds more once it took the request, no longer if it refused.
+// An app that never answers (some do not, for links) gets five seconds.
+function once(b, act, sends) {
+  if (!b) return;
+  b.onclick = function (e) {
+    if (e && e.stopPropagation) e.stopPropagation();
+    if (b.disabled) return;
+    b.disabled = true;
+    var label = '';
+    var timer = setTimeout(back, 5000);
+    function back() {
+      clearTimeout(timer);
+      b.disabled = false;
+      if (label) { b.innerHTML = label; b.style.minWidth = ''; }
+    }
+    Promise.resolve(act()).then(function () {
+      if (!b.disabled) return;
+      clearTimeout(timer);
+      timer = setTimeout(back, 2000);
+      if (!sends) return;
+      label = b.innerHTML;
+      // The same width, or the next button would slide under the second click.
+      b.style.minWidth = b.offsetWidth + 'px';
+      b.innerHTML = ICONS.check + ' Sent';
+    }, back);
+  };
+}
+
 // Open the exact session. A card that never learned its session (recovered from
 // a text-only result) asks the server once before falling back to the app home.
 function openInKolbo(sc) {
   var url = kolboUrl(sc);
   var gid = sc && (sc.generation_id || (sc.generation_ids && sc.generation_ids[0]));
-  if (url !== 'https://app.kolbo.ai' || !gid || !window.kolbo.callTool) { window.kolbo.openLink(url); return; }
-  window.kolbo.callTool('get_generation_status', { generation_id: gid }).then(function (r) {
+  if (url !== 'https://app.kolbo.ai' || !gid || !window.kolbo.callTool) return window.kolbo.openLink(url);
+  return window.kolbo.callTool('get_generation_status', { generation_id: gid }).then(function (r) {
     var st = structured(r) || {};
-    if (st.open_url) { sc.open_url = st.open_url; window.kolbo.openLink(st.open_url); }
-    else window.kolbo.openLink(kolboUrl(Object.assign({}, sc, { session_id: st.session_id, project_id: st.project_id })));
-  }).catch(function () { window.kolbo.openLink(url); });
+    if (st.open_url) sc.open_url = st.open_url;
+    return st.open_url || kolboUrl(Object.assign({}, sc, { session_id: st.session_id, project_id: st.project_id }));
+  }, function () { return url; }).then(function (u) { return window.kolbo.openLink(u); });
 }
 
 // Long text is clamped by CSS (.k-prompt 2 lines / .k-caption 1 line). Expand
@@ -863,7 +893,7 @@ function showSilentHost(sc) {
   setPhaseChip('No updates here', false);
   el('stage').innerHTML = '<div class="k-error">' + ICONS.clock + ' This app is not sending updates to the card. Your result may already be ready in Kolbo.</div>';
   el('actions').innerHTML = '<button class="k-btn primary" id="silent-open">' + ICONS.open + ' Open in Kolbo</button>';
-  el('silent-open').onclick = function () { window.kolbo.openLink(kolboUrl(sc)); };
+  once(el('silent-open'), function () { return window.kolbo.openLink(kolboUrl(sc)); });
   window.kolbo.notifySize();
 }
 function hostAnswered(sc) {
@@ -966,10 +996,10 @@ function renderCancelled(creditsRefunded) {
   var note = creditsRefunded ? ' ' + creditsRefunded + ' credits refunded.' : '';
   el('stage').innerHTML = '<div class="k-error">' + ICONS.x + ' Generation cancelled.' + esc(note) + '</div>';
   el('actions').innerHTML = '<button class="k-btn" id="retry-btn">' + ICONS.retry + ' Try Again</button>';
-  el('retry-btn').onclick = function () {
+  once(el('retry-btn'), function () {
     var what = (state && TOOL_TITLES[state.tool]) || 'generation';
-    window.kolbo.sendMessage('Run that ' + what.toLowerCase() + ' again — I cancelled the previous one.');
-  };
+    return window.kolbo.sendMessage('Run that ' + what.toLowerCase() + ' again — I cancelled the previous one.');
+  }, true);
   // Tell the model, so it does not go on to report the generation as running.
   try {
     window.kolbo.updateModelContext('The user cancelled generation ' +
@@ -1504,9 +1534,7 @@ function renderAudio(sc, urls) {
     };
   });
   Array.prototype.forEach.call(el('stage').querySelectorAll('[data-audio-download]'), function (b) {
-    b.onclick = function () {
-      window.kolbo.openLink(downloadUrl(b.getAttribute('data-audio-download')));
-    };
+    once(b, function () { return window.kolbo.openLink(downloadUrl(b.getAttribute('data-audio-download'))); });
   });
   var players = el('stage').querySelectorAll('.k-audio-player');
   Array.prototype.forEach.call(players, function (player) {
@@ -1561,7 +1589,7 @@ function render3d(sc, urls) {
   }).join('');
   el('stage').innerHTML = view + (formats ? '<div class="k-3d-formats">' + formats + '</div>' : '');
   Array.prototype.forEach.call(el('stage').querySelectorAll('.k-btn[data-url]'), function (b) {
-    b.onclick = function () { window.kolbo.openLink(downloadUrl(b.getAttribute('data-url'))); };
+    once(b, function () { return window.kolbo.openLink(downloadUrl(b.getAttribute('data-url'))); });
   });
   if (!glb) return;
   var box = el('stage').querySelector('.k-3d');
@@ -1580,7 +1608,7 @@ function renderLinks(urls) {
       '<button class="k-btn" data-url="' + esc(u) + '">Open</button></div>';
   }).join('');
   Array.prototype.forEach.call(el('stage').querySelectorAll('.k-btn[data-url]'), function (b) {
-    b.onclick = function () { window.kolbo.openLink(b.getAttribute('data-url')); };
+    once(b, function () { return window.kolbo.openLink(b.getAttribute('data-url')); });
   });
 }
 
@@ -1594,10 +1622,7 @@ function dlBtnHTML(u) {
 }
 function wireDlButtons(root) {
   Array.prototype.forEach.call((root || document).querySelectorAll('.k-dl[data-dl]'), function (b) {
-    b.onclick = function (e) {
-      e.stopPropagation();
-      window.kolbo.openLink(downloadUrl(b.getAttribute('data-dl')));
-    };
+    once(b, function () { return window.kolbo.openLink(downloadUrl(b.getAttribute('data-dl'))); });
   });
 }
 
@@ -1725,10 +1750,10 @@ function renderError(msg) {
   setPhaseChip('Failed', false);
   el('stage').innerHTML = '<div class="k-error" dir="auto">' + ICONS.warn + ' ' + esc(msg) + '</div>';
   el('actions').innerHTML = '<button class="k-btn" id="retry-btn">' + ICONS.retry + ' Try Again</button>';
-  el('retry-btn').onclick = function () {
+  once(el('retry-btn'), function () {
     var what = (state && TOOL_TITLES[state.tool]) || 'generation';
-    window.kolbo.sendMessage('Please retry that ' + what.toLowerCase() + ' — it failed with: ' + msg);
-  };
+    return window.kolbo.sendMessage('Please retry that ' + what.toLowerCase() + ' — it failed with: ' + msg);
+  }, true);
   window.kolbo.notifySize();
 }
 
@@ -1741,7 +1766,7 @@ function renderOutOfCredits(sc) {
   el('stage').innerHTML = '<div class="k-error" dir="auto">' + ICONS.warn + ' ' + esc(why + ' Nothing was generated or charged.') + '</div>';
   var url = sc.pack_url || sc.pricing_url;
   el('actions').innerHTML = url ? '<button class="k-btn primary" id="credits-btn">Get credits ' + ICONS.open + '</button>' : '';
-  bind('credits-btn', function () { window.kolbo.openLink(url); });
+  once(el('credits-btn'), function () { return window.kolbo.openLink(url); });
   window.kolbo.notifySize();
 }
 
@@ -1760,9 +1785,7 @@ function renderTrackingIssue(msg) {
     setPhaseChip('Checking', true);
     schedulePoll(state);
   };
-  el('tracking-open').onclick = function () {
-    openInKolbo(state);
-  };
+  once(el('tracking-open'), function () { return openInKolbo(state); });
   window.kolbo.notifySize();
 }
 
@@ -1799,18 +1822,18 @@ function renderActions(sc) {
   a.push('<button class="k-btn ghost" id="btn-open">Open in Kolbo ' + ICONS.open + '</button>');
   el('actions').innerHTML = a.join('');
 
-  bind('btn-download', function () { window.kolbo.openLink(downloadUrl(currentUrl())); });
-  bind('btn-open', function () { openInKolbo(state); });
-  bind('btn-recreate', function () {
-    window.kolbo.sendMessage('Recreate this with the same settings' +
+  once(el('btn-download'), function () { return window.kolbo.openLink(downloadUrl(currentUrl())); });
+  once(el('btn-open'), function () { return openInKolbo(state); });
+  once(el('btn-recreate'), function () {
+    return window.kolbo.sendMessage('Recreate this with the same settings' +
       (state.settings && state.settings.mode ? '\\nOperation: ' + state.settings.mode : '') +
       (state.model ? '\\nModel: ' + state.model : '') +
       (state.prompt ? '\\nPrompt: ' + state.prompt : '') +
       '\\n(from the ' + (TOOL_TITLES[state.tool] || 'generation') + ' widget)');
-  });
+  }, true);
   bind('btn-animate', function () {
     openPromptRow('Describe the motion (optional)…', function (text) {
-      window.kolbo.sendMessage('Animate this image into a short video' +
+      return window.kolbo.sendMessage('Animate this image into a short video' +
         '\\n🎬 Reference image: ' + currentUrl() +
         '\\nModel: pick a specific image-to-video model that best fits this image (do NOT use Smart Select / auto)' +
         (text ? '\\nMotion prompt: ' + text : '\\nMotion prompt: subtle cinematic motion, slow push-in'));
@@ -1819,7 +1842,7 @@ function renderActions(sc) {
   bind('btn-edit', function () {
     openPromptRow('Describe the edit — e.g. "make the background a beach at sunset"…', function (text) {
       if (!text) return;
-      window.kolbo.sendMessage('Edit this image' +
+      return window.kolbo.sendMessage('Edit this image' +
         '\\n🖼 Reference image: ' + currentUrl() +
         '\\nEdit instruction: ' + text);
     });
@@ -1834,7 +1857,11 @@ function openPromptRow(placeholder, onSend) {
   input.placeholder = placeholder;
   input.value = '';
   input.focus();
-  el('action-send').onclick = function () { row.classList.remove('open'); onSend(input.value.trim()); };
+  el('action-send').onclick = function () {
+    row.classList.remove('open');
+    // The app did not take it: what was typed is still there to send again or copy.
+    Promise.resolve(onSend(input.value.trim())).catch(function () { row.classList.add('open'); window.kolbo.notifySize(); });
+  };
   input.onkeydown = function (e) { if (e.key === 'Enter') el('action-send').onclick(); };
   el('action-cancel').onclick = function () { row.classList.remove('open'); };
   window.kolbo.notifySize();
