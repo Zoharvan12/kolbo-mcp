@@ -44,3 +44,11 @@ test('F024: on touch screens the small buttons answer a tap on a 44 px high spot
     assert.ok(place === 'relative' || place === 'absolute', selector + ' does not hold its spot');
   }
 });
+
+test('F163: the shimmer moves a layer instead of repainting, and rests when motion is unwanted', () => {
+  for (const [, name, body] of css.matchAll(/@keyframes ([\w-]+) \{([\s\S]*?\})\s*\}/g)) assert.doesNotMatch(body, /background-position/, name + ' repaints every frame');
+  assert.match(css, /@keyframes k-sweep \{[^}]*transform/);
+  for (const s of ['.k-skel::after', '.k-spin']) assert.equal(rule(s, '(prefers-reduced-motion: reduce)').animation, 'none');
+  assert.equal(rule('.k-skel::after')['pointer-events'], 'none');
+  assert.deepEqual([rule('.k-skel.done::after').animation, rule('.k-skel.done::after').background], ['none', 'none']);
+});

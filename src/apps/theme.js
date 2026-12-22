@@ -459,7 +459,7 @@ video::-webkit-media-controls-fullscreen-button { display: none !important; }
 .k-skel.square { aspect-ratio: 1; }
 .k-skel.portrait { aspect-ratio: 3 / 4; }
 .k-skel::after {
-  content: ''; position: absolute; inset: 0;
+  content: ''; position: absolute; top: 0; bottom: 0; left: -200%; width: 300%;
   /* The shimmer covers the WHOLE cell and outlives the skeleton — .k-skel.done
      only clears its paint, not its box. A pseudo-element hit-tests as its
      originating element, so every click on a finished cell landed on the cell
@@ -469,10 +469,18 @@ video::-webkit-media-controls-fullscreen-button { display: none !important; }
      never take a click. */
   pointer-events: none;
   background: linear-gradient(90deg, transparent 0%, rgba(255,255,255,0.06) 40%, rgba(255,255,255,0.10) 50%, rgba(255,255,255,0.06) 60%, transparent 100%);
-  background-size: 200% 100%;
-  animation: k-sweep 1.6s ease-in-out infinite;
+  background-size: 66.6667% 100%;
+  animation: k-sweep 1.6s infinite;
 }
-@keyframes k-sweep { 0% { background-position: 200% 0; } 100% { background-position: -200% 0; } }
+/* The layer moves by exactly one pattern, twice per cycle: the browser slides a finished
+   picture instead of painting a new one 60 times a second. The two curves are the halves
+   of one ease-in-out. */
+@keyframes k-sweep {
+  0% { transform: none; animation-timing-function: cubic-bezier(0.42, 0, 0.71, 0.5); }
+  49.999% { transform: translateX(66.6667%); }
+  50% { transform: none; animation-timing-function: cubic-bezier(0.29, 0.5, 0.58, 1); }
+  100% { transform: translateX(66.6667%); }
+}
 /* Batch grid: per-cell prompt caption + a cell that already finished */
 /* bottom: 0 puts this exactly where a <video> draws its control bar, so it has
    to be click-through too — the caption is a label, not a target. The full text
@@ -499,6 +507,9 @@ video::-webkit-media-controls-fullscreen-button { display: none !important; }
   animation: k-rot 0.8s linear infinite;
 }
 @keyframes k-rot { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) {
+  .k-skel::after, .k-spin { animation: none; }
+}
 
 .k-progress { position: relative; height: 3px; border-radius: 2px; overflow: hidden;
   background: var(--surface-2); margin-top: 12px; }
