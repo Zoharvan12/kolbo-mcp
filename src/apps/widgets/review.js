@@ -157,7 +157,7 @@ var STATUS = {
 };
 var PALETTE = ['#3b82f6', '#8b5cf6', '#0ea5e9', '#ec4899', '#14b8a6', '#f97316', '#6366f1'];
 var RANGE_ICON = '<svg class="k-ic" viewBox="0 0 24 24" width="1em" height="1em" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 6v12M20 6v12M4 12h16"/></svg>';
-var S = { assets: [], ai: 0, comments: {}, loading: {}, filter: 'open', range: false, replyTo: null, t: 0, dur: 0, playing: false, busy: false };
+var S = { assets: [], ai: 0, comments: {}, loading: {}, drafts: {}, filter: 'open', range: false, replyTo: null, t: 0, dur: 0, playing: false, busy: false };
 
 el('logo').innerHTML = KOLBO_LOGO + '<span>Kolbo</span>';
 el('rangeBtn').innerHTML = RANGE_ICON + ' Range';
@@ -338,8 +338,15 @@ function seek(s) {
 
 function selectAsset(i) {
   if (i === S.ai || !S.assets[i]) return;
-  S.ai = i; S.replyTo = null; syncCompose(); msg('');
-  renderStrip(); loadMedia(); renderNotes();
+  var ta = el('ta');
+  // A half-written note belongs to its own cut and moment. A reply goes with its parent note.
+  S.drafts[A().id] = !S.replyTo && ta.value.trim() ? { text: ta.value, t: S.t } : null;
+  S.ai = i; S.replyTo = null; msg('');
+  var draft = S.drafts[A().id];
+  ta.value = draft ? draft.text : ''; syncCompose();
+  renderStrip(); loadMedia();
+  if (draft) seek(draft.t); // before the metadata this is where the video will start
+  renderNotes();
 }
 
 function syncCompose() {

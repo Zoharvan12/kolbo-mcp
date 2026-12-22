@@ -53,3 +53,26 @@ test('F072: a review that cannot open says why', () => {
   assert.match(open(refused('')).node('error').textContent, /^Review unavailable/);
   assert.ok(open(refused('x'.repeat(900))).node('error').textContent.length <= 200);
 });
+
+test('F074: a half-written note stays with its own cut', () => {
+  const w = open({ assets: [cut('a1'), cut('a2')] });
+  const pick = (i) => clickOn(w, 'strip', { '[data-i]': { 'data-i': i } });
+  loaded(w, 12);
+  w.node('scrub').fire('pointerdown', { clientX: 50, pointerId: 1 }); // the stub's bar is 100px wide: 0:06
+  w.node('ta').value = 'Trim the bite shot';
+  pick(1);
+  assert.equal(w.node('ta').value, '', 'the note followed the user to the other cut');
+  assert.equal(w.node('post').disabled, true);
+  pick(0);
+  assert.equal(w.node('ta').value, 'Trim the bite shot');
+  assert.equal(w.node('tcBtn').textContent, '@ 0:06');
+  assert.equal(w.node('vid').currentTime, 6);
+  assert.equal(w.node('post').disabled, false);
+  pick(1); pick(0);
+  assert.equal(w.node('ta').value, 'Trim the bite shot', 'the draft survives more than one switch');
+  // A reply belongs to its parent note, so it is dropped with it.
+  clickOn(w, 'list', { '[data-reply]': { 'data-reply': 'n1' } });
+  w.node('ta').value = 'a reply';
+  pick(1); pick(0);
+  assert.equal(w.node('ta').value, '');
+});
