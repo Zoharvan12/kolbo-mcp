@@ -99,7 +99,7 @@ function mount({ call = async () => ({}), storage = new Map() } = {}) {
     async unplayable(target) { target.setAttribute('data-unplayable', '1'); observers.filter((o) => o.target === target).forEach((o) => o.cb([])); await flush(); },
     html: (id) => ids[id].innerHTML,
     chip: () => (ids['phase-chip'].style.display === 'none' ? '' : ids['phase-chip'].innerHTML.replace(/<[^>]+>/g, '')),
-    text: (id) => document.getElementById(id).innerHTML.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim(),
+    text: (id) => document.getElementById(id).innerHTML.replace(/<\/?bdi>/g, '').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim(),
   });
 }
 

@@ -45,12 +45,12 @@ const BODY = `
     <span class="k-chip" id="phase-chip" style="display:none"></span>
   </div>
   <div class="k-body">
-    <div class="k-prompt" id="prompt"></div>
+    <div class="k-prompt" id="prompt" dir="auto"></div>
     <div class="k-chips" id="chips"></div>
     <div id="stage"></div>
     <div class="k-refused" id="refused"></div>
     <div class="k-prompt-row" id="prompt-row">
-      <input class="k-input" id="action-input" placeholder="">
+      <input class="k-input" id="action-input" dir="auto" placeholder="">
       <button class="k-btn primary" id="action-send">Send</button>
       <button class="k-btn ghost" id="action-cancel" aria-label="Cancel"></button>
     </div>
@@ -212,7 +212,7 @@ function renderList(sc) {
     el('stage').innerHTML = '<div class="k-empty">Nothing here yet</div>';
   } else {
     el('stage').innerHTML = items.slice(0, 40).map(function (item) {
-      return '<div class="k-audio-row"><div class="k-audio-meta"><div class="k-audio-title">' +
+      return '<div class="k-audio-row"><div class="k-audio-meta"><div class="k-audio-title" dir="auto">' +
         esc(item.title || 'Untitled') + '</div>' +
         (item.subtitle ? '<div class="k-audio-sub">' + esc(item.subtitle) + '</div>' : '') +
         '</div>' +
@@ -363,7 +363,7 @@ function promptHTML(text, sc) {
     if (HEX_RE.test(tag)) return m;
     var src = thumbs[mentionKey(tag)];
     var face = src ? '<img class="k-mention-face" src="' + esc(src) + '" alt="" loading="lazy" onerror="this.style.display=\\'none\\'">' : '';
-    return pre + '<span class="k-mention">' + face + tag + '</span>';
+    return pre + '<span class="k-mention" dir="ltr">' + face + tag + '</span>';
   });
 }
 
@@ -695,13 +695,17 @@ function capAt(sc, i) {
   if (!sc._caps) sc._caps = batchCaptions(sc.prompts);
   return sc._caps[i] || sc.prompts[i];
 }
+// The label on a tile; full is the tooltip when the label is a shortened prompt.
+function captionHTML(text, full) {
+  return text ? '<span class="k-skel-cap" dir="auto" title="' + esc(full || text) + '">' + esc(text) + '</span>' : '';
+}
 
 // Prompts of a set the server would not take: they never became a tile, so say so.
 function refusedHTML(sc) {
   return (sc.failed_submissions || []).map(function (f) {
     var what = batchCaptions((sc.prompts || []).concat([f.prompt])).pop();
     if (what.length > 80) what = what.slice(0, 79) + '…';
-    return '<div>' + ICONS.warn + '<span>Not accepted: “' + esc(what) + '”. ' + esc(f.error || '') + '</span></div>';
+    return '<div>' + ICONS.warn + '<span>Not accepted: “<bdi>' + esc(what) + '</bdi>”. ' + esc(f.error || '') + '</span></div>';
   }).join('');
 }
 
@@ -820,9 +824,7 @@ function paintGenerating(sc) {
   var shape = kind === 'video' || kind === 'audio' ? 'video' : 'square';
   var cells = '';
   for (var i = 0; i < n; i++) {
-    var cap = (sc.prompts && sc.prompts[i])
-      ? '<span class="k-skel-cap" title="' + esc(sc.prompts[i]) + '">' + esc(capAt(sc, i)) + '</span>' : '';
-    cells += '<div class="k-skel ' + shape + '" data-cell="' + i + '">' + cap + '</div>';
+    cells += '<div class="k-skel ' + shape + '" data-cell="' + i + '">' + captionHTML(capAt(sc, i), sc.prompts && sc.prompts[i]) + '</div>';
   }
   // Grid class caps at n4 — the auto-fill rule handles any larger batch count.
   el('stage').innerHTML = '<div class="k-gen-grid n' + gridCols(n, kind) + '">' + cells + '</div>';
@@ -1226,7 +1228,7 @@ function handleBatchStatus(sc, st) {
 // A tile that will never hold media says what happened, and why, in its place.
 function endedTileHTML(st, error) {
   return '<span class="k-gen-badge">' + ICONS.x + esc(st === 'cancelled' ? st : st === 'unknown' ? 'not checked' : 'failed') + '</span>' +
-    (error ? '<span class="k-fail-why" title="' + esc(error) + '">' + esc(error) + '</span>' : '');
+    (error ? '<span class="k-fail-why" dir="auto" title="' + esc(error) + '">' + esc(error) + '</span>' : '');
 }
 
 function fillBatchCell(sc, i, g) {
@@ -1238,8 +1240,7 @@ function fillBatchCell(sc, i, g) {
   cell.setAttribute('data-done', '1');
   cell.classList.add('done');
   if (g.state === 'failed') cell.classList.add('fail');
-  var cap = (sc.prompts && sc.prompts[i])
-    ? '<span class="k-skel-cap" title="' + esc(sc.prompts[i]) + '">' + esc(capAt(sc, i)) + '</span>' : '';
+  var cap = captionHTML(capAt(sc, i), sc.prompts && sc.prompts[i]);
   if (sc.prompts && sc.prompts[i]) cell.title = sc.prompts[i];
   // The controls attribute is not optional here: this cell is a FINISHED result
   // the user is meant to watch, and without it the tile was a muted poster with
@@ -1452,7 +1453,7 @@ function renderAudio(sc, urls) {
     return '<div class="k-audio-row k-generated-audio">' +
       (artwork ? '<img class="k-audio-art" src="' + esc(artwork) + '" alt="" loading="lazy">' :
         '<div class="k-audio-art k-audio-placeholder">' + placeholder + '</div>') +
-      '<div class="k-audio-meta"><div class="k-audio-title">' + esc(title) + '</div>' +
+      '<div class="k-audio-meta"><div class="k-audio-title" dir="auto">' + esc(title) + '</div>' +
       // Voice FIRST where there is one — on a speech row, who is speaking is the
       // thing that defines the take; the engine is secondary. Resolved names
       // only: a per-track model field is the raw id, and every track in one
@@ -1601,7 +1602,7 @@ function renderBatchGrid(sc) {
   })).sort(function (a, b) { return a.n - b.n; });
   el('stage').innerHTML = '<div class="k-gen-grid n' + gridCols(items.length, type) + '">' +
     items.map(function (it, i) {
-      var cap = it.label ? '<span class="k-skel-cap" title="' + esc(it.label) + '">' + esc(it.label) + '</span>' : '';
+      var cap = captionHTML(it.label);
       if (it.ended) return '<div class="k-skel done ' + (it.ended === 'cancelled' ? '' : 'fail ') + shape + '">' + endedTileHTML(it.ended, it.error) + cap + '</div>';
       return '<div class="k-skel done ' + shape + '" data-focus="' + i + '"' +
         (it.label ? ' title="' + esc(it.label) + '"' : '') + '>' +
@@ -1641,7 +1642,7 @@ function renderStatusGrid(sc) {
   });
   el('stage').innerHTML = '<div class="k-gen-grid n' + gridCols(items.length, items[0].kind) + '">' +
     items.map(function (it, i) {
-      var cap = it.title ? '<span class="k-skel-cap" title="' + esc(it.title) + '">' + esc(it.title) + '</span>' : '';
+      var cap = captionHTML(it.title);
       if (it.state === 'completed' && it.url) {
         var shape = it.kind === 'video' ? 'video' : 'square';
         return '<div class="k-skel done ' + shape + '" data-focus="' + i + '"' +
@@ -1680,7 +1681,7 @@ function renderScenes(sc) {
   }).join('') + '</div>';
   el('stage').innerHTML =
     '<div class="k-viewer">' + mediaHtml + dlBtnHTML(it.url) + '</div>' +
-    '<div class="k-caption" id="scene-cap">' + esc(it.label) + '</div>' +
+    '<div class="k-caption" id="scene-cap" dir="auto">' + esc(it.label) + '</div>' +
     thumbs;
   makeExpandable(el('scene-cap'), it.label);
   wireDlButtons(el('stage'));
@@ -1700,7 +1701,7 @@ function renderError(msg) {
   el('card').classList.remove('k-done', 'k-details');
 
   setPhaseChip('Failed', false);
-  el('stage').innerHTML = '<div class="k-error">' + ICONS.warn + ' ' + esc(msg) + '</div>';
+  el('stage').innerHTML = '<div class="k-error" dir="auto">' + ICONS.warn + ' ' + esc(msg) + '</div>';
   el('actions').innerHTML = '<button class="k-btn" id="retry-btn">' + ICONS.retry + ' Try Again</button>';
   el('retry-btn').onclick = function () {
     var what = (state && TOOL_TITLES[state.tool]) || 'generation';
@@ -1715,7 +1716,7 @@ function renderOutOfCredits(sc) {
   state = sc;
   setPhaseChip('Out of credits', false);
   var why = String(sc.error || 'Your account does not have enough Kolbo credits.').replace(/\\s*\\[[A-Z_]+\\]/g, '');
-  el('stage').innerHTML = '<div class="k-error">' + ICONS.warn + ' ' + esc(why + ' Nothing was generated or charged.') + '</div>';
+  el('stage').innerHTML = '<div class="k-error" dir="auto">' + ICONS.warn + ' ' + esc(why + ' Nothing was generated or charged.') + '</div>';
   var url = sc.pack_url || sc.pricing_url;
   el('actions').innerHTML = url ? '<button class="k-btn primary" id="credits-btn">Get credits ' + ICONS.open + '</button>' : '';
   bind('credits-btn', function () { window.kolbo.openLink(url); });
@@ -1725,7 +1726,7 @@ function renderOutOfCredits(sc) {
 function renderTrackingIssue(msg) {
   clearTimeout(pollTimer);
   setPhaseChip('Tracking paused', false);
-  el('stage').innerHTML = '<div class="k-error">' + ICONS.clock + ' ' + esc(msg) + '</div>';
+  el('stage').innerHTML = '<div class="k-error" dir="auto">' + ICONS.clock + ' ' + esc(msg) + '</div>';
   el('actions').innerHTML = '<button class="k-btn primary" id="status-btn">' + ICONS.clock + ' Check status</button>' +
     '<button class="k-btn ghost" id="tracking-open">Open in Kolbo ' + ICONS.open + '</button>';
   // Resume tracking in place: the card re-checks the SAME generation ids
