@@ -2,7 +2,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { registerMediaTools } = require('../src/tools/media');
-const vm = require('node:vm');
+const { mountCard } = require('./helpers/card-dom');
 const { mediaGridWidgetHtml } = require('../src/apps/widgets/mediaGrid');
 
 test('list_media preserves every row in large pages for text and widget consumers', async () => {
@@ -53,55 +53,38 @@ test('list_media filters by session, also on the following pages of the widget',
 
 test('widget reaches page three when later pages omit totals and stops on has_next false', async () => {
   let list;
+  const SIZE = 60, PER = 24;
   registerMediaTools({ tool(name, ...args) { if (name === 'list_media') list = args.at(-1); } }, {
     async get(url) {
-      const page = Number(new URL(url, 'https://example.test').searchParams.get('page') || 1);
+      const q = new URL(url, 'https://example.test').searchParams;
+      const page = Number(q.get('page') || 1), per = Number(q.get('page_size') || 50);
       return {
-        media: [{ id: String(page), filename: `page-${page}`, media_type: 'image' }],
+        media: Array.from({ length: SIZE }, (_, i) => ({ id: String(i + 1), filename: `asset-${i + 1}`, media_type: 'image' })).slice((page - 1) * per, page * per),
         // Only page 1 knows the total; the rest report -1 (unknown) and lean on has_next.
-        pagination: { page, page_size: 1, total_items: page === 1 ? 3 : -1, has_next: page < 3 },
+        pagination: { page, page_size: per, total_items: page === 1 ? SIZE : -1, has_next: page * per < SIZE },
       };
     },
   });
-
-  const elements = {};
-  const context = {
-    state: null,
-    page: 0,
-    el: id => elements[id] ||= { style: {}, textContent: '', innerHTML: '', classList: { add() {}, remove() {} } },
-    // The grid's own renderers are exercised by scripts/check-widget-render.js;
-    // here they are stubbed so the assertions are about PAGING, not markup.
-    tileHTML: item => item.id,
-    audioRowHTML: item => item.id,
-    wire() {},
-    ICONS: { chevronLeft: '<', chevronRight: '>' },
-    structured: res => res.structuredContent,
-    window: { kolbo: { notifySize() {}, callTool: (_, args) => list(args) } },
-  };
-  vm.createContext(context);
-
-  // Pull the paging half of the widget out of the HTML: the page-size/count/
-  // hasMore helpers plus boot/render/pagerHTML, then fetchNextPage.
-  const html = mediaGridWidgetHtml();
-  vm.runInContext(html.slice(html.indexOf('function isAudio(item)'), html.indexOf('function tileHTML')), context);
-  vm.runInContext(html.slice(html.indexOf('function fetchNextPage(btn)'), html.indexOf('function useItem')), context);
-
-  context.boot((await list({ page: 1, page_size: 1 })).structuredContent);
-  assert.equal(context.state.total, 3);
-  assert.match(elements.stage.innerHTML, /id="page-next"/);
-  assert.doesNotMatch(elements.stage.innerHTML, /id="page-next"[^>]*disabled/);
+  // The whole card runs; the views themselves are covered in test/card-paging.test.js.
+  const card = mountCard(mediaGridWidgetHtml(), { callTool: (_, args) => list(args) });
+  card.deliver(await list({ page: 1, page_size: PER }));
+  const state = () => card.context.state;
+  assert.equal(state().total, SIZE);
 
   for (const page of [2, 3]) {
-    context.fetchNextPage({ disabled: false, innerHTML: '', textContent: 'Next' });
-    await new Promise(resolve => setImmediate(resolve));
-    assert.equal(context.state.page, page);
-    assert.equal(context.state.items.length, page);
+    while (state().page < page) {
+      assert.ok(card.click(card.$('#page-next')), 'Next is dead before page ' + page);
+      await card.settle();
+    }
+    assert.equal(state().items.length, Math.min(SIZE, page * PER));
     // total_items: -1 on later pages must not overwrite the total page 1 gave us.
-    assert.equal(context.state.total, 3);
+    assert.equal(state().total, SIZE);
   }
 
   // has_next:false on the last page retires the control instead of leaving a
   // Next that still looks like it has pages behind it.
-  assert.equal(context.state.has_next, false);
-  assert.doesNotMatch(elements.stage.innerHTML, /id="page-next"(?![^>]*disabled)/);
+  assert.equal(state().has_next, false);
+  while (card.click(card.$('#page-next'))) await card.settle();
+  assert.equal(card.did('callTool').length, 2, 'asked for a page past the end');
+  assert.ok(card.names().includes('asset-60'));
 });
