@@ -476,13 +476,14 @@ function render() {
   var done = items.filter(function (i) { return i.status === 'done'; });
   var fresh = done.filter(function (i) { return !i.handed; });
   var busy = items.some(function (i) { return i.status === 'uploading' || i.status === 'queued'; });
+  var open = !expired(); // later the picker and the full-screen page would only refuse the file
   el('count-chip').style.display = items.length ? '' : 'none';
   el('count-chip').textContent = done.length + '/' + items.length + ' uploaded';
   if (fresh.length && !busy) {
     el('actions').style.display = '';
     el('actions').innerHTML = '<button class="k-btn primary" id="btn-use" style="min-height:44px">Use ' + (fresh.length === 1 ? 'this file' : 'these ' + fresh.length + ' files') + '</button>' +
-      '<button class="k-btn ghost" id="btn-more">Add more</button>' +
-      '<button class="k-btn ghost" id="btn-external">' + ICONS.open + ' Full-screen</button>';
+      (open ? '<button class="k-btn ghost" id="btn-more">Add more</button>' +
+      '<button class="k-btn ghost" id="btn-external">' + ICONS.open + ' Full-screen</button>' : '');
     el('btn-use').onclick = function () {
       if (fresh[0].handed) return;
       var hand = function (on) { fresh.forEach(function (i) { i.handed = on; }); };
@@ -525,23 +526,23 @@ function render() {
           window.kolbo.notifySize();
         });
     };
-    el('btn-more').onclick = function () {
+    if (open) el('btn-more').onclick = function () {
       if (isMobileHost()) openExternalUploader();
       else armInlinePicker();
     };
-    el('btn-external').onclick = function (e) { e.preventDefault(); openExternalUploader(); };
+    if (open) el('btn-external').onclick = function (e) { e.preventDefault(); openExternalUploader(); };
   } else if (!items.length) {
     // Every row was removed: back to the first screen.
-    if (expired()) el('actions').innerHTML = '';
-    else startActions();
+    if (open) startActions();
+    else el('actions').innerHTML = '';
   } else if (done.length && !busy) {
     el('actions').innerHTML = handoverNote;
   } else {
     el('actions').style.display = '';
     var progress = holdTimer ? 'The upload limit was reached. The other files will continue by themselves.' : 'Uploading…';
     el('actions').innerHTML = (busy ? '<span style="font-size:12px;color:var(--text-muted)">' + progress + '</span>' : '') +
-      '<button class="k-btn ghost" id="btn-external">' + ICONS.open + ' Full-screen uploader</button>';
-    el('btn-external').onclick = function (e) { e.preventDefault(); openExternalUploader(); };
+      (open ? '<button class="k-btn ghost" id="btn-external">' + ICONS.open + ' Full-screen uploader</button>' : '');
+    if (open) el('btn-external').onclick = function (e) { e.preventDefault(); openExternalUploader(); };
   }
   window.kolbo.notifySize();
 }

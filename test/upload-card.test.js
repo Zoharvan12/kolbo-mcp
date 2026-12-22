@@ -252,3 +252,19 @@ test('keyboard and screen reader users can find the upload area', () => {
   assert.equal(siblings[siblings.indexOf(picker) + 1], card.el('drop'), 'the focus style needs the drop box right after the picker');
   assert.match(uploadWidgetHtml(), /#picker:focus-visible \+ #drop \{ outline: 2px solid var\(--brand\)/);
 });
+
+test('an expired card offers no button that leads nowhere', async () => {
+  const card = open({ expires_at: Date.UTC(2026, 11, 22) + 5000 });
+  card.drop(pngs(3));
+  await card.tick(6000);
+  finishAll(card);
+  assert.match(card.text('actions'), /^Use these 2 files/);
+  assert.equal(card.$('#btn-more'), null);
+  assert.equal(card.$('#btn-external'), null);
+
+  const none = open({ expires_at: Date.UTC(2026, 11, 22) + 5000 });
+  none.drop([file('a.png')]);
+  await none.tick(6000);
+  none.xhrs[0].reply(500, { success: false, error: 'Storage is busy' });
+  assert.equal(none.$('#btn-external'), null);
+});
