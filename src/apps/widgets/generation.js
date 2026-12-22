@@ -1273,7 +1273,7 @@ function renderImages(sc, urls) {
   selected = Math.min(selected, urls.length - 1);
   // If the host CSP still blocks the image, degrade to open-in-browser rows
   // instead of a broken empty viewer.
-  var viewer = '<div class="k-viewer"><img id="main-img" src="' + esc(urls[selected]) + '" alt="" onerror="window.__imgFail && window.__imgFail()">' + dlBtnHTML(urls[selected]) + '</div>';
+  var viewer = '<div class="k-viewer"><img id="main-img" loading="lazy" decoding="async" src="' + esc(urls[selected]) + '" alt="" onerror="window.__imgFail && window.__imgFail()">' + dlBtnHTML(urls[selected]) + '</div>';
   window.__imgFail = function () {
     var look = displayKind({ urls: urls, tool: state && state.tool, kind: 'image' });
     if (look === 'video') renderVideo(state || { urls: urls }, urls);
@@ -1660,7 +1660,7 @@ function renderScenes(sc) {
   var it = items[selected];
   var mediaHtml = it.type === 'video'
     ? '<video id="scene-main" src="' + esc(it.url) + '" controls playsinline></video>'
-    : '<img id="scene-main" src="' + esc(it.url) + '" alt="" style="cursor:zoom-in">';
+    : '<img id="scene-main" loading="lazy" decoding="async" src="' + esc(it.url) + '" alt="" style="cursor:zoom-in">';
   var thumbs = '<div class="k-thumbs">' + items.map(function (t, i) {
     var inner = t.type === 'video'
       ? '<span style="display:flex;align-items:center;justify-content:center;width:100%;height:100%;background:rgba(255,255,255,0.06);font-size:22px">' + ICONS.play + '</span>'
