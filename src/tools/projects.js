@@ -25,7 +25,7 @@ async function projectMosaic(client, projectId) {
   if (hit && Date.now() - hit.t < MOSAIC_TTL) return hit.urls;
   try {
     const res = await client.get(`/v1/media?project_id=${encodeURIComponent(projectId)}&type=image&page_size=4`);
-    const urls = (res.media || res.items || []).map((m) => m.url || m.thumbnail_url).filter(Boolean).slice(0, 4);
+    const urls = (res.media || res.items || []).map((m) => m.thumbnail_url || m.url).filter(Boolean).slice(0, 4);
     _mosaicCache.set(projectId, { t: Date.now(), urls });
     return urls;
   } catch {

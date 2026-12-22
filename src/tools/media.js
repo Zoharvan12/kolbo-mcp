@@ -357,7 +357,8 @@ function registerMediaTools(server, client, options = {}) {
         id: m.id,
         title: m.filename,
         subtitle: m.media_type + (m.size ? ' · ' + Math.round(m.size / 1024) + 'KB' : ''),
-        thumbnail: m.media_type === 'image' ? m.url : (m.thumbnail_url || null),
+        // The small copy (512px webp); url stays the original for the lightbox and Download.
+        thumbnail: m.thumbnail_url || (m.media_type === 'image' ? m.url : null),
         media_type: m.media_type,
         url: m.url,
         // structuredContent shadows the text on widget hosts — the agent reads state from here.
