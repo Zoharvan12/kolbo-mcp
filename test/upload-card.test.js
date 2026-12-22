@@ -202,3 +202,12 @@ test('an upload that stops moving part way still ends after 90 seconds', async (
   assert.ok(card.xhrs[0].aborted);
   assert.match(card.text('rows'), /Upload stalled/);
 });
+
+test('a failed row keeps the file name on its own line, with the reason under it', () => {
+  const card = open();
+  card.drop([file('a-very-long-file-name-from-the-camera-roll-2026.mov', 3000)]);
+  card.xhrs[0].onerror();
+  const [nameLine, reason] = card.el('rows').children[0].children;
+  assert.equal(nameLine.visibleText(), 'a-very-long-file-name-from-the-camera-roll-2026.mov 3KB retry');
+  assert.match(reason.visibleText(), /^Network error/);
+});

@@ -395,7 +395,10 @@ function rowHtml(it) {
   if (it.status === 'queued') right = '<span style="color:var(--text-muted)">queued</span>';
   else if (it.status === 'uploading') right = progressHtml(it);
   else if (it.status === 'done') right = '<span style="color:#4ade80">' + ICONS.check + ' uploaded</span>';
-  else right = '<span class="k-error" style="padding:0;border:0;background:none">' + ICONS.x + ' ' + esc(it.err || 'failed') + '</span>' + (it.fatal ? '' : ' <a href="#" data-retry="' + it.id + '" style="font-size:11px">retry</a>');
+  else if (!it.fatal) right = '<a href="#" data-retry="' + it.id + '" style="font-size:11px">retry</a>';
+  // The reason sits under the name: beside it, a phone had no room left for the name.
+  var reason = it.status === 'error'
+    ? '<div class="k-error" style="padding:0;border:0;background:none;margin-top:4px">' + ICONS.x + ' <span>' + esc(it.err || 'failed') + '</span></div>' : '';
   // On its way or done: nothing to take back here.
   var remove = it.status === 'queued' || it.status === 'error'
     ? '<button type="button" class="k-btn icon ghost" data-remove="' + it.id + '" aria-label="Remove ' + esc(filenameFor(it)) + '" title="Remove">' + ICONS.x + '</button>' : '';
@@ -411,7 +414,7 @@ function rowHtml(it) {
     '<span style="flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="' + esc(filenameFor(it)) + '">' + esc(filenameFor(it)) + '</span>' +
     '<span style="color:var(--text-muted);font-size:11px">' + fmtSize(it.file.size) + '</span>' +
     '<span id="status-' + it.id + '" style="font-size:11.5px">' + right + '</span>' + remove +
-    '</div>' + bar + '</div>';
+    '</div>' + bar + reason + '</div>';
 }
 
 function renderRow(it) {
