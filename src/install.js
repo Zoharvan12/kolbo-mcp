@@ -50,6 +50,8 @@ function targets() {
   ];
 }
 
+const isObject = (v) => !!v && typeof v === 'object' && !Array.isArray(v);
+
 function configure(t) {
   const dir = path.dirname(t.file);
   const fileExists = fs.existsSync(t.file);
@@ -63,10 +65,14 @@ function configure(t) {
   let cfg = {};
   if (fileExists) {
     try {
-      cfg = JSON.parse(fs.readFileSync(t.file, 'utf8'));
+      // trim() also drops the hidden marker (BOM) Notepad saves, and an app may
+      // leave the file blank. Comments stay a skip: writing back would delete them.
+      cfg = JSON.parse(fs.readFileSync(t.file, 'utf8').trim() || '{}');
     } catch (_) {
       return { ...t, status: 'skipped — existing config is not valid JSON' };
     }
+    if (!isObject(cfg)) return { ...t, status: 'skipped — existing config is not a JSON object' };
+    if (cfg.mcpServers && !isObject(cfg.mcpServers)) return { ...t, status: 'skipped — mcpServers in this file is not an object' };
   }
   cfg.mcpServers = cfg.mcpServers || {};
   if (cfg.mcpServers.kolbo) return { ...t, status: 'already set up' };
@@ -202,7 +208,7 @@ async function run() {
   out('  ─────────────────────────');
   for (const r of results) {
     const ok = r.status === 'configured' || r.status === 'already set up';
-    out(`  ${ok ? '✓' : '·'} ${r.name}: ${r.status}${ok ? `  (${r.file})` : ''}`);
+    out(`  ${ok ? '✓' : '·'} ${r.name}: ${r.status}${r.status === 'not found' ? '' : `  (${r.file})`}`);
   }
   for (const s of skills) {
     if (s.status === 'not found' || s.status === 'skill not bundled') continue;
@@ -211,8 +217,12 @@ async function run() {
   out();
 
   if (ready.length === 0) {
-    out('  No supported agent found (Claude Desktop / Claude Code / Cursor / Google Antigravity).');
-    out('  Add this to your agent\'s MCP config manually, then restart it:');
+    if (results.some((r) => r.status !== 'not found')) {
+      out('  Fix the file above, or add this by hand, then restart your agent:');
+    } else {
+      out('  No supported agent found (Claude Desktop / Claude Code / Cursor / Google Antigravity).');
+      out('  Add this to your agent\'s MCP config manually, then restart it:');
+    }
     out('    {"mcpServers":{"kolbo":{"command":"npx","args":["-y","@kolbo/mcp@latest"]}}}');
     out();
     return 0;

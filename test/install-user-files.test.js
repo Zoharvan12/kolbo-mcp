@@ -22,6 +22,7 @@ function install(t, command, seed) {
   assert.strictEqual(r.status, 0, r.stderr);
   return { home, out: r.stdout };
 }
+const cursor = (t, body) => { const r = install(t, 'install', { '.cursor/mcp.json': body }); return { ...r, after: fs.readFileSync(path.join(r.home, '.cursor', 'mcp.json'), 'utf8') }; };
 
 for (const command of ['skill', 'install']) {
   test(`${command}: a hand-written kolbo skill is saved before ours goes in`, (t) => {
@@ -44,4 +45,31 @@ test('an empty or Kolbo-made skill folder is replaced without a saved copy', (t)
   assert.ok(fs.existsSync(path.join(home, '.agents', 'skills', 'kolbo', 'SKILL.md')));
   assert.doesNotMatch(out, /previous copy/);
   assert.strictEqual(files(home).filter((f) => f.endsWith('old.md')).length, 0);
+});
+
+for (const [name, body] of [['a hidden Notepad marker', '\ufeff{"mcpServers":{}}'], ['an empty file', ''], ['only blank lines', '\r\n \n']]) {
+  test(`${name} does not stop the setup`, (t) => {
+    const { out, after } = cursor(t, body);
+    assert.match(out, /✓ Cursor: configured/);
+    assert.ok(JSON.parse(after).mcpServers.kolbo);
+  });
+}
+
+for (const [name, body, why] of [
+  ['a file with comments', '{\n // mine\n "mcpServers":{}}', /not valid JSON/],
+  ['mcpServers as a list', '{"mcpServers": []}', /mcpServers in this file is not an object/],
+  ['a file that holds null', 'null', /not a JSON object/],
+]) {
+  test(`${name} is left alone and named`, (t) => {
+    const { home, out, after } = cursor(t, body);
+    assert.strictEqual(after, body, 'the file must stay as it was');
+    assert.match(out, why);
+    assert.ok(out.includes(path.join(home, '.cursor', 'mcp.json')), 'the report names the file');
+    assert.match(out, /Fix the file above, or add this by hand/);
+    assert.doesNotMatch(out, /No supported agent found|configured/);
+  });
+}
+
+test('no agent at all still says so', (t) => {
+  assert.match(install(t, 'install', {}).out, /No supported agent found/);
 });
