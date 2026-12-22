@@ -52,6 +52,16 @@ function targets() {
 
 const isObject = (v) => !!v && typeof v === 'object' && !Array.isArray(v);
 
+// An existing entry is never edited, but say why it may not work as expected.
+// The key itself is never printed.
+function entryNotes(entry) {
+  const pinned = [].concat(entry.args || []).map((a) => /^@kolbo\/mcp@(\d\S*)$/.exec(a)).find(Boolean);
+  return [
+    entry.env && entry.env.KOLBO_API_KEY && 'uses the API key saved in this file; remove it to sign in with your browser',
+    pinned && `pinned to ${pinned[1]}; use @latest to get updates`,
+  ].filter(Boolean);
+}
+
 function configure(t) {
   const dir = path.dirname(t.file);
   const fileExists = fs.existsSync(t.file);
@@ -75,7 +85,8 @@ function configure(t) {
     if (cfg.mcpServers && !isObject(cfg.mcpServers)) return { ...t, status: 'skipped — mcpServers in this file is not an object' };
   }
   cfg.mcpServers = cfg.mcpServers || {};
-  if (cfg.mcpServers.kolbo) return { ...t, status: 'already set up' };
+  const entry = cfg.mcpServers.kolbo;
+  if (entry) return { ...t, status: 'already set up', notes: entryNotes(entry), keyed: !!(entry.env && entry.env.KOLBO_API_KEY) };
 
   cfg.mcpServers.kolbo = { ...KOLBO_ENTRY };
   try {
@@ -209,6 +220,7 @@ async function run() {
   for (const r of results) {
     const ok = r.status === 'configured' || r.status === 'already set up';
     out(`  ${ok ? '✓' : '·'} ${r.name}: ${r.status}${r.status === 'not found' ? '' : `  (${r.file})`}`);
+    for (const n of r.notes || []) out(`      ${n}`);
   }
   for (const s of skills) {
     if (s.status === 'not found' || s.status === 'skill not bundled') continue;
@@ -238,12 +250,13 @@ async function run() {
     out();
   }
 
-  out('  Done — no API key needed.');
+  const keyed = ready.filter((r) => r.keyed).length;
+  out(keyed ? '  Done.' : '  Done — no API key needed.');
   if (newlyConfigured.length) {
     const steps = [...new Set(newlyConfigured.map((r) => r.restart))];
     out(`  Next: ${steps.join('; ')}.`);
   }
-  out('  On your first Kolbo generation, a login opens in your browser — click Allow.');
+  if (keyed < ready.length) out('  On your first Kolbo generation, a login opens in your browser — click Allow.');
   out();
   return 0;
 }

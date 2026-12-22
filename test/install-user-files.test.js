@@ -70,6 +70,23 @@ for (const [name, body, why] of [
   });
 }
 
+test('an existing entry with a saved key or a pinned version is explained, not changed', (t) => {
+  const body = JSON.stringify({ mcpServers: { kolbo: { command: 'npx', args: ['-y', '@kolbo/mcp@1.20.0'], env: { KOLBO_API_KEY: 'kolbo_live_dead' } } } });
+  const { out, after } = cursor(t, body);
+  assert.strictEqual(after, body);
+  assert.match(out, /already set up/);
+  assert.match(out, /uses the API key saved in this file; remove it to sign in with your browser/);
+  assert.match(out, /pinned to 1\.20\.0; use @latest to get updates/);
+  assert.doesNotMatch(out, /no API key needed|kolbo_live_dead/);
+});
+
+test('a plain existing entry keeps the short report', (t) => {
+  const { out } = cursor(t, '{"mcpServers":{"kolbo":{"command":"npx","args":["-y","@kolbo/mcp@latest"]}}}');
+  assert.match(out, /already set up {2}\(/);
+  assert.match(out, /Done — no API key needed\./);
+  assert.doesNotMatch(out, /pinned|API key saved/);
+});
+
 test('no agent at all still says so', (t) => {
   assert.match(install(t, 'install', {}).out, /No supported agent found/);
 });
