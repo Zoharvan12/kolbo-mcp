@@ -822,6 +822,12 @@ function liveFromStatus(sc) {
     });
   }
   if (!sc || sc.phase !== 'completed' || !Array.isArray(sc.items) || !sc.items.length) return sc;
+  if (sc.tool === 'get_creative_director_status' && isTerminal(sc.state)) {
+    // The server leaves a scene of a stopped set on "processing": it ended with the set.
+    return Object.assign({}, sc, { items: sc.items.map(function (it) {
+      return sc.state === 'completed' || isTerminal(it.state) ? it : Object.assign({}, it, { state: sc.state });
+    }) });
+  }
   var ids = sc.items.map(function (it) { return it && it.id; });
   if (ids.some(function (id) { return !id; })) return sc;
   if (!sc.items.some(function (it) { return !isTerminal(it.state); })) return sc;
@@ -1002,7 +1008,10 @@ function stopNow(sc, spec) {
           ' Do not poll or retry those. The rest of the set had finished or is still running, and the card keeps following it.');
         return resumeAfterStop(sc, st.kept ? 'Could not stop all of them' : '', st.reason);
       }
-      renderCancelled(st.credits_refunded);
+      if (sc.poll_tool !== 'get_creative_director_status') return renderCancelled(st.credits_refunded);
+      return window.kolbo.callTool(sc.poll_tool, { generation_id: sc.generation_id, wait: false }, SILENT_HOST_MS)
+        .then(function (r) { return structured(r) || {}; }, function () { return {}; })
+        .then(function (now) { renderStopped(sc, now, st.credits_refunded); });
   }).catch(function () { resumeAfterStop(sc, 'Could not stop it'); });
 }
 // Nothing was cancelled. A status read still in flight after the whole stop attempt
@@ -1028,12 +1037,34 @@ function renderCancelled(creditsRefunded, found) {
     var what = (state && TOOL_TITLES[state.tool]) || 'generation';
     return window.kolbo.sendMessage('Run that ' + what.toLowerCase() + ' again — I cancelled the previous one.');
   }, true);
-  // Tell the model, so it does not go on to report the generation as running.
-  if (!found || sawRunning) {
-    var ids = (state && (state.generation_ids || [state.generation_id]).filter(Boolean).join(', ')) || '';
-    tellModel((found ? 'Generation ' + ids + ' was cancelled.' : 'The user cancelled generation ' + ids + '.') + note +
-      ' Do not poll it or report it as in progress.');
-  }
+  tellCancelled(note, found, '');
+  window.kolbo.notifySize();
+}
+// Tell the model, so it does not go on to report the generation as running.
+function tellCancelled(note, found, kept) {
+  if (found && !sawRunning) return;
+  var ids = (state && (state.generation_ids || [state.generation_id]).filter(Boolean).join(', ')) || '';
+  tellModel((found ? 'Generation ' + ids + ' was cancelled.' : 'The user cancelled generation ' + ids + '.') + note + kept +
+    ' Do not poll it or report it as in progress.');
+}
+// A stopped Creative Director set keeps the scenes it had finished: they are paid for.
+function renderStopped(sc, st, creditsRefunded, found) {
+  var scenes = [], ended = [], urls = [];
+  (st.scenes || []).forEach(function (x) {
+    var title = x.title || 'Scene ' + x.scene_number;
+    var files = (x.image_urls || []).concat(x.video_urls || []);
+    urls = urls.concat(files);
+    if (files.length) scenes.push(Object.assign({}, x, { title: title }));
+    // The server leaves a scene it never finished on "processing".
+    else ended.push({ scene_number: x.scene_number, title: title, error: x.error, state: x.status === 'failed' ? 'failed' : 'cancelled' });
+  });
+  if (!scenes.length) return renderCancelled(creditsRefunded, found);
+  state = Object.assign({}, sc, { phase: 'completed', kind: 'scenes', batch: true, scenes: scenes, ended: ended, urls: [] });
+  cacheDone(state);
+  renderResult(state);
+  var note = creditsRefunded ? ' ' + creditsRefunded + ' credits refunded.' : '';
+  el('refused').innerHTML = note && '<div>' + esc(note) + '</div>';
+  tellCancelled(note, found, ' Finished before that:\\n' + urls.join('\\n') + '\\n');
   window.kolbo.notifySize();
 }
 
@@ -1195,7 +1226,7 @@ function poll(sc) {
           (done.credits_used != null ? '\\nCredits used: ' + done.credits_used : ''));
       } catch (e) {}
     } else if (stateName === 'cancelled') {
-      renderCancelled(st.credits_refunded, true);
+      renderStopped(sc, st, st.credits_refunded, true);
     } else if (stateName === 'failed' || stateName === 'error') {
       var reason = st.error || 'Generation ' + stateName;
       renderError(reason);
