@@ -182,10 +182,20 @@ function who(c) {
 function initials(n) { return String(n).split(/\\s+/).filter(Boolean).slice(0, 2).map(function (p) { return p[0]; }).join('').toUpperCase() || '?'; }
 function topNotes(list) { return (list || []).filter(function (c) { return !c.parent_note_id; }); }
 function openCount(id) { var l = S.comments[id]; return l ? topNotes(l).filter(function (c) { return !c.resolved; }).length : null; }
+// Why a tool call was refused. Refusals come back as plain text ending in [CODE];
+// '' when the result gives no reason. Callers show it with textContent only.
+function reason(res, denied) {
+  var sc = structured(res);
+  var first = ((res && res.content) || []).filter(function (c) { return c.type === 'text'; })[0];
+  var t = sc ? sc.error || sc.message : first && first.text;
+  if (typeof t !== 'string') return '';
+  if (/INSUFFICIENT_PERMISSION|FORBIDDEN/.test(t)) return denied || 'You do not have permission to do that on this review.';
+  return t.replace(/\\s*\\[[A-Z_]+\\]\\s*$/, '').slice(0, 200);
+}
 function call(name, args, ms) {
   return Promise.resolve(window.kolbo.callTool(name, args, ms)).then(function (res) {
     var sc = structured(res);
-    if ((res && res.isError) || (sc && sc.success === false)) throw new Error((sc && (sc.error || sc.message)) || 'Request failed');
+    if ((res && res.isError) || (sc && sc.success === false)) throw new Error(reason(res) || 'Request failed');
     return sc || {};
   });
 }
@@ -469,7 +479,11 @@ function render(result) {
   var failed = !!(result && result.isError);
   var empty = !failed && !assets.length && !!sc && Array.isArray(sc.assets);
   el('empty').hidden = !empty;
-  if (!assets.length || failed) { el('main').hidden = true; el('error').hidden = empty; window.kolbo.notifySize(); return; }
+  if (!assets.length || failed) {
+    el('main').hidden = true; el('error').hidden = empty;
+    el('error').textContent = (failed && reason(result, 'You do not have access to this review.')) || 'Review unavailable. Ask the agent to try again.';
+    window.kolbo.notifySize(); return;
+  }
   el('error').hidden = true; el('main').hidden = false;
   var prev = A() && A().id;
   S.assets = assets;

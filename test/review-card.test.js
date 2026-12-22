@@ -32,3 +32,24 @@ test('F071: an empty review list is not an error', () => {
   assert.equal(failed.node('error').hidden, false, 'a failed call still is one');
   assert.equal(failed.node('empty').hidden, true);
 });
+
+test('F072: a refused action says why', async () => {
+  const tools = { create_review_comment: () => refused('Requires comment+ permission [INSUFFICIENT_PERMISSION]') };
+  const w = open({ asset: cut('a1'), comments: [] }, tools);
+  w.node('ta').value = 'Trim here';
+  w.click('post'); await flush();
+  assert.equal(w.node('msg').textContent, 'Note not saved: You do not have permission to do that on this review.');
+  tools.create_review_comment = () => refused('Notes are closed for this cut. [REVIEW_CLOSED]');
+  w.click('post'); await flush();
+  assert.equal(w.node('msg').textContent, 'Note not saved: Notes are closed for this cut.');
+  tools.create_review_comment = () => refused('');
+  w.click('post'); await flush();
+  assert.equal(w.node('msg').textContent, 'Note not saved: Request failed');
+});
+
+test('F072: a review that cannot open says why', () => {
+  assert.equal(open(refused('Review asset not found. [NOT_FOUND]')).node('error').textContent, 'Review asset not found.');
+  assert.equal(open(refused('Access denied [FORBIDDEN]')).node('error').textContent, 'You do not have access to this review.');
+  assert.match(open(refused('')).node('error').textContent, /^Review unavailable/);
+  assert.ok(open(refused('x'.repeat(900))).node('error').textContent.length <= 200);
+});
