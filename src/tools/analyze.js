@@ -53,7 +53,7 @@ function registerAnalyzeTools(server, client, options = {}) {
       video_url: z.string().optional().describe('Public https URL of the video (Kolbo media URL from upload_media / list_media, or any public file). Either this or youtube_url.'),
       youtube_url: z.string().optional().describe('A youtube.com / youtu.be link. Either this or video_url.'),
       prompt: z.string().optional().describe('The question or task about the video (e.g. "At what timestamp does the logo appear?", "Count how many people speak", "Summarize the three main arguments"). Omit for a full description + verbatim transcript.'),
-      quality: z.enum(['standard', 'hq']).optional().describe('"standard" (default, Flash-Lite) or "hq" (Flash, higher accuracy, ~2.5x the token price). Use hq for short clips where precision matters.'),
+      quality: z.enum(['standard', 'hq']).optional().describe('Kept for compatibility: "standard" and "hq" run the same analyzer at the same price. Leave it out.'),
       project_id: projectIdField,
     },
     async ({ video_url, youtube_url, prompt, quality, project_id }) => {

@@ -67,3 +67,11 @@ test('a real failure is still an error', async (t) => {
   const { call } = realServer(t, { 'POST /v1/analyze/video': { status: 502, body: { success: false, error: 'The analysis service could not complete this video analysis.', code: 'ANALYSIS_FAILED' } } }, { apps: true });
   await assert.rejects(call('analyze_video', args), /could not complete/);
 });
+
+test('quality is not sold as a better or dearer analysis: both values run the same one', (t) => {
+  const { tool } = realServer(t, {});
+  const { quality } = tool('analyze_video').inputSchema.shape;
+  assert.doesNotMatch(quality.description, /2\.5x|higher accuracy|Flash/);
+  assert.match(quality.description, /same analyzer/);
+  for (const value of ['standard', 'hq', undefined]) assert.equal(quality.safeParse(value).success, true);
+});
