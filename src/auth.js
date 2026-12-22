@@ -19,6 +19,9 @@ const { exec } = require('child_process');
 const fs = require('fs');
 const path = require('path');
 const os = require('os');
+const { networkError } = require('./client');
+
+const reach = (url, init) => fetch(url, init).catch((err) => { throw networkError(err, url); });
 
 function b64url(buf) {
   return Buffer.from(buf).toString('base64url');
@@ -91,7 +94,7 @@ async function browserLogin({ apiBase }) {
   const resource = `${oauthBase}/mcp`;
   try {
     // 1. Dynamic client registration (public + PKCE).
-    const regRes = await fetch(`${oauthBase}/oauth/register`, {
+    const regRes = await reach(`${oauthBase}/oauth/register`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ client_name: 'Kolbo MCP (local)', redirect_uris: [redirectUri] }),
@@ -134,7 +137,7 @@ async function browserLogin({ apiBase }) {
     const code = await codePromise;
 
     // 4. Exchange the code (with the PKCE verifier) for the token.
-    const tokRes = await fetch(`${oauthBase}/oauth/token`, {
+    const tokRes = await reach(`${oauthBase}/oauth/token`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({

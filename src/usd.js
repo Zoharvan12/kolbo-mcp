@@ -9,6 +9,7 @@
 const crypto = require('crypto');
 const FormData = require('form-data');
 const progress = require('./progress');
+const { networkError } = require('./client');
 const { resolveToBuffer } = require('./tools/_shared');
 const { UI, uiResult } = require('./apps');
 
@@ -46,7 +47,9 @@ async function dc(client, method, path, body) {
   let payload;
   if (body instanceof FormData) { payload = body.getBuffer(); Object.assign(headers, body.getHeaders()); }
   else if (body) { payload = JSON.stringify(body); headers['Content-Type'] = 'application/json'; }
-  const res = await fetch(`${client.baseUrl}/developer-console${path}`, { method, headers, body: payload, signal: progress.signal() });
+  const url = `${client.baseUrl}/developer-console${path}`;
+  const res = await fetch(url, { method, headers, body: payload, signal: progress.signal() })
+    .catch((err) => { throw err.name === 'AbortError' ? err : networkError(err, url); });
   const data = await res.json().catch(() => ({}));
   if (!res.ok) {
     const code = data.error?.code || data.code || `HTTP_${res.status}`;

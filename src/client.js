@@ -69,9 +69,24 @@ class KolboApiError extends Error {
     super(message);
     this.name = 'KolboApiError';
     this.code = code || null;
-    this.status = status || null;
+    this.status = status ?? null; // 0 = no answer at all (NETWORK_ERROR)
     this.data = data || null;
   }
+}
+
+// fetch() reports every connection problem as "fetch failed". Status 0 keeps it a passing
+// problem for polling.js, so one dropped status read never ends the wait for a paid job.
+const NEVER_SENT = new Set(['ECONNREFUSED', 'ENOTFOUND', 'EAI_AGAIN', 'UND_ERR_CONNECT_TIMEOUT']);
+function networkError(err, url, method) {
+  if (err.name === 'TypeError' && err.message !== 'fetch failed') return err; // a bad address or key, not the network
+  const maybeStarted = method === 'POST' && !NEVER_SENT.has(err.cause?.code)
+    ? ' If this was a generation, check get_generation_status or list_media before trying again; it may have started.' : '';
+  const error = new KolboApiError(
+    `Could not reach Kolbo at ${new URL(url).host}. Check the internet connection, VPN or firewall.${maybeStarted}`,
+    { code: 'NETWORK_ERROR', status: 0 }
+  );
+  error.cause = err;
+  return error;
 }
 
 // Per-REQUEST ceilings. These are not the generation timeouts — a long job is a
@@ -434,7 +449,7 @@ class KolboClient {
           { code: 'REQUEST_TIMEOUT', status: 504 }
         );
       }
-      throw err;
+      throw networkError(err, url, method);
     } finally {
       composed.cleanup();
     }
@@ -585,7 +600,7 @@ class KolboClient {
           { code: 'UPLOAD_TIMEOUT', status: 504 }
         );
       }
-      throw err;
+      throw networkError(err, url, method);
     } finally {
       composed.cleanup();
     }
@@ -639,3 +654,4 @@ class KolboClient {
 
 module.exports = KolboClient;
 module.exports.KolboApiError = KolboApiError;
+module.exports.networkError = networkError;
