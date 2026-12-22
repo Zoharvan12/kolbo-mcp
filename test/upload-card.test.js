@@ -243,3 +243,12 @@ test('waiting for the limit ends: after a few refusals, or when the window expir
   assert.match(late.text('rows'), /Upload window expired/);
   assert.match(late.text('actions'), /^Use this file/);
 });
+
+test('keyboard and screen reader users can find the upload area', () => {
+  const card = open();
+  const picker = card.el('picker');
+  assert.equal(picker.getAttribute('aria-label'), 'Choose files to upload');
+  const siblings = picker.parentNode.children.filter((n) => n.tagName);
+  assert.equal(siblings[siblings.indexOf(picker) + 1], card.el('drop'), 'the focus style needs the drop box right after the picker');
+  assert.match(uploadWidgetHtml(), /#picker:focus-visible \+ #drop \{ outline: 2px solid var\(--brand\)/);
+});

@@ -29,6 +29,10 @@ const { widgetPage } = require('../html');
  */
 
 const BODY = `
+<style>
+/* The real control is the invisible file input: its focus shows on the drop box. */
+#picker:focus-visible + #drop { outline: 2px solid var(--brand); outline-offset: 2px; }
+</style>
 <div class="k-card">
   <div class="k-head">
     <span class="k-logo" id="logo"></span>
@@ -37,12 +41,12 @@ const BODY = `
     <span class="k-chip" id="count-chip" style="display:none"></span>
   </div>
   <div class="k-body">
+    <input type="file" id="picker" multiple accept="*/*" aria-label="Choose files to upload" style="position:absolute;width:1px;height:1px;opacity:0;overflow:hidden;clip:rect(0,0,0,0)">
     <div id="drop" style="border:1.5px dashed var(--border);border-radius:12px;padding:22px 14px;text-align:center;cursor:pointer;transition:border-color .15s,background .15s;-webkit-tap-highlight-color:transparent">
       <div id="drop-icon" style="font-size:26px;line-height:1;margin-bottom:8px;color:var(--text-muted)"></div>
       <div id="drop-title" style="font-size:13px;font-weight:600">Click or drop files here</div>
       <div id="accept-hint" style="font-size:11.5px;color:var(--text-muted);margin-top:4px;line-height:1.35"></div>
     </div>
-    <input type="file" id="picker" multiple accept="*/*" style="position:absolute;width:1px;height:1px;opacity:0;overflow:hidden;clip:rect(0,0,0,0)">
     <div id="rows" style="margin-top:10px"></div>
     <div class="k-actions" id="actions" style="display:none"></div>
     <div id="notice" style="display:none;margin-top:8px;font-size:12px;color:var(--text-muted);line-height:1.4"></div>
