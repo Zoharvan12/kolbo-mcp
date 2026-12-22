@@ -23,3 +23,20 @@ test('a priced or already bought stock result says so', () => {
   assert.equal(tiles[0].querySelector('.k-tile-s').textContent, '<b>40 credits · pexels');
   assert.equal(tiles[1].querySelector('.k-tile-s').textContent, 'Purchased');
 });
+
+test('a 3D result opens its picture, and downloads the model', () => {
+  const poster = 'https://media.kolbo.ai/robot.png', model = 'https://media.kolbo.ai/robot.glb', video = 'https://media.kolbo.ai/v.mp4';
+  const card = grid([
+    { id: 'r', title: 'Robot', media_type: '3d_model', thumbnail: poster, url: model },
+    { id: 'v', title: 'Clip', media_type: 'video', thumbnail: poster + '?v', url: video },
+  ]);
+  const [robot, clip] = card.$$('[data-peek]');
+  assert.equal(robot.getAttribute('data-peek'), poster);
+  assert.equal(robot.getAttribute('data-peek-kind'), 'image');
+  assert.equal(clip.getAttribute('data-peek'), video);
+  // The tile's own button, then the one inside the lightbox.
+  card.click(card.$('[data-dl]'));
+  assert.ok(card.did('openLink')[0].endsWith(encodeURIComponent(model)));
+  assert.equal(card.context.peekItem(robot).dl, model);
+  assert.equal(card.context.peekItem(clip).dl, '');
+});

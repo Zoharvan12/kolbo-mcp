@@ -153,10 +153,14 @@ function tileHTML(item) {
   // outerHTML, not parentNode.innerHTML: the parent is now the whole tile, and
   // wiping it would take the caption and the Use/Download buttons with it.
   var fallback = '<div class="k-tile-fb">' + kindIcon(item.media_type) + '</div>';
-  var peekUrl = item.url || item.thumbnail;
+  // The lightbox shows pictures and video. A 3D file or a document opens as its
+  // thumbnail there, and Download in the lightbox still gets the real file.
+  var viewable = !item.media_type || item.media_type === 'image' || isVideo;
+  var peekUrl = (viewable && item.url) || item.thumbnail;
   var media = item.thumbnail
     ? '<img class="k-peek-hit" src="' + esc(item.thumbnail) + '" loading="lazy" alt=""'
-      + peekAttrs(peekUrl, item.media_type === 'video' ? 'video' : 'image', item.title)
+      + peekAttrs(peekUrl, isVideo ? 'video' : 'image', item.title)
+      + (!viewable && item.url ? ' data-peek-dl="' + esc(item.url) + '"' : '')
       + ' onerror="this.outerHTML=this.getAttribute(\\'data-fb\\')" data-fb="' + esc(fallback) + '">'
     : fallback;
   // The price (or "Purchased") leads the second line, where a long author cannot cut it off.
