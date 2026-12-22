@@ -5,20 +5,34 @@
 
 const { z } = require('zod');
 const { projectIdField } = require('./_shared');
+const progress = require('../progress');
+const { waitWindowMs } = require('../polling');
 
 // The server answers 202 {status:'processing'} after ~85 s (Cloudflare cuts a request at 100 s) and
 // keeps the run going; the SAME call again is free and returns the result once it is saved. Until
 // 2026-11-29 this tool dropped that status, so the agent saw an empty result, gave up on a YouTube
 // analysis that finished minutes later, or re-asked with a new prompt and paid twice.
 const POLL_DEADLINE_MS = 12 * 60 * 1000;
-async function postUntilReady(client, reqPath, body, { sleep = (ms) => new Promise((r) => setTimeout(r, ms)), now = Date.now } = {}) {
+async function postUntilReady(client, reqPath, body, { deadlineMs = POLL_DEADLINE_MS, sleep = progress.wait, now = Date.now } = {}) {
   const started = now();
+  const left = () => deadlineMs - (now() - started);
   for (;;) {
-    const result = await client.post(reqPath, body, { timeoutMs: 10 * 60 * 1000 });
-    if (result?.status !== 'processing') return result;
-    if (now() - started > POLL_DEADLINE_MS) return result;
+    let result;
+    try {
+      result = await client.post(reqPath, body, { timeoutMs: Math.max(1000, Math.min(10 * 60 * 1000, left())) });
+    } catch (err) {
+      // We stopped listening, the server did not stop: the run goes on and is saved for the same call.
+      if (err?.code !== 'REQUEST_TIMEOUT') throw err;
+      return {
+        status: 'processing',
+        retry_after_seconds: 30,
+        message: 'The analysis is still running. Make the same call again (same URL, prompt and settings) to get the result. It is charged once; the repeat call is free.',
+      };
+    }
+    if (result?.status !== 'processing' || left() < 15000) return result;
+    await progress.tick();
     const wait = Math.min(Math.max(Number(result.retry_after_seconds) || 30, 10), 60) * 1000;
-    await sleep(wait);
+    await sleep(Math.min(wait, left() - 5000)); // keep 5 s for one last look
   }
 }
 
@@ -27,7 +41,9 @@ function processingText(result) {
   return JSON.stringify({ status: 'processing', retry_after_seconds: result.retry_after_seconds, message: result.message }, null, 2);
 }
 
-function registerAnalyzeTools(server, client) {
+function registerAnalyzeTools(server, client, options = {}) {
+  // The connector's host gives up after 60 s, so there the call hands back "processing" in time.
+  const wait = () => ({ deadlineMs: options.apps === true ? waitWindowMs(options) : POLL_DEADLINE_MS });
   // ─── analyze_video ──────────────────────────────────────────
   // Kolbo's official video understanding. A long run answers 202 "processing"; postUntilReady repeats the call.
   server.tool(
@@ -50,7 +66,7 @@ function registerAnalyzeTools(server, client) {
         ...(prompt ? { prompt } : {}),
         ...(quality ? { quality } : {}),
         ...(project_id ? { project_id } : {}),
-      });
+      }, wait());
       if (result?.status === 'processing') return { content: [{ type: 'text', text: processingText(result) }] };
       return {
         content: [{
@@ -87,7 +103,7 @@ function registerAnalyzeTools(server, client) {
         ...(video_url ? { video_url } : {}),
         ...(prompt ? { prompt } : {}),
         ...(project_id ? { project_id } : {}),
-      });
+      }, wait());
       if (result?.status === 'processing') return { content: [{ type: 'text', text: processingText(result) }] };
       return {
         content: [{
