@@ -219,12 +219,16 @@ function call(name, args, ms) {
   });
 }
 
+function hasNote(list, c) { return list.some(function (x) { return x.id === c.id; }); }
 function loadComments(id, force) {
   if (S.loading[id]) return force ? S.loading[id].then(function () { return loadComments(id, true); }) : S.loading[id];
   if (S.comments[id] && !force) return;
   S.failed[id] = '';
+  var before = (S.comments[id] || []).slice();
   return S.loading[id] = call('list_review_comments', { asset_id: id }, 30000).then(function (sc) {
-    S.comments[id] = sc.comments || [];
+    var list = sc.comments || [];
+    // A note posted here while the list was on its way may not be in it yet.
+    S.comments[id] = list.concat((S.comments[id] || []).filter(function (c) { return before.indexOf(c) < 0 && !hasNote(list, c); }));
   }).catch(function (e) {
     // renderNotes shows this with a Try again button and does not load by itself:
     // every retry is a host tool call, and an automatic one looped forever.
@@ -481,7 +485,7 @@ function post() {
     // Without the other notes on hand, one note would pass for the full list.
     if (c && S.comments[a.id]) {
       if (replyTo && !c.parent_note_id) c.parent_note_id = replyTo;
-      S.comments[a.id].push(c);
+      if (!hasNote(S.comments[a.id], c)) S.comments[a.id].push(c);
     } else loadComments(a.id, true);
     // The user may have moved on while it was saved: only the posted text goes, wherever it is now.
     var draft = S.drafts[a.id];

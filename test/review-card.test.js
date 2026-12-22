@@ -264,3 +264,22 @@ test('F078: a long review list is paged, past the first page of the server too',
   assert.equal(calls(w, 'list_review_assets').at(-1).args.page, 3);
   assert.equal(open({ assets: many(0, 8) }).node('stripPager').hidden, true, 'one page needs no pager');
 });
+
+test('a note posted while the list is being read is neither lost nor shown twice', async () => {
+  for (const listFirst of [true, false]) for (const listed of [true, false]) {
+    const saved = { id: 'n1', body: 'Louder', time_start: 0 };
+    let answerList, answerPost;
+    const w = open({ asset: cut('a1'), comments: [{ id: 'n0', body: 'Old', resolved: true }] }, {
+      list_review_comments: () => new Promise((done) => { answerList = () => done({ structuredContent: { success: true, comments: [{ id: 'n0', body: 'Old', resolved: true }, ...(listed ? [{ ...saved }] : [])] } }); }),
+      create_review_comment: () => new Promise((done) => { answerPost = () => done({ structuredContent: { success: true, comment: { ...saved } } }); }),
+    });
+    await flush();
+    w.node('ta').value = 'Louder';
+    w.click('post'); await flush();
+    w.click('agentBtn'); await flush();
+    for (const answer of listFirst ? [answerList, answerPost] : [answerPost, answerList]) { answer(); await flush(); }
+    const label = `list first ${listFirst}, note in the list ${listed}`;
+    assert.match(w.html('chips'), /1 open note</, label);
+    assert.equal(w.html('list').split('Louder').length, 2, label);
+  }
+});
