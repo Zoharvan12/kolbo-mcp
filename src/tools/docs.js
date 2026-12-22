@@ -52,7 +52,8 @@ function registerDocTools(server, client) {
       const qs = params.toString();
       const result = await client.get(`/v1/docs${qs ? '?' + qs : ''}`);
       const docs = result.docs || [];
-      const text = JSON.stringify({ docs, pagination: result.pagination || null }, null, 2);
+      const pagination = result.pagination || null;
+      const text = JSON.stringify({ docs, pagination }, null, 2);
 
       return listResult(text, {
         widget: 'list',
@@ -63,9 +64,9 @@ function registerDocTools(server, client) {
           subtitle: (d.updated_at ? String(d.updated_at).slice(0, 10) : '') + (d.is_shared ? ' · shared' : ''),
           open_url: d.share_url || null
         })),
-        total: docs.length,
+        total: pagination?.total ?? null,
         page_tool: 'list_docs',
-        next_args: docs.length >= (limit || 20) ? { project_id, page: (page || 1) + 1, limit } : undefined
+        next_args: pagination && pagination.page < pagination.pages ? { project_id, page: pagination.page + 1, limit: pagination.limit || limit } : undefined
       });
     }
   );

@@ -64,9 +64,9 @@ function registerSkillCrud(server, client, { noun, idArg, suffix, plural }) {
           badge: a.is_global ? 'preset' : null,
           use_hint: `Use my "{TITLE}" ${noun} (${idArg}: {ID}) for this conversation.`
         })),
-        total: agents.length,
+        total: result.pagination?.total ?? null,
         page_tool: `list_${plural}`,
-        next_args: result.pagination?.has_more ? { search, page: (page || 1) + 1, limit } : undefined
+        next_args: result.pagination?.has_more ? { search, page: (page || 1) + 1, limit: result.pagination.limit || limit } : undefined
       });
     }
   );

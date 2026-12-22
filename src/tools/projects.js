@@ -86,9 +86,10 @@ function registerProjectTools(server, client) {
           open_url: p.open_url,
           use_hint: 'Use my "{TITLE}" project (project_id: {ID}) for what I do next.'
         })),
-        total: projects.length,
+        // The server knows where the list ends and which page size it really used.
+        total: result.pagination?.total ?? null,
         page_tool: 'list_projects',
-        next_args: projects.length >= (limit || 50) ? { search, include_archived, page: (page || 1) + 1, limit } : undefined
+        next_args: result.pagination?.has_more ? { search, include_archived, page: (page || 1) + 1, limit: result.pagination.limit || limit } : undefined
       });
     }
   );
@@ -551,7 +552,7 @@ function registerProjectTools(server, client) {
 
       return listResult(text, {
         widget: 'list',
-        title: 'Sessions' + (type ? ' — ' + type : '') + ' (' + sessions.length + ')',
+        title: 'Sessions' + (type ? ' — ' + type : ''),
         items: sessions.map(s => ({
           id: s.session_id,
           title: s.name || s.types[0] || s.type || 'Session',
@@ -563,9 +564,10 @@ function registerProjectTools(server, client) {
           ].filter(Boolean).join(' · '),
           badge: (s.types && s.types[0]) || undefined
         })),
-        total: sessions.length,
+        // This route sends no total: null means unknown, never the size of the page.
+        total: result.pagination?.total ?? null,
         page_tool: 'list_sessions',
-        next_args: sessions.length >= (limit || 20) ? { project_id, type, types, page: (page || 1) + 1, limit } : undefined
+        next_args: result.pagination?.has_more ? { project_id, type, types, page: (page || 1) + 1, limit: result.pagination.limit || limit } : undefined
       });
     }
   );
