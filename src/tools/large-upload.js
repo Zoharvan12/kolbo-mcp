@@ -21,6 +21,7 @@ const path = require('path');
 const https = require('https');
 const { z } = require('zod');
 const { assertLocalPathAllowed } = require('../localPathPolicy');
+const progress = require('../progress');
 
 const LARGE_PURPOSES = ['social-publish', 'review', 'shorts-source', 'transcription', 'video-tool', 'meeting'];
 const PART_PAGE = 25;
@@ -120,15 +121,23 @@ async function uploadLargeFromFd(client, fd, filePath, args) {
     }));
     return failed;
   };
-  await send(u.parts);
-  for (let round = 0; round < 3; round++) {
-    const st = await client.get(`/v1/uploads/large/${u.upload_id}`);
-    const s = st.data || st;
-    if (!s.missing_parts || !s.missing_parts.length) break;
-    await send(s.parts);
+  // A chat app that stops waiting (often after 60 s) did not ask to stop: the upload still finishes and shows up in list_media.
+  const signal = progress.signal();
+  const goOn = () => ({ ignoreCallerSignal: /timed? ?out/i.test(String(signal?.reason?.message || signal?.reason || '')) });
+  try {
+    await send(u.parts);
+    for (let round = 0; round < 3; round++) {
+      const st = await client.get(`/v1/uploads/large/${u.upload_id}`, goOn());
+      const s = st.data || st;
+      if (!s.missing_parts || !s.missing_parts.length) break;
+      await send(s.parts);
+    }
+    const done = await client.post(`/v1/uploads/large/${u.upload_id}/complete`, {}, goOn());
+    return done.data || done;
+  } catch (err) {
+    err.message = `Upload "${u.upload_id}" may not be finished: call finish_large_upload with that upload_id and action "status" before uploading the file again; the parts already stored are kept unless it says aborted. ${err.message}`;
+    throw err;
   }
-  const done = await client.post(`/v1/uploads/large/${u.upload_id}/complete`, {});
-  return done.data || done;
 }
 
 function registerLargeUploadTools(server, client) {
