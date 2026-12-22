@@ -28,3 +28,51 @@ test('files over the limit are named as not added, and the line goes away on the
   roomy.drop([]);
   assert.equal(roomy.text('notice'), '');
 });
+
+test('a file added after "Use" can be used too, without repeating the first one', async () => {
+  const card = open();
+  card.drop([file('a.png')]);
+  card.xhrs[0].ok();
+  await card.click('#btn-use');
+  assert.match(card.text('actions'), /Added to your message/);
+  card.drop([file('b.png')]);
+  assert.match(card.text('actions'), /Uploading/);
+  card.xhrs[1].ok();
+  assert.match(card.text('actions'), /^Use this file/);
+  await card.click('#btn-use');
+  const sent = card.names('insertText').map(([text]) => text);
+  assert.equal(sent.length, 2);
+  assert.match(sent[1], /b\.png/);
+  assert.doesNotMatch(sent[1], /a\.png/);
+});
+
+test('a failed file added after "Use" does not leave the card on "Uploading"', async () => {
+  const card = open();
+  card.drop([file('a.png')]);
+  card.xhrs[0].ok();
+  await card.click('#btn-use');
+  card.drop([file('b.png')]);
+  card.xhrs[1].reply(500, { success: false, error: 'Storage is busy' });
+  assert.doesNotMatch(card.text('actions'), /Uploading/);
+  assert.match(card.text('rows'), /Storage is busy/);
+});
+
+test('"Use" hands files over once per click, and offers them again when no host path works', async () => {
+  const twice = open();
+  twice.drop([file('a.png')]);
+  twice.xhrs[0].ok();
+  const button = twice.$('#btn-use');
+  button.click(); button.click();
+  await twice.flush();
+  assert.equal(twice.names('insertText').length, 1);
+
+  const deaf = open({}, { host: { insertText: () => new Promise(() => {}), sendMessage: () => new Promise(() => {}) } });
+  deaf.drop([file('a.png')]);
+  deaf.xhrs[0].ok();
+  await deaf.click('#btn-use');
+  await deaf.tick(4000);
+  assert.match(deaf.text('actions'), /Copy the URLs/);
+  deaf.drop([file('b.png')]);
+  deaf.xhrs[1].ok();
+  assert.match(deaf.text('actions'), /^Use these 2 files/);
+});
