@@ -35,7 +35,7 @@ function registerSkillCrud(server, client, { noun, idArg, suffix, plural }) {
   // ─── list_skills / list_agents ─────────────────────────────
   server.tool(
     `list_${plural}`,
-    `List the user's custom ${plural} (personal + any platform/org preset ${plural} visible to them). A ${noun} is a reusable, named persona for the chat tool — its instructions (or its \`description\`, when it has no separate instructions) are the system instruction the model adopts. Use this to resolve a ${noun} NAME the user mentioned into its id, or to show what ${plural} exist. Pass \`${idArg}\` to read the full text of one ${noun} instead: the list shows only the description, and the instructions can be much longer. Returns id, name, description, emoji, is_global. Personal ${plural} (is_global:false) are editable/deletable; platform presets are not.${legacyNote}`,
+    `List the user's custom ${plural} (personal + any platform/org preset ${plural} visible to them). A ${noun} is a reusable, named persona for the chat tool — its instructions (or its \`description\`, when it has no separate instructions) are the system instruction the model adopts. Use this to resolve a ${noun} NAME the user mentioned into its id, or to show what ${plural} exist. Pass \`${idArg}\` to read the full text of one ${noun} the user owns instead: the list shows only the description, and the instructions can be much longer. Returns id, name, description, emoji, is_global. Personal ${plural} (is_global:false) are editable/deletable; platform presets are not.${legacyNote}`,
     {
       [idArg]: z.string().optional().describe(`${idDesc} Returns that one ${noun} with its full instructions; the other arguments are ignored.`),
       search: z.string().optional().describe('Optional case-insensitive name filter.'),
@@ -59,7 +59,9 @@ function registerSkillCrud(server, client, { noun, idArg, suffix, plural }) {
         // Plain text, not a JSON string: Kobi cuts long results and saves the rest to a file that is
         // read by lines, and escaped JSON would put the whole text on one line.
         const text = `${JSON.stringify({ agent: rest }, null, 2)}\n\nFull instructions:\n${instructions ?? rest.description ?? ''}`;
-        return listResult(text, { widget: 'list', title, items: [card(agent)], total: 1 });
+        // Hosts that show the card hand the model only this payload, so the full text is in it too:
+        // an edit made from the description alone would overwrite the real text.
+        return listResult(text, { widget: 'list', title, items: [card(rest)], total: 1, instructions: instructions ?? rest.description ?? '' });
       }
 
       const params = new URLSearchParams();

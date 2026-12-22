@@ -30,6 +30,8 @@ for (const [noun, idArg] of [['skill', 'skill_id'], ['agent', 'agent_id']]) {
     assert.ok(result.content[0].text.endsWith(`Full instructions:\n${BODY}`));
     assert.match(result.content[0].text, /"description": "Use for product pages"/);
     assert.deepEqual(result.structuredContent.items.map((i) => i.title), ['Seller']);
+    // Hosts that show the card give the model this payload and drop the text block.
+    assert.equal(result.structuredContent.instructions, BODY);
   });
 
   test(`create_${noun} and update_${noun} send instructions`, async () => {
@@ -59,7 +61,9 @@ test('without an id the list is unchanged', async () => {
 
 test('a persona without separate instructions reads as its description', async () => {
   const { call } = setup({ GET: { success: true, agent: { ...SKILL, instructions: null } } });
-  assert.ok((await call('list_skills', { skill_id: 's1' })).content[0].text.endsWith('Full instructions:\nUse for product pages'));
+  const result = await call('list_skills', { skill_id: 's1' });
+  assert.ok(result.content[0].text.endsWith('Full instructions:\nUse for product pages'));
+  assert.equal(result.structuredContent.instructions, 'Use for product pages');
 });
 
 test('update passes on what the API says about the text it left alone', async () => {
