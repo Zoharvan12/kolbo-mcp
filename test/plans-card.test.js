@@ -1,0 +1,41 @@
+'use strict';
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const { mount } = require('./card-host');
+
+// Names, keys and credits of the live catalog. `credits` is a monthly grant on personal
+// annual plans; only the organization annual plan gets the whole year at once.
+const PLANS = [
+  { key: 'free-plan', name: 'Free', interval: 'month', credits: 50, price: 0 },
+  { key: 'lite-plan', name: 'Lite', interval: 'month', credits: 2500, price: 27 },
+  { key: 'professional-plan', name: 'Professional', interval: 'month', credits: 9500, price: 89 },
+  { key: 'professional-plan-2x', name: 'Professional 2x', interval: 'month', credits: 19000, price: 163.76 },
+  { key: 'enterprise-org-monthly', name: 'Enterprise Organization (Monthly)', interval: 'month', credits: 20000, price: 800 },
+  { key: 'lite-plan-annual', name: 'Lite (Annual)', interval: 'annual', credits: 2500, price: 259.2 },
+  { key: 'professional-plan-annual', name: 'Professional (Annual)', interval: 'annual', credits: 9500, price: 708 },
+  { key: 'professional-plan-2x-annual', name: 'Professional 2x (Annual)', interval: 'annual', credits: 19000, price: 1392 },
+  { key: 'enterprise-org-annual', name: 'Enterprise Organization (Annual)', interval: 'year', credits: 240000, price: 6000 },
+];
+
+function open(extra, interval = 'month') {
+  const w = mount('plans');
+  const tabs = ['month', 'year'].map((v) => ({ getAttribute: () => v }));
+  w.node('stage').querySelectorAll = (sel) => (sel === '[data-interval]' ? tabs : []);
+  w.deliver({ widget: 'plans', reason: 'requested', balance: 5, plans: PLANS, credit_packs: [], ...extra });
+  if (interval === 'year') tabs[1].onclick();
+  return w;
+}
+// The text and the button of one plan on the open tab.
+function plan(w, name) {
+  const html = w.html('stage').split(/<div class="k-plan(?: current)?">/).find((h) => h.includes('k-plan-name">' + name + '<')) || '';
+  assert.ok(html, name + ' is not on this tab');
+  return html.replace(/<svg.*?<\/svg>/g, '').replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim();
+}
+
+test('F049: a personal annual plan says its credits come every month', () => {
+  const w = open({}, 'year');
+  assert.match(plan(w, 'Professional (Annual)'), /9,500 credits \/ month/);
+  assert.match(plan(w, 'Professional (Annual)'), /\$708 \/ year/, 'the price stays per year');
+  assert.match(plan(w, 'Enterprise Organization (Annual)'), /240,000 credits \/ year/, 'the organization plan grants the year at once');
+  assert.match(plan(open({}), 'Professional'), /9,500 credits \/ month/);
+});

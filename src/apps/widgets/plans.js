@@ -73,6 +73,9 @@ function money(v, currency) {
 }
 function fmtCredits(n) { return n == null ? '' : Number(n).toLocaleString('en-US'); }
 function isAnnual(p) { return /^(year|annual|yearly)/i.test(String(p.interval || '')); }
+// Plan credits are a MONTHLY grant, on personal annual plans too. Only the
+// organization annual plan gets the whole year's credits at once.
+function yearOfCredits(p) { return isAnnual(p) && /(^|[^a-z])org/i.test(p.key + ' ' + p.name); }
 
 function planCard(p, opts) {
   var current = state.current_plan && ((state.current_plan.key && state.current_plan.key === p.key) || (state.current_plan.name && state.current_plan.name === p.name));
@@ -89,7 +92,7 @@ function planCard(p, opts) {
   var cta = current ? '' : '<button class="k-btn ' + (primary ? 'primary' : 'ghost') + '" data-open="' + (opts.pack ? 'pack' : 'plan') + '">' + (opts.pack ? 'Buy pack' : 'Upgrade') + ' ' + ICONS.open + '</button>';
   return '<div class="k-plan' + (current ? ' current' : '') + '">' +
     '<div class="k-plan-top"><span class="k-plan-name">' + esc(p.name || p.key || 'Plan') + '</span>' + badge + '</div>' +
-    (p.credits != null ? '<div class="k-plan-credits">' + ICONS.sparkle + ' ' + esc(fmtCredits(p.credits)) + ' credits' + (opts.pack ? '' : ' / ' + (isAnnual(p) ? 'year' : 'month')) + '</div>' : '') +
+    (p.credits != null ? '<div class="k-plan-credits">' + ICONS.sparkle + ' ' + esc(fmtCredits(p.credits)) + ' credits' + (opts.pack ? '' : ' / ' + (yearOfCredits(p) ? 'year' : 'month')) + '</div>' : '') +
     pricing + note + cta + '</div>';
 }
 
