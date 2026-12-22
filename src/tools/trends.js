@@ -46,14 +46,17 @@ function trendTile(t) {
   };
 }
 
+const RUN_LABEL = { queued: 'Queued', running: 'Running', completed: 'Done', failed: 'Failed', cancel_requested: 'Cancelling', cancelled: 'Cancelled', needs_attention: 'Needs attention' };
+
 function runTile(r) {
   return {
     id: r.run_id,
     title: r.trend_name || r.trend,
-    subtitle: r.status === 'completed' ? 'Done' : r.status === 'failed' ? 'Failed' : `${r.status} · ${r.progress || 0}%`,
+    subtitle: RUN_LABEL[r.status] || r.status,
     thumbnail: (r.output_type === 'image' && r.output?.url) || r.trend_cover,
-    url: r.output?.url || r.trend_cover,
-    media_type: r.output?.type === 'image' || r.output_type === 'image' ? 'image' : 'video',
+    // No result, no url: the card offers Play and Download for a url, and the cover is only a picture.
+    url: r.output?.url,
+    media_type: !r.output?.url || r.output.type === 'image' || r.output_type === 'image' ? 'image' : 'video',
     use_hint: 'Show trend run {ID}.',
   };
 }
