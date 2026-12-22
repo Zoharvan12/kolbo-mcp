@@ -247,9 +247,9 @@ function registerSocialTools(server, client, options = {}) {
     async ({ post_id }) => result(await client.delete(`/v1/social/posts/${post_id}/published`)));
 
   tool('list_social_account_posts', ANN.readRemote,
-    "Social Planner (beta): an account's latest posts straight from the platform, including posts made outside Kolbo (Instagram, Facebook, Threads, LinkedIn). Use platform_post_id to bind an automation to one (trigger.post_ids) or to read and answer its comments.",
-    { account_id: id, limit: z.number().int().min(1).max(50).optional() },
-    async ({ account_id, limit }) => result(await client.get(`/v1/social/accounts/${account_id}/recent-posts` + qs({ limit }))));
+    "Social Planner (beta): an account's latest posts straight from the platform, including posts made outside Kolbo (Instagram, Facebook, Threads, LinkedIn). Use platform_post_id to bind an automation to one (trigger.post_ids) or to read and answer its comments. Pass next as after for older posts.",
+    { account_id: id, limit: z.number().int().min(1).max(50).optional(), after: z.string().max(1000).optional().describe('next from the previous page') },
+    async ({ account_id, limit, after }) => result(await client.get(`/v1/social/accounts/${account_id}/recent-posts` + qs({ limit, after }))));
 
   tool('list_social_comments', ANN.readRemote,
     'Social Planner (beta): comments and replies on a published post (Instagram, Facebook, Threads, LinkedIn), newest first, with parent_id for replies and hidden state. Pass next as after for more. Comments on TikTok, YouTube and the other platforms cannot be read here.',

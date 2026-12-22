@@ -125,3 +125,11 @@ test('list_social_posts limit keeps the newest posts, those sent at once include
   assert.equal(calls[2].path, '/v1/social/posts?from=2026-12-01');
   assert.match(reg.list_social_posts.description, /limit/);
 });
+
+// ---- F145: older posts of an account are behind next
+test('list_social_account_posts goes past the first page', async () => {
+  const { calls, call, reg } = setup();
+  await call('list_social_account_posts', { account_id: ID, limit: 25, after: 'QVFI/x=' });
+  assert.equal(calls[0].path, `/v1/social/accounts/${ID}/recent-posts?limit=25&after=QVFI%2Fx%3D`);
+  assert.match(reg.list_social_account_posts.description, /next/);
+});
