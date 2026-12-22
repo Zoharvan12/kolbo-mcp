@@ -371,14 +371,16 @@ function displayKind(sc) {
   if (/\\.(mp4|mov|webm|mkv)$/.test(first) || /video-elements-results|generated-videos/.test(first)) return 'video';
   if (/\\.(mp3|wav|m4a|aac|ogg|flac)$/.test(first)) return 'audio';
   var kind = sc.kind;
-  if (kind === 'video' || kind === 'scenes' || kind === 'audio' || kind === '3d' || kind === 'model3d') {
-    if (kind !== 'scenes') return kind;
+  if (kind === 'video' || kind === 'audio' || kind === '3d' || kind === 'model3d') return kind;
+  if (kind === 'scenes' || (kind === 'status' && sc.scenes && sc.scenes.length)) {
     // A finished prompts[] batch is kind:'scenes' whatever it generated, so an
-    // image batch wore a "video" chip. Read the media the scenes actually hold.
-    var s0 = sc.scenes && sc.scenes[0];
-    if (s0 && s0.video_urls && s0.video_urls.length) return 'video';
-    if (s0 && s0.image_urls && s0.image_urls.length) return 'image';
-    return 'video';
+    // image batch wore a "video" chip. Read the media the scenes actually hold;
+    // before there is any, Creative Director's own mode says which it will be.
+    var holds = function (key) { return (sc.scenes || []).some(function (x) { return x && x[key] && x[key].length; }); };
+    if (holds('video_urls')) return 'video';
+    if (holds('image_urls')) return 'image';
+    var mode = (sc.settings || {}).mode;
+    return mode === 'image' || mode === 'video' ? mode : kind === 'status' ? '' : 'video';
   }
   var tool = sc.tool || '';
   if (/video|elements|lipsync|first_last_frame/.test(tool)) return 'video';
@@ -440,7 +442,7 @@ function renderChips(sc) {
     h += chip(face + ' ' + esc(voice));
   }
   h += speechChipsHTML(sc);
-  if (s.mode) h += chip(esc(editLabel(s.mode)));
+  if (s.mode && s.mode !== kind) h += chip(esc(editLabel(s.mode)));
   if (Array.isArray(s.details)) s.details.forEach(function (d) { if (d) h += chip(esc(String(d))); });
   if (many && !kind) h += chip(sc.count + ' items');
   h += templateHTML(sc) + referenceHTML(sc);
@@ -711,7 +713,12 @@ function cachedDone(sc) {
   try {
     var key = doneKey(sc);
     var o = key && JSON.parse(localStorage.getItem(key) || 'null');
-    return o && o.d && o.d.phase === 'completed' ? o.d : null;
+    var d = o && o.d;
+    if (!d || d.phase !== 'completed') return null;
+    // Older cards stored a Creative Director batch as finished on its first check.
+    // No media and no final items is not a finished result: keep polling.
+    var settled = d.items && d.items.length && d.items.every(function (it) { return isTerminal(it.state); });
+    return (d.urls && d.urls.length) || (d.scenes && d.scenes.length) || settled ? d : null;
   } catch (e) { return null; }
 }
 function isTerminal(s) { return s === 'completed' || s === 'failed' || s === 'cancelled'; }
@@ -1160,7 +1167,7 @@ function renderResult(sc) {
   // "No output received / Failed" over generations that had completed and billed.
   if (Array.isArray(sc.items) && sc.items.length && (sc.kind === 'status' || !urls.length)) return renderStatusGrid(sc);
   var kind = displayKind(Object.assign({}, sc, { urls: urls }));
-  if (!urls.length) return renderError('No output received');
+  if (!urls.length) return renderError(sc.error || 'No output received');
   if (kind === 'image') renderImages(sc, urls);
   else if (kind === 'video') renderVideo(sc, urls);
   else if (kind === 'audio') renderAudio(sc, urls);

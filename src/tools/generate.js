@@ -677,14 +677,21 @@ function registerGenerateTools(server, client, options = {}) {
       // thumbnails. Always ship the same kind:'status' grid, one item per scene.
       return uiCompleted({
         tool: 'get_creative_director_status', kind: 'status', client,
-        model: 'Generations', gen: { generation_id },
+        model: 'Generations', gen: { generation_id }, generation_id,
         settings: {},
-        items: scenes.map(s => ({
-          id: generation_id + '-' + s.scene_number,
-          state: s.status,
-          title: s.title || ('Scene ' + s.scene_number),
-          url: (Array.isArray(s.image_urls) && s.image_urls[0]) || (Array.isArray(s.video_urls) && s.video_urls[0]) || undefined,
-        })),
+        // The live card polls this tool and reads the batch state from here. Without
+        // it the first check, taken before any scene exists, looked finished.
+        state: status.state,
+        error: status.state === 'failed' ? status.error : undefined,
+        count: scenes.length,
+        scenes,
+        credits_used: creditFields(status).credits_used,
+        // One tile per output: a scene can hold several images.
+        items: scenes.flatMap(s => {
+          const tile = { id: generation_id + '-' + s.scene_number, state: s.status, title: s.title || ('Scene ' + s.scene_number) };
+          const media = [...(s.image_urls || []), ...(s.video_urls || [])];
+          return media.length ? media.map((url) => ({ ...tile, url })) : [tile];
+        }),
       }, text);
     }
   );
