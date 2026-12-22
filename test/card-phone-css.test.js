@@ -45,6 +45,11 @@ test('F024: on touch screens the small buttons answer a tap on a 44 px high spot
   }
 });
 
+test('F024: on a small tile the control bar does not cover half of the play button', () => {
+  assert.equal(rule('.k-vplay')['z-index'], '1');
+  assert.equal(rule('.k-vbar')['z-index'], undefined);
+});
+
 test('F163: the shimmer moves a layer instead of repainting, and rests when motion is unwanted', () => {
   for (const [, name, body] of css.matchAll(/@keyframes ([\w-]+) \{([\s\S]*?\})\s*\}/g)) assert.doesNotMatch(body, /background-position/, name + ' repaints every frame');
   assert.match(css, /@keyframes k-sweep \{[^}]*transform/);

@@ -250,7 +250,8 @@ html.k-peek-fs .k-card { min-height: 0; backdrop-filter: none; -webkit-backdrop-
 /* One video skin for every inline <video> (tiles, scenes, grids): centre play
    button + a bottom bar. The bar shows on hover/focus and always on touch. */
 .k-vui { position: absolute; inset: 0; z-index: 3; pointer-events: none; }
-.k-vplay { position: absolute; left: 50%; top: 50%; width: 48px; height: 48px; margin: -24px 0 0 -24px; border: 0; border-radius: 50%;
+/* z-index: on a small tile the bar's empty upper part lies over this button and took its taps. */
+.k-vplay { position: absolute; z-index: 1; left: 50%; top: 50%; width: 48px; height: 48px; margin: -24px 0 0 -24px; border: 0; border-radius: 50%;
   background: rgba(0, 0, 0, 0.55); color: #fff; display: flex; align-items: center; justify-content: center; cursor: pointer; padding: 0;
   pointer-events: auto; transition: opacity 150ms var(--smooth), transform 150ms var(--smooth); }
 .k-vplay svg { width: 20px; height: 20px; }
