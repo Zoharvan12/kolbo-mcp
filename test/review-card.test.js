@@ -203,3 +203,31 @@ test('F077: a cut can be muted and opened larger', () => {
   const sound = open({ asset: { ...cut('s1'), versions: [{ url: 'https://media.kolbo.ai/s1.mp3', media_type: 'audio' }] }, comments: [] });
   assert.equal(sound.node('expandBtn').hidden, true);
 });
+
+test('F079: Range marks from where it was pressed to where the user goes', async () => {
+  const w = open({ assets: [cut('a1'), cut('a2')] }, {
+    create_review_comment: (a) => ({ structuredContent: { success: true, comment: { id: 'n1', body: a.body, time_start: a.time_start, time_end: a.time_end } } }) });
+  await flush();
+  loaded(w, 20);
+  const at = (s) => w.node('scrub').fire('pointerdown', { clientX: s * 5, pointerId: 1 }); // 100px bar, 20 s
+  const chip = () => w.node('tcBtn').textContent;
+  const post = async () => { w.node('ta').value = 'Too long'; w.click('post'); await flush(); return calls(w, 'create_review_comment').at(-1).args; };
+  at(2); w.click('rangeBtn');
+  assert.equal(chip(), '@ 0:02-0:05');
+  at(10);
+  assert.equal(chip(), '@ 0:02-0:10', 'moving on did not move the end of the range');
+  assert.deepEqual(await post(), { asset_id: 'a1', body: 'Too long', time_start: 2, time_end: 10 });
+  assert.equal(chip(), '@ 0:10', 'the next note starts as a point again');
+  // Going back before the start starts the range over, so the end is never before the start.
+  w.click('rangeBtn'); at(4);
+  assert.deepEqual(await post(), { asset_id: 'a1', body: 'Too long', time_start: 4, time_end: 7 });
+  // At the very end there is no room for a range: a point.
+  at(20); w.click('rangeBtn');
+  assert.deepEqual(await post(), { asset_id: 'a1', body: 'Too long', time_start: 20 });
+  // The range is part of the draft and stays with its cut.
+  at(2); w.click('rangeBtn'); at(10); w.node('ta').value = 'Too long';
+  const pick = (i) => clickOn(w, 'strip', { '[data-i]': { 'data-i': i } });
+  pick(1); assert.equal(chip(), '@ 0:00');
+  pick(0); assert.equal(chip(), '@ 0:02-0:10');
+  assert.deepEqual(await post(), { asset_id: 'a1', body: 'Too long', time_start: 2, time_end: 10 });
+});

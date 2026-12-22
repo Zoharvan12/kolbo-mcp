@@ -136,7 +136,7 @@ const BODY = `
             <textarea id="ta" rows="2" placeholder="Leave a note on this moment..."></textarea>
             <div class="rv-crow">
               <button type="button" class="rv-tc" id="tcBtn" title="Jump back to this moment"></button>
-              <button type="button" class="rv-ghost" id="rangeBtn" title="Mark a range instead of a point"></button>
+              <button type="button" class="rv-ghost" id="rangeBtn" title="Mark a range: press here at its start, then move to its end" aria-pressed="false"></button>
               <button type="button" class="rv-ghost" id="cancelReply" hidden></button>
               <button type="button" class="k-btn primary rv-post" id="post" disabled>Post note</button>
             </div>
@@ -172,7 +172,7 @@ var STATUS = {
 };
 var PALETTE = ['#3b82f6', '#8b5cf6', '#0ea5e9', '#ec4899', '#14b8a6', '#f97316', '#6366f1'];
 var RANGE_ICON = '<svg class="k-ic" viewBox="0 0 24 24" width="1em" height="1em" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 6v12M20 6v12M4 12h16"/></svg>';
-var S = { assets: [], ai: 0, comments: {}, loading: {}, failed: {}, drafts: {}, filter: 'open', range: false, replyTo: null, t: 0, dur: 0, playing: false, busy: false };
+var S = { assets: [], ai: 0, comments: {}, loading: {}, failed: {}, drafts: {}, filter: 'open', range: null, replyTo: null, t: 0, dur: 0, playing: false, busy: false };
 
 el('logo').innerHTML = KOLBO_LOGO + '<span>Kolbo</span>';
 el('rangeBtn').innerHTML = RANGE_ICON + ' Range';
@@ -343,7 +343,8 @@ function renderTime() {
     el('scrub').setAttribute('aria-valuenow', String(Math.floor(S.t)));
     el('scrub').setAttribute('aria-valuemax', String(Math.floor(S.dur)));
   }
-  el('tcBtn').textContent = '@ ' + fmt(S.t) + (S.range ? '-' + fmt(Math.min(S.dur || S.t + 3, S.t + 3)) : '');
+  var r = S.range;
+  el('tcBtn').textContent = '@ ' + (r && r.e > r.s ? fmt(r.s) + '-' + fmt(r.e) : fmt(S.t));
   var list = topNotes(S.comments[A().id]);
   var near = null;
   for (var i = 0; i < list.length; i++) { var c = list[i]; if (!c.resolved && c.time_start != null && Math.abs(c.time_start - S.t) < 0.6) { near = c; break; } }
@@ -369,23 +370,39 @@ function expand() {
   openPeek(src, kind, a.name, { time: S.t, list: [{ url: src, kind: kind, cap: a.name || '', dl: v.url }] });
   el('peek-video').muted = !!el('vid').muted;
 }
-function tick() { if (!S.playing) return; S.t = el('vid').currentTime || 0; renderTime(); requestAnimationFrame(tick); }
+// With Range on, going forward moves the end. Going back to the start or before
+// it starts the range over (3 seconds), so the end is never before the start.
+function moveTo(t) {
+  S.t = t;
+  var r = S.range;
+  if (r && t > r.s) r.e = t;
+  else if (r) { r.s = t; r.e = Math.min(S.dur || t + 3, t + 3); }
+  renderTime();
+}
+function setRange(r) {
+  S.range = r;
+  el('rangeBtn').classList.toggle('on', !!r);
+  el('rangeBtn').setAttribute('aria-pressed', String(!!r));
+  renderTime();
+}
+function tick() { if (!S.playing) return; moveTo(el('vid').currentTime || 0); requestAnimationFrame(tick); }
 function seek(s) {
   s = Math.max(0, Math.min(S.dur || s, Number(s) || 0));
-  S.t = s; try { el('vid').currentTime = s; } catch (e) {}
-  renderTime();
+  try { el('vid').currentTime = s; } catch (e) {}
+  moveTo(s);
 }
 
 function selectAsset(i) {
   if (i === S.ai || !S.assets[i]) return;
   var ta = el('ta');
   // A half-written note belongs to its own cut and moment. A reply goes with its parent note.
-  S.drafts[A().id] = !S.replyTo && ta.value.trim() ? { text: ta.value, t: S.t } : null;
+  S.drafts[A().id] = !S.replyTo && ta.value.trim() ? { text: ta.value, t: S.t, range: S.range } : null;
+  setRange(null);
   S.ai = i; S.replyTo = null; msg('');
   var draft = S.drafts[A().id];
   ta.value = draft ? draft.text : ''; syncCompose();
   renderStrip(); loadMedia();
-  if (draft) seek(draft.t); // before the metadata this is where the video will start
+  if (draft) { seek(draft.t); setRange(draft.range); } // before the metadata this is where the video will start
   renderNotes();
 }
 
@@ -409,8 +426,9 @@ function post() {
   else {
     var args = { asset_id: a.id, body: body };
     if (!el('vid').hidden) {
-      args.time_start = Math.round(S.t * 100) / 100;
-      if (S.range) args.time_end = Math.round(Math.min(S.dur || S.t + 3, S.t + 3) * 100) / 100;
+      var r = S.range;
+      args.time_start = Math.round((r ? r.s : S.t) * 100) / 100;
+      if (r && r.e > r.s) args.time_end = Math.round(r.e * 100) / 100;
     }
     p = call('create_review_comment', args);
   }
@@ -421,7 +439,7 @@ function post() {
       if (S.replyTo && !c.parent_note_id) c.parent_note_id = S.replyTo;
       S.comments[a.id].push(c);
     } else loadComments(a.id, true);
-    el('ta').value = ''; S.replyTo = null;
+    el('ta').value = ''; S.replyTo = null; setRange(null);
     if (S.filter === 'resolved') setFilter('open');
     msg(S.comments[a.id] ? '' : 'Note posted.'); renderNotes(); renderStrip();
   }).catch(function (e) { msg('Note not saved: ' + e.message, true); })
@@ -493,7 +511,7 @@ el('vid').addEventListener('loadedmetadata', function () {
   if (!v.videoWidth && kindOf(version(A())) === 'video') msg(NO_PLAY, true); // video track the browser cannot decode: sound only, black frame
   fitStage(v.videoWidth, v.videoHeight); renderHead(); renderMarkers(); renderTime();
 });
-el('vid').addEventListener('timeupdate', function () { if (!S.playing) return; S.t = el('vid').currentTime || 0; renderTime(); });
+el('vid').addEventListener('timeupdate', function () { if (S.playing) moveTo(el('vid').currentTime || 0); });
 el('vid').addEventListener('ended', function () { setPlaying(false); });
 el('stage').onclick = function () { if (el('vid').hidden) expand(); else setPlaying(!S.playing); };
 el('muteBtn').onclick = function () {
@@ -528,7 +546,7 @@ el('ta').oninput = syncCompose;
 el('ta').onfocus = function () { setPlaying(false); };
 el('ta').onkeydown = function (e) { if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) { e.preventDefault(); post(); } };
 el('tcBtn').onclick = function () { seek(S.t); };
-el('rangeBtn').onclick = function () { S.range = !S.range; el('rangeBtn').classList.toggle('on', S.range); renderTime(); };
+el('rangeBtn').onclick = function () { setRange(S.range ? null : { s: S.t, e: S.t }); moveTo(S.t); };
 el('cancelReply').onclick = function () { S.replyTo = null; syncCompose(); };
 el('post').onclick = post;
 el('list').onclick = function (e) {
