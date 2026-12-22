@@ -68,3 +68,26 @@ test('F067: the balance and the shortfall are readable numbers', () => {
   assert.equal(notice({ balance: 0.7, required: 3.7 }), 'That generation needs 3 more credits.');
   assert.equal(notice({}), 'That generation needs more credits than you have left.');
 });
+
+test('F069: "Upgrade" is offered only on bigger plans', () => {
+  const button = (w, name) => (plan(w, name).match(/Upgrade|Switch to annual|View plan/) || [null])[0];
+  const pro = { current_plan: { key: 'professional-plan', name: 'Professional' } };
+  const month = open(pro);
+  assert.equal(button(month, 'Free'), null, 'a paying user is sold the free plan');
+  assert.equal(button(month, 'Lite'), 'View plan', 'a smaller plan is called an upgrade');
+  assert.match(plan(month, 'Professional'), /Current plan/);
+  assert.equal(button(month, 'Professional'), null);
+  assert.equal(button(month, 'Professional 2x'), 'Upgrade');
+  const year = open(pro, 'year');
+  assert.equal(button(year, 'Lite (Annual)'), 'View plan');
+  assert.equal(button(year, 'Professional (Annual)'), 'Switch to annual');
+  assert.equal(button(year, 'Professional 2x (Annual)'), 'Upgrade');
+  // The other way round, moving to monthly is no upgrade; the year of the organization plan counts per month.
+  const annual = { current_plan: { key: 'professional-plan-2x-annual', name: 'Professional 2x (Annual)' } };
+  assert.equal(button(open(annual), 'Professional 2x'), 'View plan');
+  assert.equal(button(open({ current_plan: { key: 'enterprise-org-annual', name: 'Enterprise Organization (Annual)' } }), 'Enterprise Organization (Monthly)'), 'View plan');
+  // A free user upgrades to anything, and a plan that is not on the list (retired) changes nothing.
+  assert.equal(button(open({ current_plan: { key: 'free-plan', name: 'Free' } }), 'Lite'), 'Upgrade');
+  assert.equal(button(open({ current_plan: { key: 'old-plan', name: 'Old' } }), 'Lite'), 'Upgrade');
+  assert.equal(button(open({ current_plan: null }), 'Lite'), 'Upgrade');
+});

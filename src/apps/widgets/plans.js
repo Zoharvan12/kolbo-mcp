@@ -77,8 +77,22 @@ function isAnnual(p) { return /^(year|annual|yearly)/i.test(String(p.interval ||
 // organization annual plan gets the whole year's credits at once.
 function yearOfCredits(p) { return isAnnual(p) && /(^|[^a-z])org/i.test(p.key + ' ' + p.name); }
 
+function isCurrent(p) {
+  var c = state.current_plan;
+  return !!c && (c.key && p.key ? c.key === p.key : !!c.name && c.name === p.name);
+}
+// What moving to this plan is. By monthly credits: prices mix monthly and yearly
+// totals. '' = no button. A current plan that is not on the list says nothing.
+function planMove(p) {
+  var now = (state.plans || []).filter(isCurrent)[0];
+  var per = function (x) { return x.credits / (yearOfCredits(x) ? 12 : 1); };
+  if (!now || now.credits == null || p.credits == null || per(p) > per(now)) return 'Upgrade';
+  if (p.price != null && !Number(p.price)) return '';
+  return per(p) === per(now) && isAnnual(p) && !isAnnual(now) ? 'Switch to annual' : 'View plan';
+}
+
 function planCard(p, opts) {
-  var current = state.current_plan && ((state.current_plan.key && state.current_plan.key === p.key) || (state.current_plan.name && state.current_plan.name === p.name));
+  var current = isCurrent(p);
   var pricing = '<div class="k-plan-pricing"><span class="k-plan-price">' + esc(money(p.price, p.currency)) + '</span>' +
     (p.original_price != null && p.original_price !== p.price ? '<span class="k-plan-was">' + esc(money(p.original_price, p.currency)) + '</span>' : '') +
     (opts.pack ? '' : '<span class="k-plan-note">/ ' + (isAnnual(p) ? 'year' : 'month') + '</span>') + '</div>';
@@ -88,8 +102,9 @@ function planCard(p, opts) {
     : (opts.pack && p.is_subscriber && p.subscriber_price != null ? '<div class="k-plan-note">Subscriber price applied</div>' : '')
       + (!opts.pack && p.top_up_discount ? '<div class="k-plan-note">Cheaper credit packs included</div>' : '');
   if (opts.lead) note += '<div class="k-plan-note">One-time top-up, no subscription</div>';
-  var primary = opts.pack ? opts.lead : !state.recommended_pack;
-  var cta = current ? '' : '<button class="k-btn ' + (primary ? 'primary' : 'ghost') + '" data-open="' + (opts.pack ? 'pack' : 'plan') + '">' + (opts.pack ? 'Buy pack' : 'Upgrade') + ' ' + ICONS.open + '</button>';
+  var move = opts.pack ? 'Buy pack' : planMove(p);
+  var primary = opts.pack ? opts.lead : !state.recommended_pack && move !== 'View plan';
+  var cta = current || !move ? '' : '<button class="k-btn ' + (primary ? 'primary' : 'ghost') + '" data-open="' + (opts.pack ? 'pack' : 'plan') + '">' + move + ' ' + ICONS.open + '</button>';
   return '<div class="k-plan' + (current ? ' current' : '') + '">' +
     '<div class="k-plan-top"><span class="k-plan-name">' + esc(p.name || p.key || 'Plan') + '</span>' + badge + '</div>' +
     (p.credits != null ? '<div class="k-plan-credits">' + ICONS.sparkle + ' ' + esc(fmtCredits(p.credits)) + ' credits' + (opts.pack ? '' : ' / ' + (yearOfCredits(p) ? 'year' : 'month')) + '</div>' : '') +
