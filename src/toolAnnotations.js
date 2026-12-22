@@ -48,7 +48,7 @@ const READ_ONLY = [
   'get_social_account_quota', 'get_social_automation',
   // Meeting notes: reads of the user's own meetings, transcripts, settings and minutes.
   'list_meetings', 'get_meeting', 'get_meeting_transcript', 'list_upcoming_meetings',
-  'get_notes_settings', 'get_meeting_minutes', 'get_meeting_import',
+  'get_notes_settings', 'get_meeting_minutes', 'get_meeting_import', 'get_meeting_storage', 'list_dropbox_folders',
   // Booking pages: reads of the user's own setup, event types and bookings.
   'get_booking_page', 'check_booking_handle', 'list_booking_event_types', 'list_bookings', 'get_booking',
   'get_booking_event_type', 'get_booking_slots',
@@ -109,6 +109,8 @@ const PRIVATE_WRITE = [
   'set_review_mark', 'set_review_shot_vote',
   // Meeting notes edits and settings; calling again changes them back.
   'update_meeting', 'rename_meeting_speakers', 'update_notes_settings', 'toggle_calendar_meeting',
+  // Saves the same file again.
+  'save_meeting_to_storage',
   // Only makes a link.
   'share_booking_link',
   // Social Planner contact tags stay in Kolbo; nothing reaches the platform.
@@ -239,7 +241,7 @@ const OPEN_WORLD_DESTRUCTIVE = [
 const MEETING_TOOLS = [
   'list_meetings', 'get_meeting', 'get_meeting_transcript', 'list_upcoming_meetings', 'get_notes_settings',
   'get_meeting_minutes', 'ask_meetings', 'draft_from_meeting', 'update_meeting', 'share_meeting', 'unshare_meeting', 'rename_meeting_speakers',
-  'update_notes_settings', 'toggle_calendar_meeting', 'delete_meeting', 'send_notetaker', 'stop_notetaker',
+  'update_notes_settings', 'toggle_calendar_meeting', 'get_meeting_storage', 'save_meeting_to_storage', 'list_dropbox_folders', 'delete_meeting', 'send_notetaker', 'stop_notetaker',
   'create_meeting_from_upload', 'retry_meeting', 'import_meetings', 'get_meeting_import', 'stop_meeting_import',
   'get_booking_page', 'check_booking_handle', 'update_booking_profile', 'update_booking_availability',
   'update_booking_branding', 'list_booking_calendars', 'list_booking_event_types', 'create_booking_event_type',
