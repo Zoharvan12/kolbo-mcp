@@ -389,6 +389,7 @@ function upload(it) {
       it.waits = 0;
       it.status = 'error';
       it.err = (res && res.error) || ('Upload failed (' + xhr.status + ')');
+      it.fatal = xhr.status === 415 || xhr.status === 413; // this type or size is refused every time
       // The server refused the ticket before our own clock ran out: same state
       // as expiry, and its message names one chat app.
       if (xhr.status === 401 && /ticket/i.test(it.err)) { it.status = 'queued'; state.expires_at = 1; }

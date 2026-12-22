@@ -45,3 +45,16 @@ test('R36: finished files can still be used after expiry, only the ways to add m
   await card.click('#btn-use');
   assert.equal(card.names('insertText').length, 1);
 });
+
+test('R37: a type or size the server refuses every time gets no retry', () => {
+  for (const [status, error] of [[415, 'File type not supported: image/svg+xml'], [413, 'File is too large']]) {
+    const card = open();
+    card.drop([file('logo.svg', 1000, 'image/svg+xml'), file('ok.png')]);
+    card.xhrs[0].reply(status, { success: false, error });
+    assert.ok(card.text('rows').includes(error), 'the reason is shown');
+    assert.equal(card.$$('[data-retry]').length, 0, status + ' still offers retry');
+    assert.equal(card.$$('[data-remove]').length, 1);
+    card.xhrs[1].reply(500, { success: false, error: 'Storage is busy' });
+    assert.equal(card.$$('[data-retry]').length, 1, 'a passing fault can still be retried');
+  }
+});
