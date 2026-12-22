@@ -498,8 +498,8 @@ function registerModelTools(server, client, options = {}) {
   // Real, multiplier-adjusted credit spend tagged with the caller's
   // X-Kolbo-Caller-Session-Id (set automatically by the parent process —
   // no need to pass it). Kobi keeps ONE id per install, so the total covers
-  // every chat; `start_date` is the only thing that narrows it. Kobi fills it
-  // with the chat's creation time when the model leaves it out.
+  // every chat; `start_date` is the only thing that narrows it. A host that knows
+  // when the chat began should fill it in when the model leaves it out.
   server.tool(
     'get_session_usage',
     'Credits really charged (not an estimate from base credits) for Kolbo media made by this app on this computer since `start_date`, in all chats. The model usage of the chats themselves is not included. Use when the user asks "how much did I spend?" or before/after a large bulk job. For "what did this chat cost?" pass the time the chat began as `start_date`, and say that media made in other chats since then is in the total too. Returns `covers` (what the total includes; tell the user) + total + per-tool breakdown + per-model breakdown + a recent list. ONLY works when running under Kobi (Kolbo Code) — on the claude.ai connector and other hosts there is no app to scope to; use check_credits there instead.',
