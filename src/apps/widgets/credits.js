@@ -56,6 +56,7 @@ function render(result) {
   el('loading').hidden = true;
   el('error').hidden = !!credits && !result.isError;
   el('balance').hidden = !credits || !!result.isError;
+  el('error').textContent = 'Credit balance unavailable. ' + ((result.isError && resultText(result)) || 'Please check again.');
   if (credits && !result.isError) {
     el('total').textContent = amount(credits.total);
     el('plan').textContent = amount(credits.plan_credits);

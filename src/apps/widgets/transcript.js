@@ -181,7 +181,8 @@ function poll() {
       var st = structured(res) || {};
       var s = st.state || st.phase;
       if ((res && res.isError) || st.success === false || (st.error && !s) || s === 'unknown') {
-        var why = String(st.error || (res && res.isError ? resultText(res) : '')).slice(0, 300);
+        var said = res && res.isError ? (res.content || []).map(function (c) { return c.text || ''; }).join(' ') : '';
+        var why = String(st.error || said).slice(0, 300);
         if (shouldStopChecking(why, st.http_status)) return trackingIssue(checkFailedText(why));
         pollTimer = setTimeout(poll, pollDelay()); return;
       }
