@@ -76,3 +76,35 @@ test('F074: a half-written note stays with its own cut', () => {
   pick(1); pick(0);
   assert.equal(w.node('ta').value, '');
 });
+
+test('F075: notes that could not be loaded are not "0 notes"', async () => {
+  let answer = () => refused('Server is busy');
+  const w = open({ asset: cut('a1') }, { list_review_comments: () => answer() });
+  await flush();
+  assert.doesNotMatch(w.html('chips'), /open note/, 'a failed read counted as zero notes');
+  assert.doesNotMatch(w.html('list'), /No notes yet/);
+  assert.match(text(w.html('list')), /Notes could not be loaded\. Server is busy Try again/);
+  clickOn(w, 'filter', { '[data-f]': { 'data-f': 'all' } }); await flush();
+  assert.equal(calls(w, 'list_review_comments').length, 1, 'redrawing the list must not call the host again');
+  answer = () => ({ structuredContent: { success: true, comments: [{ id: 'n1', body: 'Cut earlier', time_start: 2 }] } });
+  clickOn(w, 'list', { '[data-retry]': {} }); await flush();
+  assert.equal(calls(w, 'list_review_comments').length, 2);
+  assert.match(w.html('list'), /Cut earlier/);
+  assert.match(w.html('chips'), /1 open note</);
+});
+
+test('F075: a note posted while the others are missing does not become the whole list', async () => {
+  let notes = refused('Server is busy');
+  const w = open({ asset: cut('a1') }, {
+    list_review_comments: () => notes,
+    create_review_comment: () => ({ structuredContent: { success: true, comment: { id: 'n2', body: 'Louder', time_start: 0 } } }),
+  });
+  await flush();
+  notes = { structuredContent: { success: true, comments: [{ id: 'n1', body: 'Cut earlier', time_start: 2 }, { id: 'n2', body: 'Louder', time_start: 0 }] } };
+  w.node('ta').value = 'Louder';
+  w.click('post'); await flush();
+  assert.equal(calls(w, 'list_review_comments').length, 2, 'the full list was not read again');
+  assert.match(w.html('list'), /Cut earlier/);
+  assert.match(w.html('chips'), /2 open notes</);
+  assert.equal(w.node('msg').textContent, 'Note posted.');
+});

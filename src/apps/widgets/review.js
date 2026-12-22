@@ -157,7 +157,7 @@ var STATUS = {
 };
 var PALETTE = ['#3b82f6', '#8b5cf6', '#0ea5e9', '#ec4899', '#14b8a6', '#f97316', '#6366f1'];
 var RANGE_ICON = '<svg class="k-ic" viewBox="0 0 24 24" width="1em" height="1em" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 6v12M20 6v12M4 12h16"/></svg>';
-var S = { assets: [], ai: 0, comments: {}, loading: {}, drafts: {}, filter: 'open', range: false, replyTo: null, t: 0, dur: 0, playing: false, busy: false };
+var S = { assets: [], ai: 0, comments: {}, loading: {}, failed: {}, drafts: {}, filter: 'open', range: false, replyTo: null, t: 0, dur: 0, playing: false, busy: false };
 
 el('logo').innerHTML = KOLBO_LOGO + '<span>Kolbo</span>';
 el('rangeBtn').innerHTML = RANGE_ICON + ' Range';
@@ -202,12 +202,13 @@ function call(name, args, ms) {
 
 function loadComments(id, force) {
   if (!id || S.loading[id] || (S.comments[id] && !force)) return;
-  S.loading[id] = true;
+  S.loading[id] = true; S.failed[id] = '';
   call('list_review_comments', { asset_id: id }, 30000).then(function (sc) {
     S.comments[id] = sc.comments || [];
   }).catch(function (e) {
-    S.comments[id] = []; // ponytail: no auto-retry; renderNotes re-calls loadComments, so a failure left unset looped forever
-    if (id === A().id) msg('Could not load notes: ' + (e.code === 'KOLBO_HOST_TIMEOUT' ? 'this app is not answering the card. Open the review in Kolbo to see them.' : e.message), true);
+    // renderNotes shows this with a Try again button and does not load by itself:
+    // every retry is a host tool call, and an automatic one looped forever.
+    S.failed[id] = e.code === 'KOLBO_HOST_TIMEOUT' ? 'This app is not answering the card. Open the review in Kolbo to see them.' : e.message;
   })
     .then(function () { S.loading[id] = false; if (A() && A().id === id) renderNotes(); renderStrip(); });
 }
@@ -296,6 +297,11 @@ function noteHtml(c, replies) {
 function renderNotes() {
   var a = A(); var all = S.comments[a.id];
   renderHead(); renderMarkers();
+  if (!all && S.failed[a.id]) {
+    el('list').innerHTML = '<div class="rv-empty">Notes could not be loaded. ' + esc(S.failed[a.id]) + '</div>' +
+      '<div><button type="button" class="rv-ghost" data-retry="1">' + ICONS.retry + ' Try again</button></div>';
+    window.kolbo.notifySize(); return;
+  }
   if (!all) { el('list').innerHTML = '<div class="k-skel" style="min-height:0;height:60px"></div>'; loadComments(a.id); window.kolbo.notifySize(); return; }
   var byParent = {};
   all.forEach(function (c) { if (c.parent_note_id) (byParent[c.parent_note_id] = byParent[c.parent_note_id] || []).push(c); });
@@ -376,13 +382,14 @@ function post() {
   }
   p.then(function (sc) {
     var c = sc.comment;
-    if (c) {
+    // Without the other notes on hand, one note would pass for the full list.
+    if (c && S.comments[a.id]) {
       if (S.replyTo && !c.parent_note_id) c.parent_note_id = S.replyTo;
-      (S.comments[a.id] = S.comments[a.id] || []).push(c);
+      S.comments[a.id].push(c);
     } else loadComments(a.id, true);
     el('ta').value = ''; S.replyTo = null;
     if (S.filter === 'resolved') setFilter('open');
-    msg(''); renderNotes(); renderStrip();
+    msg(S.comments[a.id] ? '' : 'Note posted.'); renderNotes(); renderStrip();
   }).catch(function (e) { msg('Note not saved: ' + e.message, true); })
     .then(function () { S.busy = false; syncCompose(); });
 }
@@ -464,6 +471,7 @@ el('rangeBtn').onclick = function () { S.range = !S.range; el('rangeBtn').classL
 el('cancelReply').onclick = function () { S.replyTo = null; syncCompose(); };
 el('post').onclick = post;
 el('list').onclick = function (e) {
+  if (e.target.closest('[data-retry]')) { S.failed[A().id] = ''; renderNotes(); return; }
   var s = e.target.closest('[data-seek]'); if (s) { seek(+s.getAttribute('data-seek')); return; }
   var r = e.target.closest('[data-res]'); if (r) { toggleResolve(r.getAttribute('data-res')); return; }
   var rp = e.target.closest('[data-reply]'); if (rp) { S.replyTo = rp.getAttribute('data-reply'); syncCompose(); el('ta').focus(); }
