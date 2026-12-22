@@ -69,6 +69,9 @@ function registerPresetTools(server, client, options = {}) {
           media_type: p.audio_url ? 'audio' : 'image',
           preview_audio: p.audio_url,
           url: p.thumbnail_url || p.thumbnail,
+          // For the agent: hosts that show the card drop the text, and an id works only for its own type.
+          type: p.type,
+          ...(lookup && p.description ? { description: String(p.description).slice(0, 200) } : {}),
           use_hint: 'Use preset "{TITLE}" (preset_id: {ID}) for my next generation — ask me for the prompt.'
         })),
         total,

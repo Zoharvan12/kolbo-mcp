@@ -204,6 +204,10 @@ function registerVisualDnaTools(server, client, options = {}) {
           thumbnail: d.thumbnail_small_url || d.sheet_url || d.thumbnail_url || d.thumbnail,
           url: d.sheet_url || d.thumbnail_url || d.thumbnail,
           media_type: 'image',
+          // For the agent: hosts that show the card drop the text. Whole descriptions are far too long here.
+          folder_id: d.folder_id,
+          has_voice_reference: d.has_voice_reference,
+          description: d.description ? String(d.description).slice(0, 200) : undefined,
           use_hint: 'Use Visual DNA "{TITLE}" (id: {ID}) in my next generation for character/style consistency.'
         })),
         total,

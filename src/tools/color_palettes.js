@@ -69,6 +69,9 @@ function registerColorPaletteTools(server, client, options = {}) {
           // First source image when available, else an SVG strip of the palette itself.
           thumbnail: (Array.isArray(p.source_image_urls) && p.source_image_urls[0]) || paletteStripThumbnail(p.colors),
           media_type: 'image',
+          // For the agent: hosts that show the card drop the text, and an update replaces the whole list.
+          colors: (p.colors || []).map(({ hex, name, role }) => ({ hex, name, role })),
+          is_active: !!p.is_active,
           use_hint: 'Activate Color DNA palette "{TITLE}" (color_palette_id: {ID}) so it grades my generations.'
         })),
         total: result.pagination?.total != null ? result.pagination.total + presets.length : shown.length,

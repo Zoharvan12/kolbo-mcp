@@ -95,6 +95,10 @@ function registerStockLibraryTools(server, client, options = {}) {
             badge: (a.meta && a.meta.owned) ? 'Purchased' : ((a.meta && a.meta.priceCredits) ? a.meta.priceCredits + ' credits' : undefined),
             price_credits: (a.meta && a.meta.priceCredits) || undefined,
             owned: (a.meta && a.meta.owned) || undefined,
+            // For the agent: hosts that show the card drop the text.
+            duration_seconds: a.durationSeconds ?? undefined,
+            width: a.width || undefined,
+            height: a.height || undefined,
             use_hint: (a.meta && a.meta.priceCredits)
               ? 'Costs ' + a.meta.priceCredits + ' credits for this account. Confirm with the user, then: import_stock_asset source="' + a.source + '" id="' + a.sourceId + '" ("{TITLE}")'
               : 'Import this stock asset into my media library: import_stock_asset source="' + a.source + '" id="' + a.sourceId + '" ("{TITLE}")'
