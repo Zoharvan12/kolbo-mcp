@@ -926,8 +926,14 @@ async function outputCount(p) {
 
 async function uiGenerating(p) {
   // No ETAs anywhere â€” just a spinner until the poll flips to completed.
-  const chip = await modelChipFields(p.client, p.model, p.settings && p.settings.mode);
-  const settings = await decorateSettings(p.client, p.settings || {});
+  // The lookups are independent: together they take as long as the slowest one.
+  const [chip, settings, count, visual_dnas, moodboards] = await Promise.all([
+    modelChipFields(p.client, p.model, p.settings && p.settings.mode),
+    decorateSettings(p.client, p.settings || {}),
+    outputCount(p),
+    resolveVisualDnas(p.client, p.settings && p.settings.visual_dna_ids),
+    resolveMoodboards(p.client, moodboardIds(p.settings)),
+  ]);
   const structured = {
     phase: 'generating',
     widget: 'generation',
@@ -942,10 +948,10 @@ async function uiGenerating(p) {
     ...chip,
     ...(p.voice ? { voice_name: p.voice.name, voice_thumbnail: p.voice.thumbnail } : {}),
     prompt: p.prompt,
-    count: await outputCount(p),
+    count,
     settings,
-    visual_dnas: await resolveVisualDnas(p.client, settings.visual_dna_ids),
-    moodboards: await resolveMoodboards(p.client, moodboardIds(settings)),
+    visual_dnas,
+    moodboards,
     // `reference_image` is retained for older widget builds. New widgets render
     // every browser-loadable image supplied to the generation.
     ...mediaRefs(p),
@@ -1113,13 +1119,18 @@ function playbackFor(kept, urls, copies) {
 }
 
 async function uiCompleted(p, textPayload, extraContent) {
-  const chip = await modelChipFields(p.client, p.model, p.settings && p.settings.mode);
-  const settings = p.settings ? await decorateSettings(p.client, p.settings) : undefined;
   const urls = preferOwnedUrls(p.urls);
   const playback = playbackFor(urls, p.urls, p.playback_urls);
-  const moodboards = await resolveMoodboards(p.client, moodboardIds(settings));
   // A status answer names no count: say how many came back (3D urls are formats of one model).
   const returned = p.count == null && p.kind !== '3d' && Array.isArray(urls) ? urls.length : 0;
+  const dnaIds = p.settings && p.settings.visual_dna_ids;
+  const [chip, settings, count, visual_dnas, moodboards] = await Promise.all([
+    modelChipFields(p.client, p.model, p.settings && p.settings.mode),
+    p.settings ? decorateSettings(p.client, p.settings) : undefined,
+    returned || outputCount(p),
+    Array.isArray(p.visual_dnas) ? p.visual_dnas : Array.isArray(dnaIds) ? resolveVisualDnas(p.client, dnaIds) : undefined,
+    resolveMoodboards(p.client, moodboardIds(p.settings)),
+  ]);
   const structured = {
     phase: 'completed',
     widget: 'generation',
@@ -1127,17 +1138,13 @@ async function uiCompleted(p, textPayload, extraContent) {
     tool: p.tool,
     ...chip,
     prompt: p.prompt,
-    count: returned || await outputCount(p),
+    count,
     // Omitted entirely when the caller has none. A live generation card merges
     // an incoming status payload over its own state, so an empty-but-present
     // `settings` wiped the resolution / aspect / DNA chips off the finished
     // card. Every reader already does `sc.settings || {}`.
     ...(settings ? { settings } : {}),
-    ...(Array.isArray(p.visual_dnas)
-      ? { visual_dnas: p.visual_dnas }
-      : Array.isArray(settings?.visual_dna_ids)
-        ? { visual_dnas: await resolveVisualDnas(p.client, settings.visual_dna_ids) }
-        : {}),
+    ...(visual_dnas ? { visual_dnas } : {}),
     ...(moodboards.length ? { moodboards } : {}),
     ...mediaRefs(p),
     urls,
