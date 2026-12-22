@@ -16,16 +16,20 @@ function blurb(text) {
 // A project with no manual cover shows a mosaic of its latest images in the web app,
 // but the project list API sends nothing for it. Fetch up to 4 recent image urls for
 // the first few visible projects, cached, failures ignored: a missing mosaic falls back
-// to the letter monogram exactly as before.
+// to the letter monogram exactly as before. The project list waits for these, so each
+// lookup gets a short limit; one that runs out is not cached and is tried again next time.
 const _mosaicCache = new Map();
 const MOSAIC_TTL = 5 * 60 * 1000;
+const MOSAIC_TIMEOUT_MS = 1500;
+const MOSAIC_CACHE_MAX = 500;
 const MOSAIC_MAX_PROJECTS = 12;
 async function projectMosaic(client, projectId) {
   const hit = _mosaicCache.get(projectId);
   if (hit && Date.now() - hit.t < MOSAIC_TTL) return hit.urls;
   try {
-    const res = await client.get(`/v1/media?project_id=${encodeURIComponent(projectId)}&type=image&page_size=4`);
+    const res = await client.get(`/v1/media?project_id=${encodeURIComponent(projectId)}&type=image&page_size=4`, { timeoutMs: MOSAIC_TIMEOUT_MS });
     const urls = (res.media || res.items || []).map((m) => m.thumbnail_url || m.url).filter(Boolean).slice(0, 4);
+    if (_mosaicCache.size >= MOSAIC_CACHE_MAX) _mosaicCache.delete(_mosaicCache.keys().next().value);
     _mosaicCache.set(projectId, { t: Date.now(), urls });
     return urls;
   } catch {
