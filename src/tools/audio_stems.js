@@ -33,8 +33,8 @@ async function postStems(client, reqPath, body) {
   try {
     return await client.post(reqPath, body, { timeoutMs: STEMS_TIMEOUT_MS });
   } catch (err) {
-    // TypeError = fetch() itself failed. No `data` = the body was not the API's JSON.
-    const lost = err.name === 'TypeError' || err.code === 'REQUEST_TIMEOUT'
+    // mayHaveStarted = the connection dropped after the request left. No `data` = the body was not the API's JSON.
+    const lost = err.mayHaveStarted || err.code === 'REQUEST_TIMEOUT'
       || (!err.data && (err.status >= 500 || err.status === 200));
     if (lost) {
       err.message = 'No answer arrived in time. The job may still finish on the server and be charged. '

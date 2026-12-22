@@ -79,13 +79,15 @@ class KolboApiError extends Error {
 const NEVER_SENT = new Set(['ECONNREFUSED', 'ENOTFOUND', 'EAI_AGAIN', 'UND_ERR_CONNECT_TIMEOUT']);
 function networkError(err, url, method) {
   if (err.name === 'TypeError' && err.message !== 'fetch failed') return err; // a bad address or key, not the network
-  const maybeStarted = method === 'POST' && !NEVER_SENT.has(err.cause?.code)
+  const mayHaveStarted = method === 'POST' && !NEVER_SENT.has(err.cause?.code);
+  const maybeStarted = mayHaveStarted
     ? ' If this was a generation, check get_generation_status or list_media before trying again; it may have started.' : '';
   const error = new KolboApiError(
     `Could not reach Kolbo at ${new URL(url).host}. Check the internet connection, VPN or firewall.${maybeStarted}`,
     { code: 'NETWORK_ERROR', status: 0 }
   );
   error.cause = err;
+  error.mayHaveStarted = mayHaveStarted; // paid tools that answer inline warn about the charge on this
   return error;
 }
 

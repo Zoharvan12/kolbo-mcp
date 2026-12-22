@@ -4,6 +4,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { realServer } = require('./support/real-server');
+const KolboClient = require('../src/client');
 
 const TOOLS = [
   ['separate_audio_stems', '/v1/audio/separate'],
@@ -33,7 +34,10 @@ for (const [name, path] of TOOLS) {
   test(`${name}: a real failure from the server stays as it is`, async (t) => {
     const refused = realServer(t, { [`POST ${path}`]: { status: 500, body: { success: false, error: 'Could not separate this file' } } });
     await assert.rejects(refused.call(name, byUrl), (err) => err.message === 'Could not separate this file');
-    const signedOut = realServer(t, { [`POST ${path}`]: () => { throw new Error('Sign in to Kolbo to continue. [KOLBO_AUTH_MISSING]'); } });
+    const offline = realServer(t, { [`POST ${path}`]: () => { throw Object.assign(new TypeError('fetch failed'), { cause: { code: 'ENOTFOUND' } }); } });
+    await assert.rejects(offline.call(name, byUrl), (err) => /Could not reach Kolbo/.test(err.message) && !/charged/.test(err.message));
+    const signedOut = realServer(t, {});
+    t.mock.method(KolboClient.prototype, 'post', async () => { throw new Error('Sign in to Kolbo to continue. [KOLBO_AUTH_MISSING]'); });
     await assert.rejects(signedOut.call(name, byUrl), /^Error: Sign in to Kolbo to continue\. \[KOLBO_AUTH_MISSING\]$/);
   });
 

@@ -69,7 +69,7 @@ test('an uncertain start names the key to retry with; a clear refusal does not',
   });
   const dropped = realServer(t, { [`POST ${RUNS}`]: () => { throw new TypeError('fetch failed'); } });
   await assert.rejects(dropped.call('run_trend', args), (err) => err.message.includes(dropped.calls[0].body.idempotency_key));
-  const refusals = [{ status: 400, body: { error: 'Photo is missing' } }, () => { throw new Error('Sign in to Kolbo to continue. [KOLBO_AUTH_MISSING]'); }];
+  const refusals = [{ status: 400, body: { error: 'Photo is missing' } }, () => { throw Object.assign(new TypeError('fetch failed'), { cause: { code: 'ENOTFOUND' } }); }];
   for (const refusal of refusals) {
     const refused = realServer(t, { [`POST ${RUNS}`]: refusal });
     await assert.rejects(refused.call('run_trend', args), (err) => {
