@@ -680,7 +680,7 @@ function registerGenerateTools(server, client, options = {}) {
       if (wait) {
         try {
           status = await pollUntilDone(client, generation_id, {
-            interval: 15000,
+            interval: 5000,
             timeout: wait_seconds ? Math.min(wait_seconds * 1000, WAIT_WINDOW_MS) : WAIT_WINDOW_MS,
             statusUrl
           });
@@ -1704,11 +1704,10 @@ function registerGenerateTools(server, client, options = {}) {
         const statusUrl = `/v1/generate/${encodeURIComponent(id)}/status?include=request`;
         try {
           if (wait) {
-            // Widgets use this long-wait path. A 15s API check cadence keeps
-            // completion responsive without multiplying backend traffic for
-            // every card left open in a host conversation. The window itself is
+            // Only the assistant waits here (cards poll with wait:false), so check
+            // often enough that a finished job is told at once. The window itself is
             // bounded by the transport — see WAIT_WINDOW_MS above.
-            const result = await pollUntilDone(client, id, { interval: 15000, timeout: windowMs, statusUrl });
+            const result = await pollUntilDone(client, id, { interval: 5000, timeout: windowMs, statusUrl });
             return { generation_id: id, ...result };
           }
           const result = await client.get(statusUrl);
