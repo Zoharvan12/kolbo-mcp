@@ -143,6 +143,12 @@ function openExternalUploader() {
   window.kolbo.notifySize();
 }
 
+// The one status line under the file list. An empty text hides it.
+function showNotice(html) {
+  el('notice').style.display = html ? '' : 'none';
+  el('notice').innerHTML = html;
+}
+
 function boot(sc) {
   if (!sc || sc.widget !== 'upload') return;
   state = sc;
@@ -254,8 +260,9 @@ function addFiles(list) {
   if (!list || !state) return;
   if (expired()) return showExpired();
   var maxFiles = state.max_files || 20;
+  var skipped = 0;
   for (var i = 0; i < list.length; i++) {
-    if (items.length >= maxFiles) break;
+    if (items.length >= maxFiles) { skipped++; continue; }
     var f = list[i];
     var kind = classify(f);
     var it = { file: f, kind: kind, status: 'queued', pct: 0, url: null, err: null, id: nextItemId++, thumb: null };
@@ -269,6 +276,7 @@ function addFiles(list) {
     }
     items.push(it);
   }
+  showNotice(skipped ? ICONS.warn + ' Only ' + maxFiles + ' file' + (maxFiles === 1 ? '' : 's') + ' per upload. ' + skipped + (skipped === 1 ? ' was' : ' were') + ' not added.' : '');
   render();
   pump();
 }
