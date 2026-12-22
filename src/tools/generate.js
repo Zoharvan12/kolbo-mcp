@@ -96,13 +96,19 @@ async function submitBatch(rawItems, submitOne) {
       ? { input: it, label: String(it.prompt || '').trim() }
       : { input: String(it).trim(), label: String(it).trim() }))
     .filter((x) => x.label);
+  if (!items.length) throw new Error('All prompts are empty: write what each one should show.');
   const settled = await Promise.allSettled(items.map((x) => submitOne(x.input)));
   const ok = [], failed = [];
   settled.forEach((s, i) => {
     if (s.status === 'fulfilled' && s.value && s.value.generation_id) ok.push({ prompt: items[i].label, gen: s.value });
     else failed.push({ prompt: items[i].label, error: (s.reason && s.reason.message) || 'submit failed' });
   });
-  if (!ok.length) throw new Error(`All ${items.length} batch submissions failed: ${failed[0].error}`);
+  if (!ok.length) {
+    // The code and data open the top-up card (insufficientCreditsResult), as for a single request.
+    const reasons = settled.map((s) => s.reason).filter(Boolean);
+    const { message = failed[0].error, code, status, data } = reasons.find((r) => r.code === 'INSUFFICIENT_CREDITS') || reasons[0] || {};
+    throw Object.assign(new Error(`All ${items.length} batch submissions failed: ${message}`), { code, status, data });
+  }
   return { ok, failed, ids: ok.map((o) => o.gen.generation_id) };
 }
 
