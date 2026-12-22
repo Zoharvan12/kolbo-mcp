@@ -112,9 +112,12 @@ body {
   user-select: text; -webkit-user-select: text; cursor: text; }
 .k-prompt.expanded { -webkit-line-clamp: unset; white-space: pre-wrap; }
 .k-text-tools { display: flex; gap: 2px; justify-content: flex-end; margin: -2px 0 6px; }
-/* The prompt's Copy / Expand sit on the prompt's own line, not a row of their own. */
-#prompt { padding-right: 132px; }
+/* The prompt's Copy / Expand sit on the prompt's own line, not a row of their own, at the end of
+   the text: on the right, for Hebrew and Arabic on the left. 152px is Copy and Collapse on a phone. */
+#prompt { padding-right: 152px; }
 #prompt + .k-text-tools { margin: -24px 0 8px; }
+#prompt:dir(rtl) { padding-right: 0; padding-left: 152px; }
+#prompt:dir(rtl) + .k-text-tools { justify-content: flex-start; }
 .k-text-btn {
   display: inline-flex; align-items: center; gap: 4px;
   padding: 3px 8px; border: 0; border-radius: 8px;
