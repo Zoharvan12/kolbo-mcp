@@ -929,7 +929,11 @@ function paintGenerating(sc) {
 /* ---------- silent host ----------
    Claude's desktop app often accepts a card's tools/call and never answers it. Say so
    instead of spinning for hours; polling goes on, and any answer brings the card back. */
-var SILENT_HOST_MS = 30000, hostSilent = false;
+var SILENT_HOST_MS = 30000, hostSilent = false, silentTimer = null;
+function watchForSilence(sc) {
+  clearTimeout(silentTimer);
+  silentTimer = setTimeout(function () { showSilentHost(sc); }, SILENT_HOST_MS);
+}
 function showSilentHost(sc) {
   if (cancelRequested || !state || state.phase === 'completed' || state.phase === 'failed') return;
   hostSilent = true;
@@ -1001,7 +1005,7 @@ function stopNow(sc, spec) {
     ? Promise.all(spec.batch.map(function (id) {
         return window.kolbo.callTool('cancel_generation', { generation_id: id }, SILENT_HOST_MS)
           .then(function (r) { return structured(r) || {}; })
-          .catch(function () { return {}; });
+          .catch(function (e) { return { silent: noAnswer(e) }; });
       })).then(function (sts) {
         var refund = 0;
         sts.forEach(function (s) { if (s.credits_refunded) refund += s.credits_refunded; });
@@ -1012,6 +1016,7 @@ function stopNow(sc, spec) {
           return s.cancelled !== true && !(cell && cell.getAttribute('data-done'));
         });
         return {
+          silent: sts.every(function (s) { return s.silent; }),
           kept: kept.length,
           reason: kept.map(function (s) { return s.reason; }).filter(Boolean)[0],
           cancelled: gone.length > 0,
@@ -1024,7 +1029,7 @@ function stopNow(sc, spec) {
       if (!st || st.cancelled !== true) {
         // Empty host ack used to land here as {} and the card painted
         // cancelled while the job kept running. Only an explicit cancel counts.
-        return resumeAfterStop(sc, 'Could not stop it', (st || {}).reason);
+        return resumeAfterStop(sc, 'Could not stop it', (st || {}).reason, (st || {}).silent);
       }
       if (st.some) {
         tellModel('The user cancelled ' + st.some.join(', ') + '.' + (st.credits_refunded ? ' ' + st.credits_refunded + ' credits refunded.' : '') +
@@ -1035,16 +1040,20 @@ function stopNow(sc, spec) {
       return window.kolbo.callTool(sc.poll_tool, { generation_id: sc.generation_id, wait: false }, SILENT_HOST_MS)
         .then(function (r) { return structured(r) || {}; }, function () { return {}; })
         .then(function (now) { renderStopped(sc, now, st.credits_refunded); });
-  }).catch(function () { resumeAfterStop(sc, 'Could not stop it'); });
+  }).catch(function (e) { resumeAfterStop(sc, 'Could not stop it', '', noAnswer(e)); });
 }
-// Nothing was cancelled. A status read still in flight after the whole stop attempt
-// means the host is not answering; its own reply, if any, resumes the polling.
-function resumeAfterStop(sc, what, why) {
+function noAnswer(e) { return !!e && e.code === 'KOLBO_HOST_TIMEOUT'; }
+// Nothing was cancelled. silent: the app did not answer the Stop, so a status read that is
+// still open will not be answered either. After an answer that read gets its own time again;
+// its reply resumes the polling and leaves the reason on the card.
+function resumeAfterStop(sc, what, why, silent) {
   cancelRequested = false;
   why = plainReason(why);
   renderStopButton(sc, what && (why ? what + ': ' + why : what + '. It may still be running.'));
   window.kolbo.notifySize();
-  if (pollInFlight) showSilentHost(sc); else schedulePoll(sc);
+  if (!pollInFlight) schedulePoll(sc);
+  else if (silent) showSilentHost(sc);
+  else watchForSilence(sc);
 }
 
 // found: a status check said so. A card that never saw the job run is an old one that was
@@ -1181,14 +1190,13 @@ function poll(sc) {
     delete args.generation_ids;
   }
   pollInFlight = true;
-  var answered = false;
-  var silentTimer = setTimeout(function () { if (!answered) showSilentHost(sc); }, SILENT_HOST_MS);
+  watchForSilence(sc);
   // A result may only choose between the two status reads. It names a tool that runs with
   // no click, so any other name (delete_media, transfer_project) must not reach the app.
   var tool = sc.poll_tool === 'get_creative_director_status' ? sc.poll_tool : 'get_generation_status';
   window.kolbo.callTool(tool, args).then(function (res) {
     pollInFlight = false;
-    answered = true; clearTimeout(silentTimer);
+    clearTimeout(silentTimer);
     hostAnswered(sc);
     if (cancelRequested || (state && (state.phase === 'completed' || state.phase === 'failed'))) return;
     var st = structured(res) || {};
@@ -1262,7 +1270,7 @@ function poll(sc) {
     }
   }).catch(function (error) {
     pollInFlight = false;
-    answered = true; clearTimeout(silentTimer);
+    clearTimeout(silentTimer);
     if (cancelRequested || (state && (state.phase === 'completed' || state.phase === 'failed'))) return;
     if (++pollErrors >= MAX_POLL_ERRORS) return renderTrackingIssue('Tracking paused after repeated connection errors. The generation may still be running.');
     schedulePoll(sc);
