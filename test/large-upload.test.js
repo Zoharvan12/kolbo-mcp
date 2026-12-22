@@ -84,24 +84,28 @@ test('upload_media never puts a private recording in the public library', async 
   assert.equal(calls.length, 0);
 });
 
-/** upload_media of a small local file; storage takes every part, then `fail(step)` may throw at "status" or "complete". */
-async function uploadFailing(t, fail) {
+/** upload_media of a small local file; storage takes every part except `lost`, then `fail(step)` may throw at "status" or "complete". */
+async function uploadFailing(t, fail, lost = []) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'kolbo-large-'));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   const file = path.join(dir, 'clip.mp4');
   fs.writeFileSync(file, 'x'.repeat(10));
   let stored = 0;
-  t.mock.method(https, 'request', (options, onResponse) => new Writable({
-    write(chunk, _enc, done) { stored += chunk.length; done(); },
-    final(done) { done(); onResponse(Object.assign(Readable.from([]), { statusCode: 200 })); },
-  }));
+  t.mock.method(global, 'setTimeout', (fn) => setImmediate(fn)); // no waiting between part retries
+  t.mock.method(https, 'request', (options, onResponse) => {
+    const ok = !lost.some(n => options.path.startsWith(`/p${n}?`));
+    return new Writable({
+      write(chunk, _enc, done) { if (ok) stored += chunk.length; done(); },
+      final(done) { done(); onResponse(Object.assign(Readable.from([]), { statusCode: ok ? 200 : 503 })); },
+    });
+  });
   const { tools, calls } = harness((method, url) => {
     if (url === '/v1/uploads/large') return { data: { upload_id: 'u9', purpose: 'video-tool', part_size: 6, part_count: 2, parts: parts(2) } };
     fail(method === 'get' ? 'status' : 'complete');
     return { data: { upload_id: 'u9', status: 'uploading', missing_parts: [], parts: [] } };
   });
   const err = await tools.get('upload_media').handler({ source: file, purpose: 'video-tool' }).then(() => assert.fail('must reject'), e => e);
-  assert.equal(stored, 10, 'every byte was sent before the failure');
+  if (!lost.length) assert.equal(stored, 10, 'every byte was sent before the failure');
   assert.equal(calls.filter(c => c.args[0] === '/v1/uploads/large').length, 1);
   return err;
 }
@@ -112,14 +116,14 @@ test('a large upload that fails after the bytes were sent says how to finish it'
       if (at === step) throw new KolboApiError('Upload storage error. Retry in a moment. [UPLOAD_FAILED]', { code: 'UPLOAD_FAILED', status: 500, data: { code: 'UPLOAD_FAILED' } });
     });
     assert.match(err.message, /^Upload storage error/);
-    assert.match(err.message, /finish_large_upload \{ upload_id: "u9", action: "complete" \}.*do not upload the file again/);
+    assert.match(err.message, /Do not send the whole file again yet\. Call finish_large_upload \{ upload_id: "u9", action: "status" \}/);
     assert.deepEqual([err.code, err.status, err.data], ['UPLOAD_FAILED', 500, { code: 'UPLOAD_FAILED', upload_id: 'u9' }]);
   }
 });
 
 test('a lost connection at the last step keeps the upload id too', async (t) => {
   const err = await uploadFailing(t, (at) => { if (at === 'complete') throw new TypeError('fetch failed'); });
-  assert.match(err.message, /fetch failed.*upload_id: "u9"/);
+  assert.match(err.message, /^fetch failed\n.*upload_id: "u9"/);
   assert.equal(err.data.upload_id, 'u9');
 });
 
@@ -128,6 +132,31 @@ test('missing parts point at the part URLs, not at a full upload', async (t) => 
     if (at === 'complete') throw new KolboApiError('1 part(s) not uploaded yet [UPLOAD_INCOMPLETE]', { code: 'UPLOAD_INCOMPLETE', status: 409 });
   });
   assert.match(err.message, /upload_id: "u9", action: "status"/);
+  assert.match(err.message, /missing_parts: PUT only those parts.*\[\(n-1\)\*part_size, n\*part_size\)/);
+  assert.match(err.message, /cannot PUT parts yourself, or it keeps answering UPLOAD_FAILED, call action "cancel" and upload the file again/);
+});
+
+test('a connection lost while parts are still missing never claims the file is stored', async (t) => {
+  const err = await uploadFailing(t, () => { throw new TypeError('fetch failed'); }, [1, 2]);
+  assert.match(err.message, /upload_id: "u9", action: "status"/);
+  assert.doesNotMatch(err.message, /bytes are kept/);
+});
+
+test('full Review storage: the server may have kept the parts or deleted the file, so status decides', async (t) => {
+  const err = await uploadFailing(t, (at) => {
+    if (at === 'complete') throw new KolboApiError("The owner's Kolbo Review storage is full [REVIEW_STORAGE_LIMIT]", { code: 'REVIEW_STORAGE_LIMIT', status: 413 });
+  });
+  assert.match(err.message, /storage is full.*\nOnce there is Review storage space, call finish_large_upload \{ upload_id: "u9", action: "status" \}/);
+  assert.match(err.message, /"aborted": the file is gone, upload it again/);
+  assert.equal(err.code, 'REVIEW_STORAGE_LIMIT');
+});
+
+test('a timeout at the last step says to wait for this upload, not to poll a generation', async (t) => {
+  const err = await uploadFailing(t, (at) => {
+    if (at === 'complete') throw new KolboApiError('Request timed out after 120s. Poll get_generation_status before retrying. Raise KOLBO_HTTP_TIMEOUT_MS', { code: 'REQUEST_TIMEOUT', status: 504 });
+  });
+  assert.doesNotMatch(err.message, /get_generation_status|KOLBO_HTTP_TIMEOUT_MS/);
+  assert.match(err.message, /still answers "uploading", wait a minute and call it again/);
 });
 
 test('an upload the server dropped is never offered as finishable', async (t) => {
