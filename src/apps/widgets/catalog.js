@@ -52,7 +52,7 @@ function boot(sc) {
     return true;
   }
   var models = sc.groups[group].models;
-  el('stage').innerHTML = (sc.groups.length > 1
+  redraw(el('stage'), (sc.groups.length > 1
     ? '<div class="k-chips">' + sc.groups.map(function (g, gi) {
         return '<button class="k-chip' + (gi === group ? ' brand' : '') + '" data-g="' + gi + '" aria-pressed="' + (gi === group) +
           '" style="padding:6px 12px;font-family:inherit;cursor:pointer">' + esc(g.name) + '</button>';
@@ -67,7 +67,7 @@ function boot(sc) {
         '<div style="display:flex;gap:4px;flex:none">' + (m.chips || []).slice(0, 3).map(function (c) {
           return '<span class="k-chip" style="padding:2px 7px;font-size:10px">' + esc(c) + '</span>';
         }).join('') + '</div></div>';
-    }).join('');
+    }).join(''));
   Array.prototype.forEach.call(document.querySelectorAll('[data-g]'), function (b) {
     b.onclick = function () { group = +b.getAttribute('data-g'); boot(state); };
   });

@@ -80,7 +80,7 @@ function render() {
   }
   if (page > pageCount() - 1) page = pageCount() - 1;
   var h = state.items.slice(page * PAGE, page * PAGE + PAGE).map(itemHTML).join('') + '<div id="pager">' + pagerHTML() + '</div>';
-  el('stage').innerHTML = h;
+  redraw(el('stage'), h);
   el('stage').classList.remove('k-empty');
   wire();
   window.kolbo.notifySize();
@@ -89,7 +89,7 @@ function render() {
 function pagerHTML() {
   var n = pageCount();
   var more = hasMore();
-  var wait = loading && page >= n - 1;
+  var wait = loading && page >= n - 1; // Next only looks disabled then: a disabled button loses the focus
   if (n <= 1 && !more) return '';
   var mid;
   if (n <= 8) {
@@ -105,14 +105,14 @@ function pagerHTML() {
   return '<div class="k-pager">' +
     '<button class="k-pager-btn" id="page-prev" aria-label="Previous"' + (page === 0 ? ' disabled' : '') + '>' + ICONS.chevronLeft + '</button>' +
     mid +
-    '<button class="k-pager-btn" id="page-next" aria-label="Next"' + (wait || (page >= n - 1 && !more) ? ' disabled' : '') + '>' +
+    '<button class="k-pager-btn" id="page-next" aria-label="Next"' + (wait ? ' aria-disabled="true"' : page >= n - 1 && !more ? ' disabled' : '') + '>' +
       (wait ? '<span class="k-spin"></span>' : ICONS.chevronRight) + '</button>' +
     '</div>' +
     (loadError ? '<div role="status" style="margin-top:8px;text-align:center;font-size:12px;color:var(--error-text)">Could not load more. Try again.</div>' : '');
 }
 
 function drawPager() {
-  el('pager').innerHTML = pagerHTML();
+  redraw(el('pager'), pagerHTML());
   wirePager();
   window.kolbo.notifySize();
 }

@@ -247,11 +247,12 @@ function renderPager() {
   var total = Math.max(S.assets.length, more && S.paging.pagination ? S.paging.pagination.total : 0);
   var last = (S.page + 1) * STRIP >= S.assets.length && !more;
   el('stripPager').hidden = S.assets.length <= STRIP && !more;
-  el('stripPager').innerHTML =
+  var wait = S.fetching && (S.page + 1) * STRIP >= S.assets.length; // it only looks disabled then: a disabled button loses the focus
+  redraw(el('stripPager'),
     '<button type="button" class="k-pager-btn" id="page-prev" aria-label="Previous cuts"' + (S.page ? '' : ' disabled') + '>' + ICONS.chevronLeft + '</button>' +
     '<span class="k-pager-label">' + (S.page + 1) + ' / ' + Math.ceil(total / STRIP) + '</span>' +
-    '<button type="button" class="k-pager-btn" id="page-next" aria-label="Next cuts"' + (last || S.fetching ? ' disabled' : '') + '>' +
-    (S.fetching ? '<span class="k-spin"></span>' : ICONS.chevronRight) + '</button>';
+    '<button type="button" class="k-pager-btn" id="page-next" aria-label="Next cuts"' + (wait ? ' aria-disabled="true"' : last ? ' disabled' : '') + '>' +
+    (wait ? '<span class="k-spin"></span>' : ICONS.chevronRight) + '</button>');
   el('page-prev').onclick = function () { if (S.page) { S.page--; renderStrip(); } };
   el('page-next').onclick = function () {
     if ((S.page + 1) * STRIP < S.assets.length) { S.page++; renderStrip(); } else if (more && !S.fetching) loadCuts(more);
@@ -275,14 +276,14 @@ function renderStrip() {
   strip.hidden = S.assets.length < 2;
   renderPager();
   if (strip.hidden) return;
-  strip.innerHTML = S.assets.slice(S.page * STRIP, (S.page + 1) * STRIP).map(function (a, k) {
+  redraw(strip, S.assets.slice(S.page * STRIP, (S.page + 1) * STRIP).map(function (a, k) {
     var i = S.page * STRIP + k; var v = version(a); var st = STATUS[a.review_status] || STATUS.in_progress; var n = openCount(a.id);
     var thumb = v.thumbnail_url || a.cover_url || (kindOf(v) === 'image' ? v.url : '');
     return '<button type="button" class="rv-thumb' + (i === S.ai ? ' on' : '') + '" data-i="' + i + '" title="' + esc(a.name) + '">' +
       '<span class="rv-sw">' + (thumb ? '<img src="' + esc(thumb) + '" alt="">' : '') +
       '<span class="rv-dot" style="background:' + st[1] + '"></span>' + (n ? '<span class="rv-n">' + n + '</span>' : '') + '</span>' +
       '<span class="rv-name" dir="auto">' + esc(a.name) + '</span></button>';
-  }).join('');
+  }).join(''));
 }
 
 function renderHead() {
@@ -368,8 +369,10 @@ function renderNotes() {
   all.forEach(function (c) { if (c.parent_note_id) (byParent[c.parent_note_id] = byParent[c.parent_note_id] || []).push(c); });
   var top = topNotes(all).filter(function (c) { return S.filter === 'all' || (S.filter === 'resolved' ? c.resolved : !c.resolved); });
   top.sort(function (x, y) { return (x.time_start == null ? 1e9 : x.time_start) - (y.time_start == null ? 1e9 : y.time_start); });
-  el('list').innerHTML = top.length ? top.map(function (c) { return noteHtml(c, byParent[c.id] || []); }).join('')
-    : '<div class="rv-empty">' + (S.filter === 'resolved' ? 'No resolved notes.' : (S.filter === 'open' && all.length ? 'All notes resolved.' : 'No notes yet. Pause on a moment and leave one.')) + '</div>';
+  // A resolved note can leave the list. The focus goes to the next note's Reply, not to its
+  // Resolve: Enter held down would then close one note after the other.
+  redraw(el('list'), top.length ? top.map(function (c) { return noteHtml(c, byParent[c.id] || []); }).join('')
+    : '<div class="rv-empty">' + (S.filter === 'resolved' ? 'No resolved notes.' : (S.filter === 'open' && all.length ? 'All notes resolved.' : 'No notes yet. Pause on a moment and leave one.')) + '</div>', '[data-reply]');
   renderTime();
   window.kolbo.notifySize();
 }

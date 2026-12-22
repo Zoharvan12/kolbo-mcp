@@ -90,6 +90,23 @@ function esc(s) {
   });
 }
 function el(id) { return document.getElementById(id); }
+// Fill a box again. That removes the button that has the keyboard focus, and the next Tab would
+// start at the top of the card, so the focus goes to the same button in the new drawing. An arrow
+// at its end gives it to the other arrow. If the button is gone and instead is given, the element
+// of that kind that now has its place gets it. Nothing is taken from the chat around the card.
+function redraw(box, html, instead) {
+  var was = document.activeElement;
+  if (!was || !box.contains(was) || (document.hasFocus && !document.hasFocus())) was = null;
+  var key = was && ['id', 'data-page', 'data-i', 'data-g', 'data-res', 'data-reply'].filter(function (k) { return was.getAttribute(k); })[0];
+  var same = key && '[' + key + '=' + JSON.stringify(was.getAttribute(key)) + ']';
+  var place = key ? Array.prototype.indexOf.call(box.querySelectorAll('[' + key + ']'), was) : -1;
+  box.innerHTML = html;
+  if (!key) return;
+  var now = box.querySelector(same);
+  if (!now && instead) { var all = box.querySelectorAll(instead); now = all[Math.min(place, all.length - 1)]; }
+  if (now && now.disabled) now = box.querySelector(now.id === 'page-next' ? '#page-prev' : '#page-next');
+  if (now && !now.disabled) now.focus({ preventScroll: true });
+}
 // Force-download via the api.kolbo.ai proxy (CDN files open inline otherwise —
 // browsers display images/videos instead of saving them). The proxy serves Kolbo
 // hosts only (kolbo-api mcpConnector/download.js, same list): any other file,
