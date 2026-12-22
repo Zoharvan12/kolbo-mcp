@@ -23,13 +23,15 @@ const KOLBO_CSS = `
   --border-strong: rgba(255, 255, 255, 0.14);
   --text: #f5f5f2;
   --text-muted: rgba(245, 245, 242, 0.62);
-  --text-faint: rgba(245, 245, 242, 0.40);
+  /* Small print, but still print: below 0.58 it drops under 4.5:1 on a row (test/card-contrast). */
+  --text-faint: rgba(245, 245, 242, 0.58);
   --brand: #3b82f6;
   --brand-soft: rgba(59, 130, 246, 0.16);
   --success: #22c55e;
   --error: #ef4444;
-  /* Words, as opposed to icons, borders and fills: the plain red and green are
+  /* Words, as opposed to icons, borders and fills: the plain blue, red and green are
      too pale to read as small text, so each theme has its own shade. */
+  --brand-text: #93c5fd;
   --error-text: #fca5a5;
   --success-text: #4ade80;
   --warning: #f59e0b;
@@ -57,7 +59,8 @@ const KOLBO_CSS = `
   --border-strong: rgba(0, 0, 0, 0.14);
   --text: #0a0a0c;
   --text-muted: rgba(10, 10, 12, 0.62);
-  --text-faint: rgba(10, 10, 12, 0.40);
+  --text-faint: rgba(10, 10, 12, 0.58);
+  --brand-text: #1d4ed8;
   --error-text: #b91c1c;
   --success-text: #166534;
   --brand-soft: rgba(59, 130, 246, 0.10);
@@ -126,7 +129,7 @@ body {
    prompt shows which references it pulls in. */
 .k-mention {
   display: inline; padding: 1px 5px; border-radius: 8px;
-  background: var(--brand-soft); color: var(--brand);
+  background: var(--brand-soft); color: var(--brand-text);
   font-size: 0.94em; font-weight: 500;
 }
 /* Single-line media caption (scene / batch prompt under the viewer) */
@@ -156,7 +159,7 @@ body {
   animation: k-chip-in 200ms var(--spring);
 }
 @keyframes k-chip-in { from { opacity: 0; transform: translateX(-6px); } to { opacity: 1; transform: none; } }
-.k-chip.brand { background: var(--brand-soft); color: var(--brand); }
+.k-chip.brand { background: var(--brand-soft); color: var(--brand-text); }
 .k-chip img { width: 14px; height: 14px; border-radius: 8px; object-fit: cover; }
 .k-chip .k-mono-icon {
   width: 14px; height: 14px; border-radius: 8px; background: var(--brand);
@@ -294,9 +297,9 @@ video::-webkit-media-controls-fullscreen-button { display: none !important; }
 .k-plan.current { border-color: var(--brand); }
 .k-plan-top { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
 .k-plan-name { font-size: 15px; font-weight: 700; letter-spacing: -0.01em; }
-.k-plan-badge { padding: 2px 7px; border-radius: 999px; background: var(--brand-soft); color: var(--brand);
+.k-plan-badge { padding: 2px 7px; border-radius: 999px; background: var(--brand-soft); color: var(--brand-text);
   font-size: 11px; font-weight: 700; }
-.k-plan-badge.current { background: var(--surface-2); color: var(--text-faint); }
+.k-plan-badge.current { background: var(--surface-2); color: var(--text-muted); }
 .k-plan-credits { display: flex; align-items: center; gap: 5px; font-size: 12px; color: var(--text-muted); }
 .k-plan-pricing { display: flex; align-items: baseline; gap: 6px; margin-top: 2px; }
 .k-plan-price { font-size: 22px; font-weight: 700; letter-spacing: -0.02em; }
@@ -341,7 +344,7 @@ video::-webkit-media-controls-fullscreen-button { display: none !important; }
 .k-gen #prompt + .k-text-tools { order: 3; }
 .k-gen #prompt-row { order: 4; }
 .k-gen #actions { order: 5; }
-.k-gen #phase-chip { background: var(--surface-2); border: 1px solid var(--border); color: var(--brand);
+.k-gen #phase-chip { background: var(--surface-2); border: 1px solid var(--border); color: var(--brand-text);
   padding: 7px 14px; font-size: 13px; font-weight: 600; gap: 8px; }
 .k-gen .k-chip { background: none; padding: 0; font-size: 12px; font-weight: 600; color: var(--text);
   animation: none; }
@@ -401,7 +404,7 @@ video::-webkit-media-controls-fullscreen-button { display: none !important; }
 .k-track:hover .k-track-head, .k-track.drag .k-track-head { transform: scale(1.2); }
 .k-ptime { font-size: 13px; font-weight: 600; font-variant-numeric: tabular-nums; color: var(--text); white-space: nowrap; }
 .k-viewer:has(video[data-unplayable]) + .k-player { display: none; }
-.k-info-btn[aria-pressed="true"] { background: var(--brand-soft); color: var(--brand); }
+.k-info-btn[aria-pressed="true"] { background: var(--brand-soft); color: var(--brand-text); }
 /* Generating (single result): text sits ON the canvas. The stage spans every row of
    a grid; chips / prompt / tools take the bottom rows, over a fade. */
 .k-gen:has(#stage > .k-gen-grid.n1) .k-body { display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: 1fr auto auto auto auto auto; }
@@ -583,7 +586,7 @@ video::-webkit-media-controls-fullscreen-button { display: none !important; }
   color: var(--text); font-size: 12px; font-family: inherit; outline: none;
 }
 .k-input:focus { border-color: var(--brand); box-shadow: 0 0 0 3px var(--brand-soft); }
-.k-input::placeholder { color: var(--text-faint); }
+::placeholder { color: var(--text-faint); opacity: 1; }
 
 /* ---- Paged media grid (library / stock / presets / DNAs / moodboards) ----
    Media-first tiles: the artwork IS the row. A title rides a gradient scrim
@@ -720,7 +723,7 @@ video::-webkit-media-controls-fullscreen-button { display: none !important; }
 .k-footer > span:not(.k-credits) { display: none; }
 .k-footer:not(:has(.k-credits:not(:empty))) { display: none; }
 .k-footer a { color: var(--text-faint); text-decoration: none; }
-.k-footer a:hover { color: var(--brand); }
+.k-footer a:hover { color: var(--brand-text); }
 .k-credits { margin-left: auto; font-variant-numeric: tabular-nums; }
 /* Project mosaic: the latest images, 2 x 2, where a project has no cover. */
 .k-mosaic { width: 44px; height: 44px; border-radius: 12px; overflow: hidden; flex: none; display: grid; grid-template-columns: 1fr 1fr; gap: 1px; background: var(--border-strong); }
@@ -738,11 +741,12 @@ video::-webkit-media-controls-fullscreen-button { display: none !important; }
 /* The status pill sits at the left of the header on every card; on a canvas it is dark glass. */
 .k-gen .k-spacer { display: none; }
 .k-gen:has(#stage > .k-gen-grid.n1) #phase-chip { background: rgba(0, 0, 0, 0.45); border-color: rgba(255, 255, 255, 0.14); color: #7fb0ff; }
-.k-gen #phase-chip[data-bad="1"] { color: var(--error); }
+.k-gen #phase-chip[data-bad="1"] { color: var(--error-text); }
 .k-gen:has(#stage > .k-gen-grid.n1) #phase-chip[data-bad="1"] { color: #ff9c9c; }
 /* Everything written ON the dark canvas reads light, whatever the host theme. */
 .k-gen:has(#stage > .k-gen-grid.n1) :is(#chips, #prompt, .k-text-tools) {
-  --text: #f5f5f2; --text-muted: rgba(245, 245, 242, 0.72); --text-faint: rgba(245, 245, 242, 0.5);
+  --text: #f5f5f2; --text-muted: rgba(245, 245, 242, 0.72); --text-faint: rgba(245, 245, 242, 0.58);
+  --brand-text: #93c5fd;
   --surface-2: rgba(255, 255, 255, 0.12); --panel: rgba(255, 255, 255, 0.08);
   --border: rgba(255, 255, 255, 0.16); --border-strong: rgba(255, 255, 255, 0.26); }
 /* Batch tiles are media canvases too: dark in both themes, light text. */

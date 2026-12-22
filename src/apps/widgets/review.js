@@ -66,11 +66,11 @@ const BODY = `
 .rv-compose { background: var(--surface-2); border: 1px solid var(--border); border-radius: 14px; padding: 8px 10px; }
 .rv-compose textarea { width: 100%; resize: none; min-height: 44px; background: transparent; border: 0; outline: 0; color: var(--text); font: inherit; font-size: 13px; }
 .rv-crow { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
-.rv-tc { font-variant-numeric: tabular-nums; padding: 2px 8px; border-radius: 999px; background: var(--brand-soft); color: var(--brand);
+.rv-tc { font-variant-numeric: tabular-nums; padding: 2px 8px; border-radius: 999px; background: var(--brand-soft); color: var(--brand-text);
   font: inherit; font-size: 11.5px; font-weight: 600; cursor: pointer; border: 0; }
 .rv-ghost { background: transparent; border: 1px solid var(--border); color: var(--text-muted); border-radius: 999px; padding: 3px 9px;
   font: inherit; font-size: 11.5px; cursor: pointer; display: inline-flex; gap: 5px; align-items: center; }
-.rv-ghost.on { border-color: var(--brand); color: var(--brand); }
+.rv-ghost.on { border-color: var(--brand); color: var(--brand-text); }
 .rv-ghost:hover { color: var(--text); }
 .rv-post { margin-left: auto; height: 30px; padding: 0 14px; font-size: 12.5px; }
 .rv-post:disabled { opacity: .45; cursor: default; }
