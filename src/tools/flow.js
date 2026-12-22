@@ -75,10 +75,10 @@ function registerFlowTools(server, client) {
     'Conditionally undo an edit receipt at the current revision. Preserves unrelated later changes and generated library media; conflicts are reported rather than overwriting intervening edits. Does not refund generation credits.',
     { ...write, operation_id: id }, ({ flow_session_id, ...body }) => client.post(`/v1/flows/${encodeURIComponent(flow_session_id)}/undo`, body), true);
   tool('move_flow_session',
-    'Move a Flow to an explicit authorized destination project. Source and target edit access and reference access are checked; active runs block moving. Read current revision first. Does not recreate generations.',
+    'Move a Flow to an explicit authorized destination project. Source and target edit access and reference access are checked; active runs block moving, and so does an old run in needs_attention, which cannot be cleared: then use duplicate_flow_session with the destination project_id instead. Read current revision first. Does not recreate generations.',
     { ...write, project_id: id }, ({ flow_session_id, ...body }) => client.post(`/v1/flows/${encodeURIComponent(flow_session_id)}/move`, body), true);
   tool('trash_flow_session',
-    'Move a saved Flow to trash. Reversible using restore_flow_session; does not delete generated library media. Requires current revision and explicit user deletion intent.',
+    'Move a saved Flow to trash. Reversible using restore_flow_session; does not delete generated library media. Refused while a run is active or an old run is in needs_attention, which cannot be cleared: tell the user, do not keep trying. Requires current revision and explicit user deletion intent.',
     write, ({ flow_session_id, ...body }) => client.post(`/v1/flows/${encodeURIComponent(flow_session_id)}/trash`, body), true);
   tool('restore_flow_session',
     'Restore a trashed Flow with current revision and authorized project access. Retains the same Flow ID.',
@@ -91,13 +91,13 @@ function registerFlowTools(server, client) {
     { ...flow, ...selection, max_credits: z.number().finite().min(0), idempotency_key: key },
     ({ flow_session_id, ...body }) => client.post(`/v1/flows/${encodeURIComponent(flow_session_id)}/runs`, body));
   tool('get_flow_run',
-    'Inspect persisted Flow run state, per-node attempts, original attribution, failures and outputs. Poll this run after timeouts/reconnects. Only terminal success with output proves completion. Do not regenerate completed nodes to recover an uncertain response.',
+    'Inspect persisted Flow run state, per-node attempts, original attribution, failures and outputs. Poll this run after timeouts/reconnects. Only terminal success with output proves completion. Final statuses: completed, failed, cancelled, needs_attention. needs_attention means the run stopped and Kolbo cannot confirm every step (a node marked uncertain may have been charged). It never changes by itself and cancelling does nothing: stop polling, tell the user which nodes it concerns and keep the finished outputs. Only when no node is uncertain can retry_flow_run continue it. Do not regenerate completed nodes to recover an uncertain response.',
     run, ({ flow_session_id, run_id }) => client.get(`/v1/flows/${encodeURIComponent(flow_session_id)}/runs/${encodeURIComponent(run_id)}`));
   tool('list_flow_runs',
     'List bounded saved run summaries for an exact Flow session. Inspect individual attempts/results with get_flow_run.',
     { ...flow, ...page }, ({ flow_session_id, ...args }) => client.get(`/v1/flows/${encodeURIComponent(flow_session_id)}/runs${query(args)}`));
   tool('cancel_flow_run',
-    'Request cancellation of a Flow run. Stops future work; already submitted provider jobs may still finish and cost credits. Poll until confirmed; cancel_requested is not cancellation confirmation. Keep late results attached to the original run.',
+    'Request cancellation of a Flow run. Stops future work; already submitted provider jobs may still finish and cost credits. Poll until confirmed; cancel_requested is not cancellation confirmation. A run that already ended, needs_attention included, comes back unchanged. Keep late results attached to the original run.',
     { ...run, idempotency_key: key }, ({ flow_session_id, run_id, ...body }) => client.post(`/v1/flows/${encodeURIComponent(flow_session_id)}/runs/${encodeURIComponent(run_id)}/cancel`, body));
   tool('retry_flow_run',
     'Retry eligible failed/cancelled Flow work within an explicit credit ceiling. Reuse completed outputs and reconcile uncertain provider submissions first. Never recreate the Flow or blindly repeat successful work. Poll the returned run_id. Uses an explicit revision and idempotency key.',
