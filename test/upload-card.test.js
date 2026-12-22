@@ -99,3 +99,20 @@ test('retry after expiry keeps the button for the finished file', async () => {
   assert.match(card.text('actions'), /^Use this file/);
   assert.match(card.text('rows'), /Upload window expired/);
 });
+
+test('the assistant is told about every finished file, not only the last one', async () => {
+  const card = open();
+  card.drop(pngs(3));
+  finishAll(card);
+  await card.flush();
+  const last = card.names('updateModelContext').at(-1)[0];
+  for (const name of ['p1.png', 'p2.png', 'p3.png']) assert.ok(last.includes('https://media.kolbo.ai/x/' + name), name + ' is missing from: ' + last);
+});
+
+test('a host that refuses the background note does not break the upload', async () => {
+  const card = open({}, { host: { updateModelContext: () => Promise.reject(new Error('Method not found')) } });
+  card.drop([file('a.png')]);
+  card.xhrs[0].ok();
+  await card.flush();
+  assert.match(card.text('actions'), /^Use this file/);
+});

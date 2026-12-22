@@ -103,6 +103,8 @@ function filenameFor(it) {
   return 'upload-' + it.id + '.' + ext;
 }
 
+function fileLine(it, idx) { return (idx + 1) + '. ' + filenameFor(it) + ' (' + it.kind + '): ' + it.url; }
+
 function fmtSize(b) {
   if (b == null) return '';
   if (b > 1024 * 1024) return (Math.round(b / 1024 / 102.4) / 10) + 'MB';
@@ -348,9 +350,10 @@ function upload(it) {
       it.status = 'done';
       it.url = res.media.url;
       if (!it.thumb && res.media.thumbnail_url) it.thumb = res.media.thumbnail_url;
-      try {
-        window.kolbo.updateModelContext('Upload widget: "' + filenameFor(it) + '" (' + it.kind + ') uploaded to the Kolbo media library. URL: ' + it.url);
-      } catch (e) {}
+      // Each update replaces the previous one in the host, so every update
+      // lists all finished files. Reference only: "Use" is what starts work.
+      window.kolbo.updateModelContext('Upload card: files uploaded to the Kolbo media library so far, for reference:\\n' +
+        items.filter(function (i) { return i.status === 'done'; }).map(fileLine).join('\\n')).catch(function () {});
     } else {
       it.status = 'error';
       it.err = (res && res.error) || ('Upload failed (' + xhr.status + ')');
@@ -437,7 +440,7 @@ function render() {
       if (fresh[0].handed) return;
       var hand = function (on) { fresh.forEach(function (i) { i.handed = on; }); };
       hand(true);
-      var lines = fresh.map(function (i, idx) { return (idx + 1) + '. ' + filenameFor(i) + ' (' + i.kind + '): ' + i.url; });
+      var lines = fresh.map(fileLine);
       var text = 'Use these uploaded file(s):\\n' + lines.join('\\n');
       // A file added meanwhile owns the line below: keep its state on screen.
       var status = function (h) {
