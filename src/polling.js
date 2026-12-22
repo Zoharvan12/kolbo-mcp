@@ -172,6 +172,7 @@ function waitWindowMs(options = {}) {
 
 module.exports = {
   pollUntilDone,
+  isTransientPollError,
   PollingTimeoutError,
   GenerationFailedError,
   failureReason,

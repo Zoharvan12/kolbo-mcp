@@ -5,7 +5,7 @@
 
 const { z } = require('zod');
 const FormData = require('form-data');
-const { pollUntilDone, waitWindowMs, failureReason } = require('../polling');
+const { pollUntilDone, isTransientPollError, waitWindowMs, failureReason } = require('../polling');
 const progress = require('../progress');
 const { resolveToBuffer, pollOrTimedOut, INLINE_WAIT_MS, creditFields, projectIdField, sessionIdField, inlineImageBlocks, linkFields, uiGenerating, asyncGenerating, uiCompleted, playbackFor, noCardHint, appsEnabled } = require('./_shared');
 const { ownedUrl } = require('./owned-url');
@@ -3396,37 +3396,48 @@ function registerGenerateTools(server, client, options = {}) {
   // ─── trim_video ────────────────────────────────────────────
   server.tool(
     'trim_video',
-    'Cut a section out of a video by start/end time (frame-accurate server-side trim, no credits for AI generation — pure processing). Source must be a Kolbo-hosted video URL (generated output or upload_media result). The tool waits for the job to finish (usually seconds) and returns the trimmed video URL.',
+    'Cut a section out of a video by start/end time (frame-accurate server-side trim, no credits for AI generation — pure processing). Source must be a Kolbo-hosted video URL (generated output or upload_media result). The tool waits for the job to finish (usually seconds) and returns the trimmed video URL, or status="failed" with the reason.',
     {
       video_url: z.string().describe('Kolbo-hosted URL of the source video.'),
       start_time: z.number().describe('Trim start, in seconds (>= 0).'),
       end_time: z.number().describe('Trim end, in seconds (> start_time, max 3600).'),
-      project_id: z.string().optional().describe('Project to file the trimmed video into (from list_projects).')
+      project_id: z.string().optional().describe('Project to file the trimmed video into (from list_projects).'),
+      job_id: z.string().optional().describe('Only to check a trim that was still running: the job_id trim_video returned, together with the same video_url, start_time and end_time. Nothing is cut again.')
     },
-    async ({ video_url, start_time, end_time, project_id }) => {
+    async ({ video_url, start_time, end_time, project_id, job_id }) => {
       const body = { video_url, start_time, end_time };
       if (project_id) body.project_id = project_id;
-      const submit = await client.post('/v1/video/trim', body);
+      const submit = job_id ? { jobId: job_id } : await client.post('/v1/video/trim', body);
       const jobId = submit.jobId || submit.generationId;
       if (!jobId) return { content: [{ type: 'text', text: JSON.stringify(submit, null, 2) }] };
-      // Poll the dedicated trim progress endpoint until done (~seconds).
-      const deadline = Date.now() + 180000;
+      // Poll the dedicated trim progress endpoint until done (~seconds), never past the
+      // point where the host gives up on the call.
+      const deadline = Date.now() + Math.min(WAIT_WINDOW_MS, TEXT_WAIT_MS);
       let last = submit;
       while (Date.now() < deadline) {
-        await new Promise(r => setTimeout(r, 4000));
-        last = await client.get(`/v1/video/trim/${encodeURIComponent(jobId)}`);
-        if (last.status === 'completed' || last.url || last.videoUrl) break;
-        if (last.status === 'failed') break;
+        await progress.wait(Math.min(4000, deadline - Date.now()));
+        try {
+          last = await client.get(`/v1/video/trim/${encodeURIComponent(jobId)}`);
+        } catch (err) {
+          if (!isTransientPollError(err)) throw err;
+        }
+        if (last.status === 'completed' || last.url || last.videoUrl || last.status === 'failed') break;
+        await progress.tick();
       }
+      const video = last.url || last.videoUrl || null;
+      const failed = !video && last.status === 'failed';
       return {
         content: [{
           type: 'text',
           text: JSON.stringify({
             job_id: jobId,
             status: last.status || 'processing',
-            video_url: last.url || last.videoUrl || null
+            video_url: video,
+            ...(failed ? { error: last.error || last.message || 'The trim failed and Kolbo gave no reason.' } : {}),
+            ...(!video && !failed ? { _hint: `Still cutting on the server; nothing is lost. Call trim_video again with the same video_url, start_time and end_time plus job_id="${jobId}": that only checks this job.` } : {})
           }, null, 2)
-        }]
+        }],
+        ...(failed ? { isError: true } : {})
       };
     }
   );
