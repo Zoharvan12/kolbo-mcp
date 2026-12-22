@@ -250,7 +250,8 @@ function renderList(sc) {
   el('credits').textContent = '';
   var items = sc.items || [];
   var total = sc.total != null ? sc.total : items.length;
-  setPhaseChip(total + (total === 1 ? ' item' : ' items'), false);
+  // A draft price is one row, not a list to count.
+  setPhaseChip(sc.tool === 'video_tools' ? '' : total + (total === 1 ? ' item' : ' items'), false);
   if (!items.length) {
     el('stage').innerHTML = '<div class="k-empty">Nothing here yet</div>';
   } else {
@@ -644,8 +645,9 @@ function dnaChipsHTML(sc, s) {
   for (var j = 0; j < dnas.length; j++) {
     names.push(dnas[j].name);
     if (j < 4) {
-      stack += '<span class="k-dna-stack-item' + (dnas[j].thumbnail ? ' k-peek-hit' : '') + '"'
-        + peekAttrs(dnas[j].thumbnail, 'image', dnas[j].name) + '>'
+      var full = dnas[j].url || dnas[j].thumbnail; // thumbnail is a small copy
+      stack += '<span class="k-dna-stack-item' + (full ? ' k-peek-hit' : '') + '"'
+        + peekAttrs(full, 'image', dnas[j].name) + '>'
         + dnaFaceHTML(dnas[j], 'k-dna-face') + '</span>';
     }
   }
@@ -1749,6 +1751,10 @@ function renderStatusGrid(sc) {
           (it.title ? ' title="' + esc(it.title) + '"' : '') + '>' +
           tileMediaHTML(it.kind, it.url, playableAt(it, [it.url], 0), it.title) +
           cap + dlBtnHTML(it.url) + '</div>';
+      }
+      // MIDI, a chat answer or a transcript: finished, with nothing to draw here.
+      if (it.state === 'completed') {
+        return '<div class="k-skel done square"><span class="k-gen-badge">' + ICONS.check + 'Ready</span>' + cap + '</div>';
       }
       if (it.state === 'failed' || it.state === 'cancelled') {
         return '<div class="k-skel done ' + (it.state === 'failed' ? 'fail ' : '') + 'square">' + endedTileHTML(it.state, it.error) + cap + '</div>';

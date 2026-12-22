@@ -46,7 +46,8 @@ function registerArtifactTools(server, client, options = {}) {
         title: title.trim(),
         content: body_content,
         type: type || 'html',
-        allowJs: allow_js === true,
+        // Unset on a republish keeps the page's setting; false would switch its scripts off.
+        allowJs: allow_js === undefined && share_token?.trim() ? undefined : allow_js === true,
       };
       if (typeof share_token === 'string' && share_token.trim()) {
         body.shareToken = share_token.trim();

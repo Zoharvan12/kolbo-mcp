@@ -131,8 +131,10 @@ function renderStage() {
   }
   if (shown.length) html += '<div class="k-plan-grid">' + shown.map(function (p) { return planCard(p, {}); }).join('') + '</div>';
   if (packs.length) {
-    html += '<div class="k-pack-head">' + (lead ? 'Other credit packs' : 'Credit packs') + '</div><div class="k-plan-grid">' +
+    var packHtml = '<div class="k-pack-head">' + (lead ? 'Other credit packs' : 'Credit packs') + '</div><div class="k-plan-grid">' +
       packs.map(function (p) { return planCard(p, { pack: true }); }).join('') + '</div>';
+    // Out of credits: a one-time pack solves it now, so it goes above the plans.
+    html = !lead && state.reason === 'insufficient_credits' ? packHtml + (html && '<div class="k-pack-head">Plans</div>' + html) : html + packHtml;
   }
   if (!html) html = '<div class="k-plan-note">Live plans and prices are on the Kolbo pricing page.</div>';
   el('stage').innerHTML = html;
