@@ -443,7 +443,8 @@ class KolboClient {
    * Run a request; when the server refuses the key, get a working one and retry ONCE.
    * A 401 is refused before the route runs, so replaying a paid submit is safe. Saved
    * logins die on a password change and after a year: take a newer key from the auth
-   * store, else sign in again. Never for a key the host injected (the host owns it).
+   * store, else sign in again. Never for a key the host injected (the host owns it)
+   * or the user typed.
    * `background` reads (cards repeat a status read on a timer) never open a browser, and
    * neither does a 401 a route passed on from somewhere else (err.keyRefused is unset).
    */
@@ -454,10 +455,12 @@ class KolboClient {
     try {
       return await attempt();
     } catch (err) {
-      if (err?.status !== 401 || auth.source === 'host' || require('./usd').refusal(err)) throw err;
+      // A key the user typed names the account to bill: a saved login may be another one.
+      const typed = auth.source === 'env' && this._allowBrowserLogin;
+      if (err?.status !== 401 || auth.source === 'host' || typed || require('./usd').refusal(err)) throw err;
       // Another call may have replaced the key while this one was in flight.
       if (auth.key === usedKey && !this._tryRefreshKey()) {
-        if (background || !err.keyRefused || auth.source === 'env' || !this._allowBrowserLogin) throw err;
+        if (background || !err.keyRefused || !this._allowBrowserLogin) throw err;
         await this._login();
       }
       return attempt();
