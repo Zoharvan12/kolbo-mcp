@@ -660,9 +660,10 @@ function registerGenerateTools(server, client, options = {}) {
     }
   );
 
+  // After a Stop the API leaves the scenes it never finished on "processing": those are cancelled.
   const setScenes = (status) => (status.scenes || []).map(s => ({
     scene_number: s.scene_number,
-    status: s.status,
+    status: status.state === 'cancelled' && s.status !== 'completed' && s.status !== 'failed' ? 'cancelled' : s.status,
     title: s.title,
     image_urls: s.image_urls || null,
     video_urls: s.video_urls || null,
