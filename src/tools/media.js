@@ -6,7 +6,8 @@
 const { z } = require('zod');
 const fs = require('fs');
 const FormData = require('form-data');
-const { resolveToBuffer, DEFAULT_MAX_FILE_MB, compactList } = require('./_shared');
+const { resolveToBuffer, guessContentType, DEFAULT_MAX_FILE_MB, compactList } = require('./_shared');
+const { assertNotWebAddress } = require('../localPathPolicy');
 const { ownedUrl } = require('./owned-url');
 const { UI, uiResult, listResult, appsEnabled } = require('../apps');
 const { LARGE_PURPOSES, startLargeUpload, uploadLargeFromPath, registerLargeUploadTools } = require('./large-upload');
@@ -217,6 +218,7 @@ function registerMediaTools(server, client, options = {}) {
 
       // A local file over the direct cap, or any upload with a large-upload purpose, goes
       // straight to storage in parts (up to 5 GB). Only a local install can read the path.
+      if (!options.remote && source) assertNotWebAddress(source); // before the disk is touched
       const local = !options.remote && source && !/^https?:\/\//i.test(source) && fs.existsSync(source);
       if (local && (purpose || retention || fs.statSync(source).size > MAX_DIRECT_BYTES)) {
         const out = await uploadLargeFromPath(client, source, {
@@ -252,20 +254,8 @@ function registerMediaTools(server, client, options = {}) {
         }
         const buffer = Buffer.from(source_base64, 'base64');
         if (!buffer.length) throw new Error('source_base64 decoded to an empty file');
-        // Backend routes by mimetype (video/audio must NOT hit the image
-        // optimizer) — derive it from the extension, never octet-stream.
-        const ext = filename.split('.').pop().toLowerCase();
-        const MIME = {
-          jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', webp: 'image/webp', gif: 'image/gif', heic: 'image/heic', avif: 'image/avif',
-          mp4: 'video/mp4', mov: 'video/quicktime', webm: 'video/webm', m4v: 'video/x-m4v', mkv: 'video/x-matroska',
-          mp3: 'audio/mpeg', wav: 'audio/wav', m4a: 'audio/mp4', aac: 'audio/aac', ogg: 'audio/ogg', opus: 'audio/opus', flac: 'audio/flac',
-          pdf: 'application/pdf', txt: 'text/plain', md: 'text/markdown', csv: 'text/csv', json: 'application/json',
-          docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
-          xlsx: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
-          pptx: 'application/vnd.openxmlformats-officedocument.presentationml.presentation'
-        };
         const form = new FormData();
-        form.append('file', buffer, { filename, contentType: MIME[ext] || 'application/octet-stream' });
+        form.append('file', buffer, { filename, contentType: guessContentType(filename) });
         if (description) form.append('description', description);
         if (project_id) form.append('project_id', project_id);
         const result = await client.postMultipart('/v1/media/upload', form);

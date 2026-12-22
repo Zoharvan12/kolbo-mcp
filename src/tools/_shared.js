@@ -24,6 +24,7 @@ const fs = require('fs');
 const path = require('path');
 const net = require('net');
 const dns = require('dns').promises;
+const crypto = require('crypto');
 const { assertLocalPathAllowed } = require('../localPathPolicy');
 // Never load Bun's incomplete built-in undici shim. Node uses the installed
 // dispatcher below; Bun uses native fetch pinned to vetted IPs (its node:tls
@@ -320,15 +321,24 @@ function guessFilename(source, fallbackExt) {
   return path.basename(source);
 }
 
+// Kolbo routes an upload by this type: a video sent as octet-stream is opened as an image
+// and refused as corrupted. Used for files from disk and for inline base64 uploads.
 function guessContentType(filename) {
   const ext = path.extname(filename).toLowerCase();
   const map = {
     '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.png': 'image/png',
     '.webp': 'image/webp', '.gif': 'image/gif', '.bmp': 'image/bmp',
+    '.heic': 'image/heic', '.heif': 'image/heif', '.avif': 'image/avif',
     '.mp4': 'video/mp4', '.mov': 'video/quicktime', '.webm': 'video/webm',
-    '.mkv': 'video/x-matroska', '.avi': 'video/x-msvideo',
+    '.mkv': 'video/x-matroska', '.avi': 'video/x-msvideo', '.m4v': 'video/x-m4v',
+    '.3gp': 'video/3gpp', '.wmv': 'video/x-ms-wmv', '.flv': 'video/x-flv',
+    '.mpg': 'video/mpeg', '.mpeg': 'video/mpeg',
     '.mp3': 'audio/mpeg', '.wav': 'audio/wav', '.ogg': 'audio/ogg',
-    '.m4a': 'audio/mp4', '.flac': 'audio/flac', '.aac': 'audio/aac', '.opus': 'audio/opus'
+    '.m4a': 'audio/mp4', '.flac': 'audio/flac', '.aac': 'audio/aac', '.opus': 'audio/opus',
+    '.pdf': 'application/pdf', '.txt': 'text/plain', '.md': 'text/markdown', '.csv': 'text/csv', '.json': 'application/json',
+    '.docx': 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+    '.xlsx': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+    '.pptx': 'application/vnd.openxmlformats-officedocument.presentationml.presentation'
   };
   return map[ext] || 'application/octet-stream';
 }
@@ -729,22 +739,59 @@ async function modelChipFields(client, model, operation) {
   };
 }
 
-/**
- * Resolve `visual_dna_ids` to {id, name, thumbnail} so the card can show WHICH
- * characters are locked in, not just how many. An id tells the user nothing;
- * the face does.
- *
- * One list fetch per process, cached â€” the DNA catalog barely moves within a
- * session, and a generation card must never add a round-trip per chip. A miss
- * (id not in the caller's own DNAs) degrades to the bare id, which is exactly
- * what the card showed before.
- */
-const _dnaChipCache = new Map();
-let _dnaChipLoaded = 0;
-const DNA_CHIP_TTL = 5 * 60 * 1000;
+// Names and pictures for the chips on a card, kept a few minutes PER ACCOUNT. The hosted
+// connector serves every user from one process: one map for all of them handed a customer's
+// private names and image links to anyone who passed the id, and its one clock kept a renamed
+// character's old name on its owner's cards for as long as other people were busy.
+const CHIP_TTL = 5 * 60 * 1000;
+const CHIP_STORES_MAX = 200;
+const chipStores = new Map(); // hash of kind + server + key -> { at, byId, listed }
 
-function dnaThumb(row) {
-  if (!row || typeof row !== 'object') return null;
+function chipStore(client, kind) {
+  const key = crypto.createHash('sha256').update(`${kind}|${client.baseUrl}|${client.apiKey}`).digest('hex');
+  const hit = chipStores.get(key);
+  if (hit && Date.now() - hit.at < CHIP_TTL) return hit;
+  chipStores.delete(key);
+  for (const [k, s] of chipStores) { // oldest first
+    if (chipStores.size < CHIP_STORES_MAX && Date.now() - s.at < CHIP_TTL) break;
+    chipStores.delete(k);
+  }
+  const store = { at: Date.now(), byId: new Map(), listed: null };
+  chipStores.set(key, store);
+  return store;
+}
+
+/**
+ * The records this account may see, by id: one list read per TTL, then one read for each id
+ * the list does not hold (global, shared, a teammate's, or made since). An id that cannot be
+ * read is simply absent, and its chip falls back to what the card showed before.
+ */
+async function chipRecords(client, ids, { kind, list, one, rows, record }) {
+  const store = chipStore(client, kind);
+  const { byId } = store;
+  const missing = () => ids.filter((id) => !byId.has(id));
+  if (missing().length) {
+    // Cards that come together share the read; one that failed or came back empty is not kept.
+    store.listed ||= list().then((res) => {
+      for (const row of rows(res)) { const rec = record(row); if (rec) byId.set(rec.id, rec); }
+      if (!byId.size) store.listed = null;
+    }).catch(() => { store.listed = null; });
+    await store.listed;
+  }
+  if (one) {
+    await Promise.all(missing().map((id) => one(id).then((res) => {
+      const rec = record(rows(res)[0], id);
+      if (rec) byId.set(rec.id, rec);
+    }).catch(() => {})));
+  }
+  return byId;
+}
+
+const idList = (ids) => (Array.isArray(ids) ? ids.filter((id) => typeof id === 'string' && id) : []);
+const bareChip = (id) => ({ id, name: id, thumbnail: null });
+
+/** The full picture: the sheet, else the first still. */
+function dnaPicture(row) {
   const first = Array.isArray(row.images) ? row.images[0] : null;
   return row.sheet_url
     || row.thumbnail_url
@@ -753,7 +800,7 @@ function dnaThumb(row) {
     || null;
 }
 
-function rememberDna(row, fallbackId) {
+function dnaChip(row, fallbackId) {
   if (!row || typeof row !== 'object') return null;
   const id = String(row.id || row._id || fallbackId || '');
   if (!id) return null;
@@ -763,71 +810,42 @@ function rememberDna(row, fallbackId) {
     .map((i) => (typeof i === 'string' ? i : i && i.url))
     .filter((u) => typeof u === 'string' && u);
   const images = [...new Set([row.sheet_url || row.characterSheet, ...stills].filter(Boolean))].slice(0, 5);
-  const rec = { id, name: row.name || id, thumbnail: dnaThumb(row), images };
-  _dnaChipCache.set(id, rec);
-  return rec;
+  const url = dnaPicture(row);
+  // The small copy is of the first still, for faces drawn at 14px; `url` is for the full view.
+  return { id, name: row.name || id, thumbnail: row.thumbnail_small_url || url, url, images };
 }
 
+/**
+ * Resolve `visual_dna_ids` to {id, name, thumbnail, images} so the card can show WHICH
+ * characters are locked in, not just how many. An id tells the user nothing; the face does.
+ */
 async function resolveVisualDnas(client, ids) {
-  const list = Array.isArray(ids) ? ids.filter((id) => typeof id === 'string' && id) : [];
+  const list = idList(ids);
   if (!list.length) return [];
-
-  const stale = Date.now() - _dnaChipLoaded > DNA_CHIP_TTL;
-  if (stale || list.some((id) => !_dnaChipCache.has(id))) {
-    try {
-      const res = await client.get('/v1/visual-dna?scope=mine');
-      const rows = res?.visual_dnas || res?.data || [];
-      for (const row of rows) rememberDna(row);
-      _dnaChipLoaded = Date.now();
-    } catch {
-      // Offline / rate-limited â€” fall through to per-id fetch.
-    }
-  }
-
-  // scope=mine misses global / shared / teammate DNAs. The generating card
-  // then printed "1 Visual DNA" with no face. Fetch the missing ids directly.
-  const missing = list.filter((id) => !_dnaChipCache.has(id));
-  if (missing.length) {
-    await Promise.all(missing.map(async (id) => {
-      try {
-        const res = await client.get(`/v1/visual-dna/${encodeURIComponent(id)}`);
-        rememberDna(res && res.visual_dna ? res.visual_dna : res, id);
-      } catch {
-        // Leave the bare id â€” the chip still names it.
-      }
-    }));
-  }
-
-  return list.map((id) => _dnaChipCache.get(id) || { id, name: id, thumbnail: null });
+  const byId = await chipRecords(client, list, {
+    // Whole addresses here: scripts/check-parity.js reads them.
+    kind: 'dna',
+    list: () => client.get('/v1/visual-dna?scope=mine'),
+    one: (id) => client.get(`/v1/visual-dna/${encodeURIComponent(id)}`),
+    rows: (res) => res?.visual_dnas || res?.data || [res?.visual_dna || res], // a list, or one DNA
+    record: dnaChip,
+  });
+  return list.map((id) => byId.get(id) || bareChip(id));
 }
-
-const _presetCache = new Map();
-let _presetLoaded = 0;
-const PRESET_TTL = 10 * 60 * 1000;
 
 async function resolvePreset(client, presetId) {
   if (!presetId) return null;
   const key = String(presetId);
-  const stale = Date.now() - _presetLoaded > PRESET_TTL;
-  if (!stale && _presetCache.has(key)) return _presetCache.get(key);
-  if (stale || _presetCache.size === 0) {
-    try {
-      const res = await client.get('/v1/presets');
-      for (const row of res?.presets || res?.data || []) {
-        const id = row?.id || row?._id || row?.identifier;
-        if (!id) continue;
-        _presetCache.set(String(id), {
-          id: String(id),
-          name: row.name || String(id),
-          thumbnail: row.thumbnail_url || row.thumbnail || null,
-        });
-      }
-      _presetLoaded = Date.now();
-    } catch {
-      // Offline â€” the chip keeps the word "preset".
-    }
-  }
-  return _presetCache.get(key) || null;
+  const byId = await chipRecords(client, [key], {
+    kind: 'preset',
+    list: () => client.get('/v1/presets'),
+    rows: (res) => res?.presets || res?.data || [],
+    record: (row) => {
+      const id = row?.id || row?._id || row?.identifier;
+      return id ? { id: String(id), name: row.name || String(id), thumbnail: row.thumbnail_url || row.thumbnail || null } : null;
+    },
+  });
+  return byId.get(key) || null; // null: the chip keeps the word "preset"
 }
 
 async function decorateSettings(client, settings) {
@@ -842,43 +860,28 @@ async function decorateSettings(client, settings) {
   };
 }
 
-const _mbChipCache = new Map();
-let _mbChipLoaded = 0;
-
-function rememberMoodboard(row, fallbackId) {
+function moodboardChip(row, fallbackId) {
   if (!row || typeof row !== 'object') return null;
   const id = String(row.id || row._id || fallbackId || '');
   if (!id) return null;
-  const rec = {
+  return {
     id,
     name: row.name || id,
     thumbnail: row.thumbnail_url || row.thumbnail || row.cover_url || (Array.isArray(row.images) ? row.images[0] : null) || null,
   };
-  _mbChipCache.set(id, rec);
-  return rec;
 }
 
 async function resolveMoodboards(client, ids) {
-  const list = Array.isArray(ids) ? ids.filter((id) => typeof id === 'string' && id) : [];
+  const list = idList(ids);
   if (!list.length) return [];
-  const stale = Date.now() - _mbChipLoaded > DNA_CHIP_TTL;
-  if (stale || list.some((id) => !_mbChipCache.has(id))) {
-    try {
-      const res = await client.get('/v1/moodboards');
-      for (const row of res?.moodboards || res?.data || []) rememberMoodboard(row);
-      _mbChipLoaded = Date.now();
-    } catch { /* fall through to per-id */ }
-  }
-  const missing = list.filter((id) => !_mbChipCache.has(id));
-  if (missing.length) {
-    await Promise.all(missing.map(async (id) => {
-      try {
-        const res = await client.get(`/v1/moodboards/${encodeURIComponent(id)}`);
-        rememberMoodboard(res && res.moodboard ? res.moodboard : res, id);
-      } catch { /* bare id */ }
-    }));
-  }
-  return list.map((id) => _mbChipCache.get(id) || { id, name: id, thumbnail: null });
+  const byId = await chipRecords(client, list, {
+    kind: 'moodboard',
+    list: () => client.get('/v1/moodboards'),
+    one: (id) => client.get(`/v1/moodboards/${encodeURIComponent(id)}`),
+    rows: (res) => res?.moodboards || res?.data || [res?.moodboard || res], // a list, or one board
+    record: moodboardChip,
+  });
+  return list.map((id) => byId.get(id) || bareChip(id));
 }
 
 function mediaRefs(p) {
@@ -929,8 +932,14 @@ async function outputCount(p) {
 
 async function uiGenerating(p) {
   // No ETAs anywhere â€” just a spinner until the poll flips to completed.
-  const chip = await modelChipFields(p.client, p.model, p.settings && p.settings.mode);
-  const settings = await decorateSettings(p.client, p.settings || {});
+  // The lookups are independent: together they take as long as the slowest one.
+  const [chip, settings, count, visual_dnas, moodboards] = await Promise.all([
+    modelChipFields(p.client, p.model, p.settings && p.settings.mode),
+    decorateSettings(p.client, p.settings || {}),
+    outputCount(p),
+    resolveVisualDnas(p.client, p.settings && p.settings.visual_dna_ids),
+    resolveMoodboards(p.client, moodboardIds(p.settings)),
+  ]);
   const structured = {
     phase: 'generating',
     widget: 'generation',
@@ -945,10 +954,10 @@ async function uiGenerating(p) {
     ...chip,
     ...(p.voice ? { voice_name: p.voice.name, voice_thumbnail: p.voice.thumbnail } : {}),
     prompt: p.prompt,
-    count: await outputCount(p),
+    count,
     settings,
-    visual_dnas: await resolveVisualDnas(p.client, settings.visual_dna_ids),
-    moodboards: await resolveMoodboards(p.client, moodboardIds(settings)),
+    visual_dnas,
+    moodboards,
     // `reference_image` is retained for older widget builds. New widgets render
     // every browser-loadable image supplied to the generation.
     ...mediaRefs(p),
@@ -1116,13 +1125,18 @@ function playbackFor(kept, urls, copies) {
 }
 
 async function uiCompleted(p, textPayload, extraContent) {
-  const chip = await modelChipFields(p.client, p.model, p.settings && p.settings.mode);
-  const settings = p.settings ? await decorateSettings(p.client, p.settings) : undefined;
   const urls = preferOwnedUrls(p.urls);
   const playback = playbackFor(urls, p.urls, p.playback_urls);
-  const moodboards = await resolveMoodboards(p.client, moodboardIds(settings));
   // A status answer names no count: say how many came back (3D urls are formats of one model).
   const returned = p.count == null && p.kind !== '3d' && Array.isArray(urls) ? urls.length : 0;
+  const dnaIds = p.settings && p.settings.visual_dna_ids;
+  const [chip, settings, count, visual_dnas, moodboards] = await Promise.all([
+    modelChipFields(p.client, p.model, p.settings && p.settings.mode),
+    p.settings ? decorateSettings(p.client, p.settings) : undefined,
+    returned || outputCount(p),
+    Array.isArray(p.visual_dnas) ? p.visual_dnas : Array.isArray(dnaIds) ? resolveVisualDnas(p.client, dnaIds) : undefined,
+    resolveMoodboards(p.client, moodboardIds(p.settings)),
+  ]);
   const structured = {
     phase: 'completed',
     widget: 'generation',
@@ -1130,17 +1144,13 @@ async function uiCompleted(p, textPayload, extraContent) {
     tool: p.tool,
     ...chip,
     prompt: p.prompt,
-    count: returned || await outputCount(p),
+    count,
     // Omitted entirely when the caller has none. A live generation card merges
     // an incoming status payload over its own state, so an empty-but-present
     // `settings` wiped the resolution / aspect / DNA chips off the finished
     // card. Every reader already does `sc.settings || {}`.
     ...(settings ? { settings } : {}),
-    ...(Array.isArray(p.visual_dnas)
-      ? { visual_dnas: p.visual_dnas }
-      : Array.isArray(settings?.visual_dna_ids)
-        ? { visual_dnas: await resolveVisualDnas(p.client, settings.visual_dna_ids) }
-        : {}),
+    ...(visual_dnas ? { visual_dnas } : {}),
     ...(moodboards.length ? { moodboards } : {}),
     ...mediaRefs(p),
     urls,
@@ -1288,23 +1298,23 @@ function upgradeCardUrl(path, content, query = {}) {
   return url.toString();
 }
 
-// Smallest pack that covers the shortfall; the largest when none does; the
-// smallest when the shortfall is unknown.
+// The smallest pack that covers the shortfall. None when the shortfall is unknown or no
+// pack is big enough: a pack called the quickest fix must not leave the user short again.
 function packForShortfall(packs, shortfall) {
-  const sized = (packs || [])
-    .filter((p) => p && Number.isFinite(p.credits) && p.price != null)
-    .sort((a, b) => a.credits - b.credits);
-  if (!sized.length) return null;
-  return sized.find((p) => !(shortfall > 0) || p.credits >= shortfall) || sized[sized.length - 1];
+  if (!(shortfall > 0)) return null;
+  return (packs || [])
+    .filter((p) => p && p.credits >= shortfall && p.price != null)
+    .sort((a, b) => a.credits - b.credits)[0] || null;
 }
 
 /**
  * Turn a 403 INSUFFICIENT_CREDITS into the plans/upgrade card.
  *
  * Without this the user just sees the raw API sentence and has to go find the
- * pricing page themselves. The card states the shortfall, leads with the
- * credit pack that covers it, shows live promo-adjusted plans below, and links
- * to app.kolbo.ai/pricing with MCP attribution tags.
+ * pricing page themselves. The card states the shortfall when the API gave the
+ * real price, leads with the credit pack that covers it, shows live
+ * promo-adjusted plans and packs, and links to app.kolbo.ai/pricing with MCP
+ * attribution tags.
  *
  * Returns null for any other error so callers can rethrow untouched. The plan
  * fetch is best-effort: if it fails we still return a card carrying the
@@ -1313,6 +1323,10 @@ function packForShortfall(packs, shortfall) {
  */
 async function insufficientCreditsResult(client, err, options = {}) {
   if (!err || err.code !== 'INSUFFICIENT_CREDITS') return null;
+  // kolbo-api's first gate answers with the least ANY job of the kind needs, today without
+  // saying so. Only a number that is marked as the real price may be shown as one: the card
+  // works out what is missing from it, and "6 more credits" for a 400-credit video is false.
+  const required = err.data?.required_is_minimum === false ? err.data.required : undefined;
   if (options.commerce === false) {
     // ChatGPT profile: no plans, no prices, no pricing link â€” OpenAI's
     // directory treats those as disallowed digital-goods commerce. The card
@@ -1321,16 +1335,17 @@ async function insufficientCreditsResult(client, err, options = {}) {
     const structured = {
       widget: 'generation',
       phase: 'failed',
+      code: 'INSUFFICIENT_CREDITS', // the card must not offer Try Again for this one
       error: 'This needs more Kolbo credits than the account has left. Nothing was generated or charged.',
       balance,
-      required: err.data?.required,
+      required,
       _hint: 'The generation did NOT run and nothing was charged. Tell the user their Kolbo account is out of credits for this request. Do not quote prices, do not link to pricing or checkout, and do not offer to purchase anything.',
     };
     const text = JSON.stringify({
       error: structured.error,
       code: 'INSUFFICIENT_CREDITS',
       balance,
-      required: structured.required,
+      required,
       _hint: structured._hint,
     }, null, 2);
     return uiResult(UI.generation, text, structured);
@@ -1344,7 +1359,6 @@ async function insufficientCreditsResult(client, err, options = {}) {
   }
 
   const balance = err.data?.balance ?? data?.credits?.total;
-  const required = err.data?.required;
   const shortfall = (Number.isFinite(balance) && Number.isFinite(required))
     ? Math.max(0, required - balance) : undefined;
   const credit_packs = data?.credit_packs || [];
@@ -1361,9 +1375,7 @@ async function insufficientCreditsResult(client, err, options = {}) {
     // plans 17.5%. Plans stay below as the alternative.
     recommended_pack: pack ? {
       ...pack,
-      // Only when the shortfall is known (and `required` is the API's lower
-      // bound, so this is a floor, not a promise).
-      covers_shortfall: shortfall > 0 && pack.credits >= shortfall,
+      covers_shortfall: true,
       url: pack_url,
     } : null,
     plans: data?.plans || [],
@@ -1379,9 +1391,14 @@ async function insufficientCreditsResult(client, err, options = {}) {
   // has to be inside the object too â€” an agent that only reads structured
   // content must still understand that nothing was generated.
   structured.error = err.message;
-  structured._hint = 'The generation did NOT run and nothing was charged. An upgrade card is shown to the user. Tell them they are out of credits and point at the card; '
-    + (pack ? 'the quickest fix is the one-time credit pack it leads with (recommended_pack), with plans as the alternative; ' : '')
-    + 'do not retry the generation, and do not attempt to purchase anything for them.';
+  structured._hint = 'The generation did NOT run and nothing was charged. Tell the user they are out of credits and point at the upgrade card. '
+    + (credit_packs.length || structured.plans.length
+      ? 'If this app does not show Kolbo cards, say the credit packs and plans with their prices in words (credit_packs, plans) and give pack_url for packs or pricing_url for plans. '
+      : 'If this app does not show Kolbo cards, give them pricing_url; the prices are not available here right now. ')
+    + (pack ? 'The quickest fix is the one-time credit pack in recommended_pack, with plans as the alternative. '
+      : shortfall > 0 ? 'No single credit pack covers what is missing, so mention a plan or several packs. '
+        : 'A one-time credit pack or a plan adds credits, but how many this generation needs is not known, so never say that a certain pack is enough. ')
+    + 'Do not retry the generation, and do not attempt to purchase anything for them.';
 
   const text = JSON.stringify({
     error: err.message,
@@ -1395,6 +1412,9 @@ async function insufficientCreditsResult(client, err, options = {}) {
       currency: pack.currency,
       url: pack_url,
     },
+    credit_packs,
+    plans: structured.plans,
+    pack_url,
     pricing_url: structured.pricing_url,
     _hint: structured._hint,
   }, null, 2);
