@@ -660,6 +660,43 @@ function registerGenerateTools(server, client, options = {}) {
     }
   );
 
+  const setScenes = (status) => (status.scenes || []).map(s => ({
+    scene_number: s.scene_number,
+    status: s.status,
+    title: s.title,
+    image_urls: s.image_urls || null,
+    video_urls: s.video_urls || null,
+    ...(s.error ? { error: s.error } : {})
+  }));
+  // One tile per output: a scene can hold several images.
+  const sceneTiles = (scenes, idOf) => scenes.flatMap(s => {
+    const tile = { id: idOf(s), state: s.status, error: s.error, title: s.title || ('Scene ' + s.scene_number) };
+    const media = [...(s.image_urls || []), ...(s.video_urls || [])];
+    return media.length ? media.map((url) => ({ ...tile, url })) : [tile];
+  });
+  // Same text-only gap as get_generation_status/pollBatch, called out below
+  // ("especially parallel VIDEO scenes that exceed the blocking poll window") —
+  // a CD batch checked after outliving one wait window rendered as a bare JSON
+  // dump, no scene thumbnails. Always ship the same kind:'status' grid.
+  const creativeDirectorCard = (status, generation_id, text) => {
+    const scenes = setScenes(status);
+    return uiCompleted({
+      // Also when get_generation_status asked: only under this name does a live card
+      // follow the set by its own id. The tile ids are scenes, nothing answers for them.
+      tool: 'get_creative_director_status', kind: 'status', client,
+      model: 'Generations', gen: { generation_id }, generation_id,
+      settings: {},
+      // The live card polls this tool and reads the batch state from here. Without
+      // it the first check, taken before any scene exists, looked finished.
+      state: status.state,
+      error: status.state === 'failed' ? failureReason(status) : undefined,
+      count: scenes.length,
+      scenes,
+      credits_used: creditFields(status).credits_used,
+      items: sceneTiles(scenes, (s) => generation_id + '-' + s.scene_number),
+    }, text);
+  };
+
   // ─── get_creative_director_status ──────────────────────────
   // Creative Director uses a DEDICATED status route (per-scene state + all
   // scene image/video URLs). The generic get_generation_status hits
@@ -694,14 +731,7 @@ function registerGenerateTools(server, client, options = {}) {
       } else {
         status = await client.get(statusUrl);
       }
-      const scenes = (status.scenes || []).map(s => ({
-        scene_number: s.scene_number,
-        status: s.status,
-        title: s.title,
-        image_urls: s.image_urls || null,
-        video_urls: s.video_urls || null,
-        ...(s.error ? { error: s.error } : {})
-      }));
+      const scenes = setScenes(status);
       const error = status.state === 'failed' ? failureReason(status) : undefined;
       const completed = scenes.filter(s => s.status === 'completed').length;
       const text = JSON.stringify({
@@ -719,29 +749,7 @@ function registerGenerateTools(server, client, options = {}) {
           ? `FINAL: this batch ${status.state === 'failed' ? 'failed. Tell the user why (see error)' : 'was cancelled'}. Do not check it again. Any completed scene's image_urls/video_urls are still valid.`
           : `Still running — not a failure. Each wait=true call blocks for at most ~${WAIT_WINDOW_S}s, and a video batch routinely outlasts several windows, so call get_creative_director_status again with wait=true and keep going until state is terminal. Scenes that already carry image_urls/video_urls are done; never re-run generate_creative_director.`
       }, null, 2);
-      // Same text-only gap as get_generation_status/pollBatch, called out in
-      // this tool's own comment above ("especially parallel VIDEO scenes that
-      // exceed the blocking poll window") — a CD batch checked here after
-      // outliving one wait window rendered as a bare JSON dump, no scene
-      // thumbnails. Always ship the same kind:'status' grid, one item per scene.
-      return uiCompleted({
-        tool: 'get_creative_director_status', kind: 'status', client,
-        model: 'Generations', gen: { generation_id }, generation_id,
-        settings: {},
-        // The live card polls this tool and reads the batch state from here. Without
-        // it the first check, taken before any scene exists, looked finished.
-        state: status.state,
-        error,
-        count: scenes.length,
-        scenes,
-        credits_used: creditFields(status).credits_used,
-        // One tile per output: a scene can hold several images.
-        items: scenes.flatMap(s => {
-          const tile = { id: generation_id + '-' + s.scene_number, state: s.status, error: s.error, title: s.title || ('Scene ' + s.scene_number) };
-          const media = [...(s.image_urls || []), ...(s.video_urls || [])];
-          return media.length ? media.map((url) => ({ ...tile, url })) : [tile];
-        }),
-      }, text);
+      return creativeDirectorCard(status, generation_id, text);
     }
   );
 
@@ -1695,6 +1703,8 @@ function registerGenerateTools(server, client, options = {}) {
       // Card-only, like `inputs` below: a refused check (404, 401) will be refused again,
       // a server error may pass, and the card has to tell them apart.
       const checkFailures = {};
+      // Creative Director ids: the API answers them with scenes[] and no `result`.
+      const sets = {};
       // One status check (or blocking poll) per id. Never let one bad id
       // reject the whole batch — surface it as a failed entry instead.
       const checkOne = async (id) => {
@@ -1702,22 +1712,29 @@ function registerGenerateTools(server, client, options = {}) {
         // local file's uploaded URL, so without it a video-to-video card never
         // shows the video it transformed.
         const statusUrl = `/v1/generate/${encodeURIComponent(id)}/status?include=request`;
+        const read = async (url) => {
+          const answer = await client.get(url);
+          if (answer && Array.isArray(answer.scenes)) sets[id] = answer;
+          return answer;
+        };
         try {
           if (wait) {
             // Only the assistant waits here (cards poll with wait:false), so check
             // often enough that a finished job is told at once. The window itself is
             // bounded by the transport — see WAIT_WINDOW_MS above.
-            const result = await pollUntilDone(client, id, { interval: 5000, timeout: windowMs, statusUrl });
+            const result = await pollUntilDone({ get: read }, id, { interval: 5000, timeout: windowMs, statusUrl });
             return { generation_id: id, ...result };
           }
-          const result = await client.get(statusUrl);
+          const result = await read(statusUrl);
           return { generation_id: id, ...result };
         } catch (err) {
+          // What a stopped or unfinished set already made is paid for.
+          const scenes = sets[id] && { scenes: sets[id].scenes };
           if (err.timedOut) {
-            return { generation_id: id, state: 'processing', _timed_out: true, note: `Still running after this ~${WAIT_WINDOW_S}s wait window — call get_generation_status again with wait=true.` };
+            return { generation_id: id, state: 'processing', _timed_out: true, note: `Still running after this ~${WAIT_WINDOW_S}s wait window — call get_generation_status again with wait=true.`, ...scenes };
           }
           if (err.name === 'GenerationFailedError') {
-            return { generation_id: id, state: err.state || 'failed', error: err.message };
+            return { generation_id: id, state: err.state || 'failed', error: err.message, ...scenes };
           }
           checkFailures[id] = err.status || undefined;
           return { generation_id: id, state: 'unknown', error: err.message };
@@ -1770,6 +1787,12 @@ function registerGenerateTools(server, client, options = {}) {
           ? 'This generation is in a FINAL state — do not poll it again.'
           : pendingHint;
         const singleText = JSON.stringify(single, null, 2);
+        const set = sets[single.generation_id];
+        if (set) {
+          const card = await creativeDirectorCard(set, single.generation_id, singleText);
+          card.structuredContent._hint = single._hint;
+          return card;
+        }
         const res = single.result || {};
         // A live generation card polls THIS branch from inside its own iframe,
         // and it reads structuredContent — never the text (apps/html.js
@@ -1912,9 +1935,9 @@ function registerGenerateTools(server, client, options = {}) {
         },
         settings: {},
         reference_images: actualRefs,
-        items: results.map(r => {
+        items: results.flatMap(r => {
           const res = r.result || {};
-          return {
+          const item = {
             id: r.generation_id,
             state: r.state,
             error: ['failed', 'unknown'].includes(r.state) ? r.error : undefined,
@@ -1931,6 +1954,17 @@ function registerGenerateTools(server, client, options = {}) {
             ...present(res, [...TRANSCRIPT_KEYS, ...RESULT_EXTRAS]),
             ...present(r, ['failure']),
           };
+          const set = sets[r.generation_id];
+          if (!set) return [item];
+          const scenes = setScenes(set);
+          const tiles = sceneTiles(scenes, () => r.generation_id).map((t) => ({ ...t, urls: t.url ? [t.url] : undefined }));
+          // One item per id while anything runs, because a live card checks the items' ids again.
+          // Once all are final, one per picture.
+          if (pending.length || !tiles.length) {
+            const urls = tiles.flatMap((t) => t.urls || []);
+            return [{ ...item, scenes, url: urls[0], urls }];
+          }
+          return [{ ...item, scenes, ...tiles[0] }, ...tiles.slice(1)];
         }),
       }, text, extraContent);
       Object.assign(out.structuredContent, summary);
