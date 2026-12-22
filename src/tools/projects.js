@@ -557,11 +557,11 @@ function registerProjectTools(server, client) {
           id: s.session_id,
           title: s.name || s.types[0] || s.type || 'Session',
           subtitle: [
-            s.session_id,
             (s.types || []).join(', '),
-            s.project_id ? 'project ' + s.project_id : null,
             s.updated_at ? String(s.updated_at).slice(0, 10) : null
           ].filter(Boolean).join(' · '),
+          // Not drawn: card hosts give the agent this object instead of the text.
+          project_id: s.project_id,
           badge: (s.types && s.types[0]) || undefined
         })),
         // This route sends no total: null means unknown, never the size of the page.
