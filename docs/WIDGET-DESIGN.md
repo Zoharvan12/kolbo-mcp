@@ -36,6 +36,15 @@ Source of truth for every MCP App card. Evidence: Higgsfield widget audit (`rese
 - Small buttons keep their size and grow their tap area with `::before` under `@media (pointer: coarse)`.
 - Text written by people (prompts, titles, names, errors) carries `dir="auto"`. Use `inline-start` / `inline-end`, never left / right.
 
+## Card behaviour to keep
+
+- Browser storage: a finished result is kept under `kolbo:done:` plus all ids of the set; `kolbo:told:` marks failures the assistant already heard about.
+- The canvas layout (grid class `n1`) is only for a running job. One finished tile uses the class `one`, with the chips below it.
+- A failed tile holds its reason in the normal flow between badge and label, and grows when it is too low.
+- With a right-to-left prompt, Copy and Expand stand on the left. The room kept for them is 152 px on either side.
+- A status check names the media only when the server sends a type or a file is there.
+- `redraw(box, html, instead)` in `html.js` fills a box again and keeps the keyboard focus. `noCardData(result)` shows the reason of a failed call, or folds the card away.
+
 ## Element checklist
 
 Reviewed one by one in dark theme through headless captures of `npm run gallery` (`?only=<card>&dark=1`). Status is what was seen, not assumed.

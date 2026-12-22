@@ -695,7 +695,7 @@ A USD key pays from a USD wallet and kolbo-api refuses it on `/api/v1` (key boun
 | `generate_elements` | `pruna_references`, `kling_media` or `draft_references` with uploaded image/video/audio references |
 | `get_generation_status` | `GET /jobs/:id` |
 
-Two-step spend: the first call returns a USD quote and charges nothing; the same tool with identical arguments within the quote lifetime submits `POST /jobs` (idempotency key held per quote) and polls. Every other tool returns "<tool> is not available on USD API plans yet". Results are text only (no widget structuredContent). Remote connector (`opts.remote`) is never routed. Check: `test/usd-routing.test.js` (in `prepublishOnly`).
+Two-step spend: the first call returns a USD quote and charges nothing; the same tool with identical arguments within the quote lifetime submits `POST /jobs` (idempotency key held per quote) and polls for at most 45 s. An identical call returns the job already started, marked `_same_job`, until its end was handed over or five minutes after it was shown running; a submit whose answer got lost is repeated with the same key even after the quote expired. Every other tool returns "<tool> is not available on USD API plans yet". Remote connector (`opts.remote`) is never routed. Check: `test/usd-routing.test.js` (in `prepublishOnly`).
 
 ## Environment Variables
 
