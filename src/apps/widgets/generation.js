@@ -854,14 +854,14 @@ function liveFromStatus(sc) {
   var ids = sc.items.map(function (it) { return it && it.id; });
   if (ids.some(function (id) { return !id; })) return sc;
   if (!sc.items.some(function (it) { return !isTerminal(it.state); })) return sc;
-  // The tool that checks says nothing about what it checked; the files that are there do,
-  // and before there is one, the type of the jobs. Unknown or mixed: no label.
+  // The files that are there say what the jobs make, and before there is one, their type or
+  // the tool that made them. A plain status check with unknown or mixed types: no label.
   var kind = sc.kind;
   if (kind === 'status' || !kind) {
     var there = sc.items.filter(function (it) { return it.url; })[0];
     var kinds = sc.items.map(function (it) { return kindFromType(it.type); });
-    kind = there ? kindFromTool(sc.tool, { urls: [there.url] })
-      : kinds.every(function (k) { return k === kinds[0]; }) ? kinds[0] : 'status';
+    kind = kinds.every(function (k) { return k === kinds[0]; }) ? kinds[0] : 'status';
+    if (there || (kind === 'status' && sc.tool !== 'get_generation_status')) kind = kindFromTool(sc.tool, { urls: [there && there.url] });
   }
   var live = Object.assign({}, sc, {
     phase: 'generating', kind: kind, items: undefined,
