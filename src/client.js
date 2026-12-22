@@ -77,17 +77,30 @@ class KolboApiError extends Error {
 // fetch() reports every connection problem as "fetch failed". Status 0 keeps it a passing
 // problem for polling.js, so one dropped status read never ends the wait for a paid job.
 const NEVER_SENT = new Set(['ECONNREFUSED', 'ENOTFOUND', 'EAI_AGAIN', 'UND_ERR_CONNECT_TIMEOUT']);
+const MAYBE_STARTED = ' If this was a generation, check get_generation_status or list_media before trying again; it may have started.';
 function networkError(err, url, method) {
   if (err.name === 'TypeError' && err.message !== 'fetch failed') return err; // a bad address or key, not the network
   const mayHaveStarted = method === 'POST' && !NEVER_SENT.has(err.cause?.code);
-  const maybeStarted = mayHaveStarted
-    ? ' If this was a generation, check get_generation_status or list_media before trying again; it may have started.' : '';
   const error = new KolboApiError(
-    `Could not reach Kolbo at ${new URL(url).host}. Check the internet connection, VPN or firewall.${maybeStarted}`,
+    `Could not reach Kolbo at ${new URL(url).host}. Check the internet connection, VPN or firewall.${mayHaveStarted ? MAYBE_STARTED : ''}`,
     { code: 'NETWORK_ERROR', status: 0 }
   );
   error.cause = err;
   error.mayHaveStarted = mayHaveStarted; // paid tools that answer inline warn about the charge on this
+  return error;
+}
+
+/** The body as JSON, or undefined for a gateway page or a cut-off answer. Read it before the abort signals are let go. */
+const readJson = (response) => response.json().catch((err) => { if (isAbortError(err)) throw err; });
+
+/** An answer that is not the API's JSON. After a submit it says nothing about whether the job started. */
+function unreadableAnswer(response, method, hint = '') {
+  const mayHaveStarted = method === 'POST' && (response.ok || response.status >= 500);
+  const error = new KolboApiError(
+    `${`API error: ${response.status} ${response.statusText}`.trimEnd()}${hint}${mayHaveStarted ? `.${MAYBE_STARTED}` : ''}`,
+    { status: response.status, data: null }
+  );
+  error.mayHaveStarted = mayHaveStarted;
   return error;
 }
 
@@ -486,9 +499,10 @@ class KolboClient {
     const composed = composeSignals([callerSignal, timeoutSignal(requestTimeoutMs)]);
     options.signal = composed.signal;
 
-    let response;
+    let response, data;
     try {
       response = await fetch(url, options);
+      data = await readJson(response);
     } catch (err) {
       if (isAbortError(err)) {
         if (callerSignal?.aborted) {
@@ -509,15 +523,7 @@ class KolboClient {
       composed.cleanup();
     }
 
-    let data;
-    try {
-      data = await response.json();
-    } catch (_) {
-      throw new KolboApiError(`API error: ${response.status} ${response.statusText}`, {
-        status: response.status,
-        data: null
-      });
-    }
+    if (data === undefined) throw unreadableAnswer(response, method);
 
     if (!response.ok || data.success === false) {
       // Some routes answer { error: { code, message } } instead of { error, code }.
@@ -633,7 +639,7 @@ class KolboClient {
 
     const callerSignal = progress.signal();
     const composed = composeSignals([callerSignal, timeoutSignal(UPLOAD_TIMEOUT_MS)]);
-    let response;
+    let response, data;
     try {
       response = await fetch(url, {
         method,
@@ -645,6 +651,7 @@ class KolboClient {
         credentials: 'omit',
         signal: composed.signal
       });
+      data = await readJson(response);
     } catch (err) {
       if (isAbortError(err)) {
         if (callerSignal?.aborted) {
@@ -664,16 +671,10 @@ class KolboClient {
       composed.cleanup();
     }
 
-    let data;
-    try {
-      data = await response.json();
-    } catch (_) {
+    if (data === undefined) {
       const hint = response.status === 413 && reqPath !== '/v1/media/upload'
         ? '. The file is too large to send with this call: upload it with upload_media first, then pass the URL it returns' : '';
-      throw new KolboApiError(`API error: ${response.status} ${response.statusText}${hint}`, {
-        status: response.status,
-        data: null
-      });
+      throw unreadableAnswer(response, method, hint);
     }
 
     if (!response.ok || data.success === false) {
