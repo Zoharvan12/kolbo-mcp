@@ -544,7 +544,7 @@ video::-webkit-media-controls-fullscreen-button { display: none !important; }
 #stage > .k-gen-grid, #stage > .k-grid { padding: 8px; border-radius: 20px; background: var(--panel); }
 
 .k-expand-hint { display: none; }
-.k-thumbs { display: flex; gap: 6px; margin: 8px 0 0; justify-content: center; }
+.k-thumbs { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0 0; justify-content: center; }
 .k-thumbs .k-thumb { width: 44px; height: 44px; border-radius: 9px; overflow: hidden; cursor: pointer;
   border: 2px solid transparent; opacity: 0.6; transition: all 150ms var(--smooth); flex: none; }
 .k-thumbs .k-thumb:hover { opacity: 1; }
