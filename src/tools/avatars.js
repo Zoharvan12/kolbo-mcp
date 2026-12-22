@@ -340,13 +340,15 @@ function registerAvatarTools(server, client) {
       if (video.script && !avatar_id && !voice_url && !stock_voice_id) throw new Error('A script needs a voice: pass voice_url or stock_voice_id, or use audio_url.');
       const person = avatar_id || (await client.post('/v1/avatars', { name: name || 'My photo', consent, quick: true, photo_urls: [photo_url], voice_url, stock_voice_id }))?.avatar?.avatar_id;
       const id = encodeURIComponent(person);
-      const sceneId = (await client.post(`/v1/avatars/${id}/scenes`, { as_is: true, consent, photo_url }))?.scene?.scene_id;
+      let sceneId;
       try {
+        sceneId = (await client.post(`/v1/avatars/${id}/scenes`, { as_is: true, consent, photo_url }))?.scene?.scene_id;
         const r = await client.post(`/v1/avatars/${id}/videos`, { mode: 'photo', scene_id: sceneId, ...video });
         return text({ avatar_id: person, scene_id: sceneId, ...r?.video });
       } catch (e) {
-        // The person and the photo are saved, so a second call here would make a duplicate avatar.
-        e.message = `${e.message} (avatar_id ${person} and scene_id ${sceneId} are saved: retry with create_avatar_video mode photo.)`;
+        // The person (and maybe the photo) is saved, so the same call again would make a duplicate avatar.
+        if (sceneId) e.message = `${e.message} (avatar_id ${person} and scene_id ${sceneId} are saved: retry with create_avatar_video mode photo.)`;
+        else if (!avatar_id) e.message = `${e.message} (avatar_id ${person} is saved: call talking_photo again with that avatar_id, or it makes a second avatar.)`;
         throw e;
       }
     }
