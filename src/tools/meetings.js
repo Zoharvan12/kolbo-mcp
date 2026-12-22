@@ -154,11 +154,11 @@ function registerMeetingTools(server, client) {
   // ─── reading ────────────────────────────────────────────────
   server.tool(
     'list_meetings',
-    `List the user's meetings in ${PRODUCT} (their meeting notetaker), newest first: title, status, how it was captured (notetaker bot, Chrome extension, phone or upload), platform, date, length, linked project. Filter by text (q), project_id or source. Use get_meeting for the notes and get_meeting_transcript for what was said. ${LANGUAGE}`,
+    `List the user's meetings in ${PRODUCT} (their meeting notetaker), newest first: title, status, how it was captured (notetaker bot, Chrome extension, phone or upload), platform, date, length, linked project. Filter by title (q), project_id or source. Use get_meeting for the notes and get_meeting_transcript for what was said. ${LANGUAGE}`,
     {
       page: z.number().int().min(1).optional().describe('Page, 1-based. Default 1.'),
       limit: z.number().int().min(1).max(50).optional().describe('Meetings per page, max 50. Default 20.'),
-      q: z.string().max(200).optional().describe('Search titles, notes and participants.'),
+      q: z.string().max(200).optional().describe('Words from the meeting title. Titles only: it does not look in the notes, the transcript or the participants, so no result does not mean there was no such meeting. For a person or a topic use ask_meetings, or list without q and read the rows.'),
       project_id: z.string().max(64).optional().describe('Only meetings linked to this project (id from list_projects).'),
       source: z.enum(SOURCES).optional().describe('Only meetings captured this way: bot (notetaker in the call), extension (Chrome, no bot), phone, upload, import (brought in from another notetaker with import_meetings).'),
     },
