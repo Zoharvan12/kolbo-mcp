@@ -2672,7 +2672,7 @@ function registerGenerateTools(server, client, options = {}) {
           };
           return uiResult(UI.transcript, JSON.stringify(payload, null, 2), {
             ...payload, widget: 'transcript', phase: 'completed',
-            audio_url: isUrl ? source : (r.audio_url || undefined),
+            audio_url: r.audio_url || (isUrl ? source : undefined),
           });
         }
       }
