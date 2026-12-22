@@ -458,6 +458,16 @@ function renderChips(sc) {
   if (many && !kind) h += chip(sc.count + ' items');
   h += templateHTML(sc) + referenceHTML(sc);
   el('chips').innerHTML = h;
+  playRefs();
+}
+// A looping input clip downloads whole, so a chat full of cards nobody looks at must
+// not fetch them. Runs after every chip redraw, which makes new <video> elements.
+function playRefs() {
+  if (!seen) { whenSeenFns.push(playRefs); return; }
+  Array.prototype.forEach.call(el('chips').querySelectorAll('video[data-src]'), function (v) {
+    v.setAttribute('src', v.getAttribute('data-src'));
+    v.removeAttribute('data-src');
+  });
 }
 
 var REF_VIDEO_RE = /\\.(mp4|mov|webm|mkv|avi|m4v)(\\?|#|$)/i;
@@ -510,7 +520,8 @@ function referenceHTML(sc) {
     } else if (refs[i].kind === 'video') {
       // Plays in a silent loop so the input's motion is readable at a glance.
       // #t=0.1 so it is a real frame, not black, wherever autoplay is refused.
-      h += '<video class="k-ref-thumb k-peek-hit" src="' + url + '#t=0.1" autoplay loop muted playsinline title="'
+      // data-src: playRefs() starts the download once the card is on screen.
+      h += '<video class="k-ref-thumb k-peek-hit" data-src="' + url + '#t=0.1" autoplay loop muted playsinline title="'
         + title + '"' + peek + ' onerror="this.style.display=\\'none\\'"></video>';
     } else if (refs[i].kind === 'audio') {
       h += '<span class="k-ref-audio" title="' + title + '"><span>' + ICONS.sound + (SOURCE_AUDIO_TOOLS[sc.tool] ? ' Source audio' : ' audio ref') + '</span><audio controls preload="none" src="' + url + '"></audio></span>';
