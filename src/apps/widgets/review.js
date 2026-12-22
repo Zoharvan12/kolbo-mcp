@@ -220,16 +220,17 @@ function call(name, args, ms) {
 }
 
 function loadComments(id, force) {
-  if (!id || S.loading[id] || (S.comments[id] && !force)) return;
-  S.loading[id] = true; S.failed[id] = '';
-  call('list_review_comments', { asset_id: id }, 30000).then(function (sc) {
+  if (S.loading[id]) return force ? S.loading[id].then(function () { return loadComments(id, true); }) : S.loading[id];
+  if (S.comments[id] && !force) return;
+  S.failed[id] = '';
+  return S.loading[id] = call('list_review_comments', { asset_id: id }, 30000).then(function (sc) {
     S.comments[id] = sc.comments || [];
   }).catch(function (e) {
     // renderNotes shows this with a Try again button and does not load by itself:
     // every retry is a host tool call, and an automatic one looped forever.
     S.failed[id] = e.code === 'KOLBO_HOST_TIMEOUT' ? 'This app is not answering the card. Open the review in Kolbo to see them.' : e.message;
   })
-    .then(function () { S.loading[id] = false; if (A() && A().id === id) renderNotes(); renderStrip(); });
+    .then(function () { S.loading[id] = null; if (A() && A().id === id) renderNotes(); renderStrip(); });
 }
 
 // Cuts per page of the strip: two rows at most, so the player stays near the top.
@@ -526,8 +527,17 @@ function share() {
 }
 
 function sendToAgent() {
-  var a = A(); var n = openCount(a.id); // null: the notes are not on hand, so let the agent read them
-  if (n === 0) return msg('No open notes to send.');
+  var a = A();
+  if (openCount(a.id) !== 0) return passNotes(a);
+  // None on hand, but clients comment while the card stays open: look again before saying so.
+  el('agentBtn').disabled = true; msg('Looking for new notes...');
+  loadComments(a.id, true).then(function () {
+    el('agentBtn').disabled = false;
+    if (openCount(a.id) === 0 && !S.failed[a.id]) msg('No open notes to send.'); else passNotes(a);
+  });
+}
+function passNotes(a) {
+  var n = openCount(a.id); // null or 0: the notes could not be read here, so let the agent read them
   var text = 'Apply the ' + (n ? n + ' ' : '') + 'open Kolbo Review notes on "' + a.name + '" (review asset ' + a.id + '). Read them with list_review_comments, fix the cut against their timecodes, then upload the new cut with add_review_version and resolve each note you addressed.';
   var btn = el('agentBtn');
   btn.disabled = true; msg('');
@@ -629,7 +639,9 @@ function render(result) {
   var idx = 0; for (var i = 0; i < assets.length; i++) if (assets[i].id === want) idx = i;
   S.ai = idx;
   if (!prev) S.page = Math.floor(idx / STRIP);
-  if (Array.isArray(sc.comments) && assets[idx]) S.comments[assets[idx].id] = sc.comments;
+  // An empty list is what every new cut ships with, and this card is opened again after clients have
+  // commented: renderNotes() then asks the server. Sent again: what was loaded since is newer.
+  if (sc.comments && sc.comments.length && !S.comments[assets[idx].id]) S.comments[assets[idx].id] = sc.comments;
   renderStrip(); loadMedia(); renderNotes(); syncCompose();
 }
 window.kolbo.onToolInput(function (args) { S.input = args; if (S.assets.length) renderPager(); });
