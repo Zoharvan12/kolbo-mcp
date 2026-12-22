@@ -282,14 +282,16 @@ function registerGenerateTools(server, client, options = {}) {
     ...opts,
     allowLocalFiles: !options.remote,
   });
-  // JSON-body tools (image_tools) cannot carry a file, so a local path is
-  // uploaded to the media library first and its CDN URL is sent instead.
-  // URLs pass through untouched.
+  // JSON-body tools (image_tools, video-from-video) cannot carry a file, so a local
+  // path is uploaded to the media library first and its CDN URL is sent instead.
+  // URLs pass through untouched; anything else throws, it is never dropped.
   const rehostLocal = async (source, kind, project_id) => {
     if (!source || isUrlSource(source)) return source;
     const file = await resolveInput(source, kind);
+    // The library reads a file of unknown type (.m4v, no extension) as a picture.
+    const known = file.contentType !== 'application/octet-stream';
     const form = new FormData();
-    form.append('file', file.buffer, { filename: file.filename, contentType: file.contentType });
+    form.append('file', file.buffer, { filename: file.filename, contentType: known ? file.contentType : kind === 'video' ? 'video/mp4' : file.contentType });
     if (project_id) form.append('project_id', project_id);
     const uploaded = await client.postMultipart('/v1/media/upload', form);
     const url = uploaded?.media?.url || uploaded?.url;
@@ -1973,7 +1975,7 @@ function registerGenerateTools(server, client, options = {}) {
       resolution: z.string().optional().describe('Video resolution or named tier: read supported_resolutions from list_models. For Seedance 2.5 Draft use resolution="480p-draft" on the matching public model: seedance-2-5 for creation, seedance-2-5-video-to-video for editing. Plain "480p" generates regular video, NOT Draft. Finalize an actual draft with video_tools operation="draft_quote" then "draft_enhance".'),
       sound_enabled: z.boolean().optional().describe('Enable (`true`) or disable (`false`) AI-generated synced audio on the output video. Honored by `sound_generation_type: "native"` models (Kling O3/V3, Veo 3.1, PixVerse V6). Omit to use `sound_enabled_by_default`. Enabling sound may apply `sound_credit_multiplier` to cost.'),
       keyframes: z.array(z.object({
-        image_url: z.string().describe('Public URL of the keyframe image'),
+        image_url: z.string().describe('URL or absolute local path of the keyframe image'),
         timestamp_seconds: z.number().describe('Moment on the OUTPUT timeline (seconds, 0 = first frame) where this image is pinned')
       })).optional().describe('Timeline-pinned keyframes for multi-keyframe models (e.g. "flux-3-keyframes", "luma-ray-3-2-storyboard"): the model generates the motion BETWEEN the pinned images. Only models with `supports_keyframes: true` in list_models accept this; cap = `max_keyframes` (FLUX 3: 10). Requires an explicit `duration` — timestamps beyond it are clamped. Ignored by ordinary elements models. OPTIONAL for flux-3-keyframes: if omitted, pass the images via reference_images instead — they are played through IN ORDER, timed from timing language in the prompt or spaced evenly. Pass explicit keyframes only when you need exact control.'),
       keep_original_sound: z.boolean().optional().describe('Kling 4 reference generation: preserve a reference video soundtrack. Requires reference_videos. Omit for generated synchronized audio.'),
@@ -1991,6 +1993,8 @@ function registerGenerateTools(server, client, options = {}) {
       aspect_ratio = await resolveCatalogAspectRatio(client, model, aspect_ratio, 'elements');
       validateVideoPrompt({ prompt, duration, aspect_ratio, multi_shots, multi_shot_count });
       if (!prompt && !PROMPTLESS_NATIVE.has(model)) throw new Error('prompt is required');
+      // The API takes keyframes as web addresses only, in both forms of the request below.
+      keyframes = keyframes && await Promise.all(keyframes.map(async (k) => ({ ...k, image_url: await rehostLocal(k.image_url, 'image', project_id) })));
 
       // Elements is the one tool that takes all three modalities, and either a
       // URL or a local path for any of them. Bucket every input by the kind the
@@ -2437,18 +2441,18 @@ function registerGenerateTools(server, client, options = {}) {
       style_id: z.string().optional().describe('Morphious Styles only (kolbo-morphious-motion or kolbo-morphious-swap; Standard only, the Lite modes refuse a style): id of a look from list_morphious_styles (Kolbo catalog or a custom style the user made). Restyles the WHOLE video in that look; the style counts as reference image 1, so no reference_images are needed. Prompt optional.'),
       draft: z.boolean().optional().describe('Special Draft mode. True forces 480p Draft even if resolution says 1080p; false selects regular video. Only supported when list_models advertises draft capabilities. For Seedance 2.5 editing use model seedance-2-5-video-to-video with generate_video_from_video; the source duration and aspect ratio are preserved. Uses ordinary credits; finalize through draft_quote then draft_enhance.'),
       resolution: z.string().optional().describe('Video resolution or named tier: read supported_resolutions from list_models. For Seedance 2.5 Draft use resolution="480p-draft" on the matching public model: seedance-2-5 for creation, seedance-2-5-video-to-video for editing. Plain "480p" generates regular video, NOT Draft. Finalize an actual draft with video_tools operation="draft_quote" then "draft_enhance".'),
-      reference_images: z.array(z.string()).optional().describe('Array of reference image URLs for models that support additional image inputs. **Cap: pass at most `max_images` URLs from list_models — if `max_images === 0` the model does not accept image refs.** Examples: character reference images for Kling O1/O3, style reference for Aleph/gen4_aleph, character image for WAN VACE video-edit.'),
+      reference_images: z.array(z.string()).optional().describe('Array of reference images (URLs or absolute local paths) for models that support additional image inputs. **Cap: pass at most `max_images` URLs from list_models — if `max_images === 0` the model does not accept image refs.** Examples: character reference images for Kling O1/O3, style reference for Aleph/gen4_aleph, character image for WAN VACE video-edit.'),
       reference_audio_urls: z.array(z.string().url()).max(5).optional().describe('Muse Video 2 edits and continuation only. Up to 5 HTTPS voice or music URLs. Mention them as @Audio1, @Audio2 etc. Only the first 30 seconds of each are used.'),
-      reference_audios: z.array(z.string()).optional().describe('Happy Wan video edit only (happy-wan-video-to-video): up to 10 reference audio URLs (wav/mp3 work on every route), each 2-45 s, 45 s in total. Validated before credits; other models reject or ignore it.'),
-      reference_videos: z.array(z.string()).optional().describe('Muse Video 2 edits allow four extra Kolbo-hosted videos, each at least 4s and 30s total including source. Continue takes only the source. Array of additional reference video URLs for models that support multiple video inputs. **Cap: pass at most `max_videos` URLs from list_models — if `max_videos <= 1` only the source_video is accepted.** Example: WAN 2.6 reference-to-video accepts 1–3 reference videos.'),
-      elements: z.array(z.string()).optional().describe('Array of element image URLs. **Cap: pass at most `max_elements` URLs from list_models — if `max_elements === 0` the model does not accept elements.** Elements are style or character reference assets alongside the main video.'),
+      reference_audios: z.array(z.string()).optional().describe('Happy Wan video edit only (happy-wan-video-to-video): up to 10 reference audio clips, URLs or absolute local paths (wav/mp3 work on every route), each 2-45 s, 45 s in total. Validated before credits; other models reject or ignore it.'),
+      reference_videos: z.array(z.string()).optional().describe('Muse Video 2 edits allow four extra Kolbo-hosted videos, each at least 4s and 30s total including source. Continue takes only the source. Array of additional reference videos (URLs or absolute local paths) for models that support multiple video inputs. **Cap: pass at most `max_videos` URLs from list_models — if `max_videos <= 1` only the source_video is accepted.** Example: WAN 2.6 reference-to-video accepts 1–3 reference videos.'),
+      elements: z.array(z.string()).optional().describe('Array of element images (URLs or absolute local paths). **Cap: pass at most `max_elements` URLs from list_models — if `max_elements === 0` the model does not accept elements.** Elements are style or character reference assets alongside the main video.'),
       sound_enabled: z.boolean().optional().describe('Enable (`true`) or disable (`false`) AI-generated synced audio on the output video. Honored by `sound_generation_type: "native"` models (Kling O3/V3, Veo 3.1, PixVerse V6). Omit to use `sound_enabled_by_default`. Enabling sound may apply `sound_credit_multiplier` to cost.'),
       // VEED Subtitles (model: veed/subtitles) — burns styled subtitles into the video
       preset: z.string().optional().describe('VEED Subtitles only: caption style preset (e.g. "glass", "whisper", "fusion", "simple", "vegas"). Call list_models type="video_to_video" for the veed/subtitles model. Ignored by other models.'),
       source_language: z.string().optional().describe('VEED Subtitles only: BCP-47 code of the spoken language to improve transcription accuracy (e.g. "en-US", "es-ES", "he-IL"). Omit to auto-detect.'),
       translation_language: z.string().optional().describe('VEED Subtitles only: BCP-47 code to translate the subtitles into (e.g. "en-US", "fr-FR"). Omit to keep the original spoken language.'),
       srt_content: z.string().optional().describe('VEED Subtitles only: raw .srt subtitle text to burn in. When set, auto-transcription is skipped.'),
-      srt_file_url: z.string().optional().describe('VEED Subtitles only: URL to a .srt subtitle file. Alternative to srt_content. When set, auto-transcription is skipped.'),
+      srt_file_url: z.string().optional().describe('VEED Subtitles only: URL or absolute local path of a .srt subtitle file. Alternative to srt_content. When set, auto-transcription is skipped.'),
       vocabulary: z.array(z.object({
         word: z.string().describe('Correct spelling to enforce'),
         replaces: z.array(z.string()).describe('Mis-transcriptions to replace with `word`'),
@@ -2481,52 +2485,27 @@ function registerGenerateTools(server, client, options = {}) {
       aspect_ratio = await resolveCatalogAspectRatio(client, model, aspect_ratio, 'video_to_video');
       if (!source_video) throw new Error('source_video is required');
 
-      const isUrl = /^https?:\/\//i.test(source_video);
-      let startResponse;
-      if (isUrl) {
-        startResponse = await client.post('/v1/generate/video-from-video', {
-          video_url: source_video, prompt, model, aspect_ratio, duration, keep_original_sound, last_frame_url, enhance_prompt, visual_dna_ids, style_id, resolution, draft, sound_enabled,
-          reference_images, reference_videos, reference_audios, reference_audio_urls, elements, preset, source_language, translation_language,
-          srt_content, srt_file_url, vocabulary, customization,
-          enhancement_model, target_fps, slowdown_factor, output_format,
-          project_id, session_id
-        });
-      } else {
-        const resolved = await resolveInput(source_video, 'video');
-        const form = new FormData();
-        form.append('files', resolved.buffer, { filename: resolved.filename, contentType: resolved.contentType });
-        if (prompt) form.append('prompt', prompt);
-        if (preset) form.append('preset', preset);
-        if (source_language) form.append('source_language', source_language);
-        if (translation_language) form.append('translation_language', translation_language);
-        if (srt_content) form.append('srt_content', srt_content);
-        if (srt_file_url) form.append('srt_file_url', srt_file_url);
-        if (vocabulary) form.append('vocabulary', JSON.stringify(vocabulary));
-        if (customization) form.append('customization', JSON.stringify(customization));
-        if (model) form.append('model', model);
-        if (aspect_ratio) form.append('aspect_ratio', aspect_ratio);
-        if (duration !== undefined) form.append('duration', String(duration));
-        if (enhance_prompt !== undefined) form.append('enhance_prompt', String(enhance_prompt));
-        if (visual_dna_ids) form.append('visual_dna_ids', JSON.stringify(visual_dna_ids));
-        if (style_id) form.append('style_id', style_id);
-        if (resolution) form.append('resolution', resolution);
-        if (draft !== undefined) form.append('draft', String(draft));
-        if (sound_enabled !== undefined) form.append('sound_enabled', String(sound_enabled));
-        if (reference_images) form.append('reference_images', JSON.stringify(reference_images));
-        if (reference_videos) form.append('reference_videos', JSON.stringify(reference_videos));
-        if (reference_audio_urls) form.append('reference_audio_urls', JSON.stringify(reference_audio_urls));
-        if (reference_audios) form.append('reference_audios', JSON.stringify(reference_audios));
-        if (elements) form.append('elements', JSON.stringify(elements));
-        if (keep_original_sound !== undefined) form.append('keep_original_sound', String(keep_original_sound));
-        if (last_frame_url) form.append('last_frame_url', last_frame_url);
-        if (enhancement_model) form.append('enhancement_model', enhancement_model);
-        if (target_fps !== undefined) form.append('target_fps', String(target_fps));
-        if (slowdown_factor !== undefined) form.append('slowdown_factor', String(slowdown_factor));
-        if (output_format) form.append('output_format', output_format);
-        if (project_id) form.append('project_id', project_id);
-        if (session_id) form.append('session_id', session_id);
-        startResponse = await client.postMultipart('/v1/generate/video-from-video', form);
-      }
+      // Every file input goes up first, each file once: the API takes only web addresses
+      // and drops anything else without an error, so the paid video would miss that reference.
+      const uploads = new Map();
+      const hosted = (value, kind) => {
+        if (Array.isArray(value)) return Promise.all(value.map((v) => hosted(v, kind)));
+        if (!uploads.has(value)) uploads.set(value, rehostLocal(value, kind, project_id));
+        return uploads.get(value);
+      };
+      [source_video, reference_videos, reference_images, elements, last_frame_url, reference_audios, reference_audio_urls, srt_file_url] = await Promise.all([
+        hosted(source_video, 'video'), hosted(reference_videos, 'video'),
+        hosted(reference_images, 'image'), hosted(elements, 'image'), hosted(last_frame_url, 'image'),
+        hosted(reference_audios, 'audio'), hosted(reference_audio_urls, 'audio'), hosted(srt_file_url, 'document'),
+      ]);
+
+      const startResponse = await client.post('/v1/generate/video-from-video', {
+        video_url: source_video, prompt, model, aspect_ratio, duration, keep_original_sound, last_frame_url, enhance_prompt, visual_dna_ids, style_id, resolution, draft, sound_enabled,
+        reference_images, reference_videos, reference_audios, reference_audio_urls, elements, preset, source_language, translation_language,
+        srt_content, srt_file_url, vocabulary, customization,
+        enhancement_model, target_fps, slowdown_factor, output_format,
+        project_id, session_id
+      });
 
       if (returnsImmediately()) return submittedResult({
         tool: 'generate_video_from_video', kind: 'video', gen: startResponse, client, model,
@@ -2536,10 +2515,7 @@ function registerGenerateTools(server, client, options = {}) {
         reference_audio: reference_audio_urls || [],
         // The source clip IS the primary reference for a restyle — showing the
         // extra references while hiding the video being transformed was backwards.
-        reference_videos: [
-          ...(isUrl ? [source_video] : []),
-          ...(reference_videos || [])
-        ]
+        reference_videos: [...new Set([source_video, ...(reference_videos || [])])]
       });
 
       const poll = await pollOrTimedOut(client, startResponse.generation_id, {
@@ -2555,10 +2531,7 @@ function registerGenerateTools(server, client, options = {}) {
         settings: videoSettings({ duration, resolution, draft, aspect_ratio, mode: preset ? 'subtitles' : 'restyle', enhance_prompt, visual_dna_ids }),
         reference_images: [...(reference_images || []), ...(elements || [])],
         reference_audio: reference_audio_urls || [],
-        reference_videos: [
-          ...(isUrl ? [source_video] : []),
-          ...(reference_videos || [])
-        ],
+        reference_videos: [...new Set([source_video, ...(reference_videos || [])])],
         urls: result.result?.urls || [],
         playback_urls: result.result?.playback_urls,
         thumbnail_url: result.result?.thumbnail_url || null,
