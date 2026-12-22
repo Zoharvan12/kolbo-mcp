@@ -11,6 +11,7 @@
 const { randomUUID } = require('crypto');
 const { z } = require('zod');
 const { UI, uiResult } = require('../apps');
+const { pollUntilDone, waitWindowMs } = require('../polling');
 
 const slugField = z.string().min(1).max(200).regex(/^[\w-]+(\/[\w-]+)?$/)
   .describe('Trend slug from list_trends, e.g. "vanish" or "motion/kolbo-urban-dance-glide".');
@@ -30,7 +31,6 @@ const slugPath = slug => String(slug).split('/').map(encodeURIComponent).join('/
 const unwrap = r => (r && r.status === true && r.data !== undefined ? r.data : r);
 const text = value => ({ content: [{ type: 'text', text: JSON.stringify(value, null, 2) }] });
 const TERMINAL = new Set(['completed', 'failed', 'cancelled']);
-const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 
 function trendTile(t) {
   const example = (t.examples || [])[0] || {};
@@ -60,15 +60,27 @@ function runTile(r) {
 
 // Poll one run until it finishes or the window closes. A closed window is NOT a
 // failure: the run keeps going server-side and get_trend_run picks it up.
+// pollUntilDone brings the progress ticks and rides out one-off read errors.
 async function waitForRun(client, runId, maxMs) {
-  const deadline = Date.now() + maxMs;
-  let run;
-  for (;;) {
-    run = unwrap(await client.get(`/v1/trends/runs/${encodeURIComponent(runId)}`));
-    if (TERMINAL.has(run.status) || Date.now() >= deadline) return run;
-    await sleep(5000);
+  let run, readError;
+  const reader = {
+    get: async (url) => {
+      try { run = unwrap(await client.get(url)); } catch (err) { readError = err; throw err; }
+      return { state: TERMINAL.has(run.status) ? 'completed' : 'processing' };
+    },
+  };
+  try {
+    await pollUntilDone(reader, runId, { statusUrl: `/v1/trends/runs/${encodeURIComponent(runId)}`, interval: 5000, timeout: maxMs });
+  } catch (err) {
+    if (!err.timedOut) throw err;
+    if (!run) throw readError || err;
   }
+  return run;
 }
+
+// No answer, a timeout or a server error: the run may have started (and been charged) all the same.
+// A 4xx is a clear refusal, nothing started.
+const maybeStarted = err => !err.status || err.status === 408 || err.status >= 500;
 
 function runResult(run) {
   if (!TERMINAL.has(run.status)) {
@@ -77,7 +89,10 @@ function runResult(run) {
   return text(run);
 }
 
-function registerTrendTools(server, client) {
+function registerTrendTools(server, client, options = {}) {
+  // The hosted connector must answer inside the chat app's 60 s limit, or the run id is lost.
+  const windowMs = waitWindowMs(options);
+
   server.tool(
     'list_trends',
     'Browse Kolbo Trends: one-click generations with a hidden recipe (e.g. put yourself in a viral clip, turn a photo into an action figure). Includes Motion Library presets (slugs starting "motion/") that restyle or recast a video. Each trend lists the inputs it needs, its output type and an estimated credit cost. Run one with run_trend.',
@@ -128,7 +143,7 @@ function registerTrendTools(server, client) {
 
   server.tool(
     'run_trend',
-    'Run a trend. SPENDS CREDITS (quote with estimate_trend_run first and confirm with the user unless they already agreed). Send each photo input between its min_images and max_images from get_trend, in life order (youngest first) for sequence: true inputs. Returns one final result; intermediate steps are private. Waits up to wait_seconds for the result, then returns the run so you can keep checking with get_trend_run. Reuse the same idempotency_key after an uncertain response — a new key starts (and charges) a new run.',
+    'Run a trend. SPENDS CREDITS (quote with estimate_trend_run first and confirm with the user unless they already agreed). Send each photo input between its min_images and max_images from get_trend, in life order (youngest first) for sequence: true inputs. Returns one final result; intermediate steps are private. Waits up to wait_seconds for the result (at most ~45 s on a hosted connector), then returns the run so you can keep checking with get_trend_run. Reuse the same idempotency_key after an uncertain response — a new key starts (and charges) a new run.',
     {
       slug: slugField,
       inputs: inputsField,
@@ -140,26 +155,37 @@ function registerTrendTools(server, client) {
       free_trial: z.boolean().optional().describe('Use one of the account\'s free trend runs (only trends with free_trial: true).'),
       idempotency_key: z.string().regex(/^[A-Za-z0-9_.:-]{8,100}$/).optional().describe('8–100 chars. Omit to have one generated; pass the SAME key to retry an uncertain request.'),
       wait: z.boolean().optional().describe('Wait for the result. Default true.'),
-      wait_seconds: z.number().int().min(0).max(170).optional().describe('How long to wait before returning. Default 150.'),
+      wait_seconds: z.number().int().min(0).max(170).optional().describe('How long to wait before returning. Default 150. A hosted connector (claude.ai, ChatGPT) returns after ~45 s whatever you pass: keep checking with get_trend_run.'),
     },
     async ({ slug, inputs, dna, preview, project_id, resolution, max_credits, free_trial, idempotency_key, wait, wait_seconds }) => {
       const body = { inputs, ...(dna && { dna }), ...(preview && { preview: true }), idempotency_key: idempotency_key || randomUUID(), ...(project_id && { project_id }), ...(resolution && { resolution }), ...(max_credits !== undefined && { max_credits }), ...(free_trial && { free_trial: true }) };
-      const started = unwrap(await client.post(`/v1/trends/${slugPath(slug)}/runs`, body));
-      started.idempotency_key = body.idempotency_key;
-      if (wait === false || TERMINAL.has(started.status)) return runResult(started);
-      const run = await waitForRun(client, started.run_id, (wait_seconds ?? 150) * 1000);
+      const startedAt = Date.now();
+      let run;
+      try {
+        run = unwrap(await client.post(`/v1/trends/${slugPath(slug)}/runs`, body, options.apps === true ? { timeoutMs: windowMs } : undefined));
+      } catch (err) {
+        if (maybeStarted(err)) {
+          err.message = `${err.code === 'REQUEST_TIMEOUT' ? 'The start was not confirmed in time.' : err.message} The run may have started anyway. Check list_trend_runs, or call run_trend again with the same arguments and idempotency_key="${body.idempotency_key}": the same key returns the original run, a new key starts and charges a second one.`;
+        }
+        throw err;
+      }
+      if (wait !== false && !TERMINAL.has(run.status)) {
+        const left = Math.min((wait_seconds ?? 150) * 1000, windowMs - (Date.now() - startedAt));
+        // The run is paid for: whatever goes wrong while watching it, hand its id back.
+        try { run = await waitForRun(client, run.run_id, Math.max(0, left)); } catch (_) { /* still running, as far as we know */ }
+      }
       return runResult({ ...run, idempotency_key: body.idempotency_key });
     }
   );
 
   server.tool(
     'get_trend_run',
-    'Check a trend run: status (running/completed/failed/cancelled), progress %, and the final output URL when done. Pass wait=true to block until it finishes (up to ~2.5 minutes) instead of polling in a loop.',
+    'Check a trend run: status (running/completed/failed/cancelled), progress %, and the final output URL when done. Pass wait=true to block until it finishes (up to ~2.5 minutes, ~45 s on a hosted connector) instead of polling in a loop; still running after that = call it again.',
     {
       run_id: z.string().min(1).max(128),
-      wait: z.boolean().optional().describe('Block until the run finishes or ~150s pass.'),
+      wait: z.boolean().optional().describe('Block until the run finishes or ~150s pass (~45s on a hosted connector).'),
     },
-    async ({ run_id, wait }) => runResult(wait ? await waitForRun(client, run_id, 150000) : unwrap(await client.get(`/v1/trends/runs/${encodeURIComponent(run_id)}`)))
+    async ({ run_id, wait }) => runResult(wait ? await waitForRun(client, run_id, Math.min(150000, windowMs)) : unwrap(await client.get(`/v1/trends/runs/${encodeURIComponent(run_id)}`)))
   );
 
   server.tool(

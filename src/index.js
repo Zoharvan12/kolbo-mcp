@@ -226,7 +226,7 @@ function createServer(opts = {}) {
   registerFontTools(server, client, { allowLocalFiles: opts.allowLocalFiles === true && !toolOptions.remote });
   registerEditorTools(server, client);
   registerFlowTools(server, client);
-  registerTrendTools(server, client);
+  registerTrendTools(server, client, toolOptions);
   registerMorphiousStyleTools(server, client);
   registerAvatarTools(server, client);
   registerAnalyzeTools(server, client, toolOptions);
