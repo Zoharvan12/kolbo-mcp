@@ -8,14 +8,20 @@ set up a **comment-to-DM automation**, send a **broadcast**, tag contacts, or re
 connect once in Kolbo, and every post, reply and automation goes out from there.
 
 **Be proactive.** When you deliver a finished video or image that is meant for social, offer
-to publish or schedule it (and to write the caption). Most users do not know Kolbo can post for
-them. Never post without their explicit yes.
+to publish or schedule it (and to write the caption) on a platform that is open (see Access).
+Most users do not know Kolbo can post for them. Never post without their explicit yes.
 
 ## Access, cost and refusals
 
-- Social Planner is in beta. A platform the account cannot use yet is left out of
-  `list_social_accounts` / `get_social_capabilities`; when no platform is open the tools answer
-  404. Say the feature is not open on this account yet; do not retry.
+- Social Planner is in beta and opens step by step, per platform and per account. **Before you
+  offer a platform, an automation, the inbox, a DM or a broadcast, call
+  `get_social_capabilities`** (free). Its `coming_soon` block names what this account cannot use
+  yet: `platforms`, and under `engage` the platforms whose comments, inbox, DMs, automations,
+  broadcasts and contacts are still waiting. Posting can already be open there.
+- Whatever is in `coming_soon`, call it "coming soon", in its own words: give no date, never say
+  "not supported", do not plan it, retry or offer a workaround. The same goes for a "coming soon"
+  error. A 404 from every social tool means no platform is open to this account yet: the Social
+  Planner is coming soon for them.
 - Posting is free on every platform except **X**: each X post costs credits (a post with a link
   costs more). The credits are held when it sends, charged when X confirms it and returned when
   it fails. Tell the user before an X post.
@@ -23,9 +29,9 @@ them. Never post without their explicit yes.
 - `ACCOUNT_LIMIT_REACHED`: the plan's account limit. `get_social_account_quota` says which
   add-on or plan adds accounts; tell the user, do not retry.
 - `API_KEY_READ_ONLY`: the connected key cannot write. The user needs a key with write permission.
-- `AWAITING_PLATFORM_APPROVAL` / `NOT_SUPPORTED`: the platform has not approved this feature
-  for Kolbo yet, or the account type cannot do it. The `engage` block on each account in
-  `list_social_accounts` shows the state of comments, inbox, automations, triggers, steps,
+- `AWAITING_PLATFORM_APPROVAL`: the platform is still approving this feature for Kolbo, so it is
+  coming soon. `NOT_SUPPORTED`: the platform or account type cannot do it. The `engage` block
+  on each account in `list_social_accounts` shows the state of comments, inbox, automations, triggers, steps,
   broadcast, reviews and live delivery.
 
 ## What needs the user's yes
@@ -141,7 +147,8 @@ Platform messaging rules decide what can be sent, not Kolbo:
 ## Automations (comment-to-DM and more)
 
 ```
-list_social_accounts → engage.automations / engage.triggers / engage.steps for the account
+get_social_capabilities → coming_soon.engage names the platform? Say coming soon and stop
+  → list_social_accounts → engage.automations / engage.triggers / engage.steps for the account
   → list_social_automation_templates (one fits?) or draft_social_automation({ prompt })
   → drop steps the account lacks (engage.steps), complete every fill field with the user
   → confirm trigger, texts and links → create_social_automation
@@ -156,7 +163,7 @@ list_social_accounts → engage.automations / engage.triggers / engage.steps for
 - **Steps** run in order: `send_dm` (up to 3 link buttons, up to 4 variations), `public_reply`,
   `like_comment` (Facebook Pages only), `follow_gate` (Instagram only), `delay` (1-1380 minutes),
   "add_tag" (puts a tag on the person), `notify_owner`. Texts may use `{first_name}`, `{username}`, `{account}`.
-- **Platforms:** Instagram and Facebook Pages do everything. Threads and LinkedIn Company Pages
+- **Platforms (where open):** Instagram and Facebook Pages do everything. Threads and LinkedIn Company Pages
   run comment automations only (public_reply, add_tag, notify_owner, delay; no DMs). Personal
   LinkedIn profiles are not supported.
 - **repeat_policy:** `once_per_person` (default), `once_per_post` (comment triggers), `every_time`.

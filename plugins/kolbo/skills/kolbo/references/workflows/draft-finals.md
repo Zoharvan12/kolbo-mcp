@@ -27,9 +27,7 @@ inspect an available first-party Kolbo SDK/client route. Use its existing auth
 without displaying credentials. Never invent unsupported tool arguments. If no
 supported route exists, report the limitation before proposing paid replacement.
 
-When requested, send each completed render to Topaz. **On Zohar's Windows PC, download
-the renders and use the `topaz-local-upscale` skill (local Topaz, 0 credits; 9:16 → 4K60,
-wide → 4K at the source 24 fps).** Use Kolbo Topaz only when that PC is unavailable. Read supported enhancement,
+When requested, send each completed render to Kolbo Topaz. Read supported enhancement,
 resolution and frame-rate settings live. Use the cheapest eligible output tier
 unless the user chose another; a 60 fps request does not imply 4K. Preserve audio.
 Independent jobs may run concurrently within current tool/provider limits. Each

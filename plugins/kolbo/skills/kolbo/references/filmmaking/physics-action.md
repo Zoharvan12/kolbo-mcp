@@ -61,7 +61,7 @@ Seedance 2.5 made three "instant chains" in medium wides, and Zohar called them 
 Rules:
 - **Force matches reaction both ways.** A shove only moves someone who is already off balance. A bottle smashed on a body hurts: a flinch, a grunt, a hand to the spot.
 - **Each signature move is a mechanism with a cause:** "he catches the bottle arm at the wrist, twists until the fingers open, the bottle drops into his own hand, he swings it into Tyler's head".
-- **The contact gets its own shot.** Insert or close-up on the impact, the reaction in the next cut. When Zohar asks, the one signature smash may be in slow motion with blood (it overrides the film-wide bans for that beat only; flag the preflight B20 exception).
+- **The contact gets its own shot.** Insert or close-up on the impact, the reaction in the next cut. When the user asks, the one signature smash may be in slow motion with blood (it overrides the film-wide bans for that beat only).
 - **A weapon reveal gets coverage:** a medium close-up from the waist as the switchblade opens, then an over-the-shoulder on the threat.
 - **A miss is a cause too.** Write the punch as "the fist lands on his cheek, his head turns with it, he falls back into the trash cans behind him". Name where the body lands, on the side the hit came from.
 - **Downed men stay finished:** "lying flat on his back, arms loose, not supporting his weight". Not "sitting in a puddle", which rendered as alert and propped up.

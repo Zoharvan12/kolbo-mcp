@@ -5,13 +5,15 @@ description: >
   when the job is NOT Elements/Visual-DNA (those use elements-prompting). Covers Kling, Sora,
   Veo, Grok, Hailuo, Runway, and generic t2v/i2v. Universal shot/camera/lighting vocabulary.
   Do NOT write a video prompt from memory and skip this skill.
-  Keywords: video prompt, kling, sora, veo, grok, hailuo, hunyuan, runway, ltx, camera,
+  Keywords: video prompt, kling, sora, veo, grok, hailuo, runway, ltx, camera,
   lighting, cinematography, shot type, slow motion, dolly, tracking
 ---
 
 # Video Generation Prompting — Universal Guide
 
 If the job is Elements / Visual DNA / Seedance Locked Intro, stop and load `elements-prompting` instead. Do not rewrite `@DNA` tags into names here.
+
+**Read the model's own page in the `kolbo` skill now; where it differs from this guide, the model page wins.** People, dialogue or several speakers, and which model fits which shot: `references/models/happy-wan.md`. Veo: `references/models/veo.md`. Seedance: `references/models/seedance.md` and `references/models/seedance25.md`. Any other model: `references/models/prompt-copilot.md`. Which models exist, and their limits, come from `list_models`, not from the tips below.
 
 ## Universal Prompt Formula
 
@@ -33,10 +35,9 @@ All video generation models respond to this structure. Include what's relevant, 
 | **Sora 2 / Sora 2 Pro** | Richest structured template. Advanced fields: lenses, filtration, grade, diegetic sound, wardrobe, finishing. Prose-first — write a rich paragraph, then add technical blocks. |
 | **Seedance** | Motion-focused. Describe the movement arc clearly. |
 | **Grok Video** | Reference-image placeholders (`<IMAGE_1>`). Best for identity/product carryover from source images. |
-| **VEO 3.1 / VEO 3** | 14-component prompt structure. Best vocabulary reference. |
-| **HunyuanVideo 1.5** | Formula: Subject + Motion + Scene + [Shot] + [Camera] + [Lighting] + [Style] + [Atmosphere]. |
-| **Runway Gen-4** | "Focus on motion, not appearance." One scene per clip. Simplicity wins. |
-| **LTX-2** | 6-element structure. Supports audio/voice prompting. |
+| **Veo 3.1** | 14-component prompt structure. Best vocabulary reference. |
+| **Runway Gen4 / 4.5** | "Focus on motion, not appearance." One scene per clip. Simplicity wins. |
+| **LTX 2.3 / 2.5** | 6-element structure. Supports audio/voice prompting. |
 | **MiniMax / Hailuo** | Clean descriptions work well. Avoid over-specification. |
 
 ---
@@ -159,9 +160,9 @@ Put dialogue in quotation marks: `Character says: "Hello world."`
 | "Person moves quickly" | No visible action | "Woman sprints three steps and vaults over the railing" |
 | "Cinematic look" | Every model already tries this | Specify: "anamorphic lens, shallow DOF, golden hour lighting" |
 | "Sad character" | Internal states aren't visible | "Tears on cheek, shoulders slumped, staring at empty chair" |
-| Readable text / logos | Models can't render text reliably | Avoid text, add as overlay in post |
+| Readable text / logos | Depends on the model, see its page: some garble letters | Quote the exact words on a model that renders text; on the others add it as an overlay in post |
 | Complex physics | Chaotic motion causes artifacts | Keep physics simple |
-| Multiple characters talking | Multi-person dialogue breaks sync | One speaker per clip |
+| Multiple characters talking | Depends on the model, see its page: some lose sync | Happy Wan is the first pick for several speakers: say who says what. One speaker per clip only on a model that cannot hold it |
 | Conflicting lighting | "Bright noon" + "dark shadows" | Pick one lighting setup |
 
 ## Prompt Iteration Strategy
@@ -170,7 +171,6 @@ Put dialogue in quotation marks: `Character says: "Hello world."`
 2. **Add one element at a time** — camera, then lighting, then style.
 3. **If a shot misfires** — strip back. Freeze camera, simplify action, try again.
 4. **For consistency across clips** — repeat the same style/lighting/grade description.
-5. **Use seed values** — when you find a good result, save the seed for variations.
 
 ## Sora 2 — Structured Template
 
@@ -215,12 +215,6 @@ campaign, confident expression.
 
 Supports `++emphasis++` syntax to boost key elements.
 
-## HunyuanVideo 1.5 — Formula
-
-```
-Subject + Motion + Scene + [Shot] + [Camera] + [Lighting] + [Style] + [Atmosphere]
-```
-
 ## Example: Complete Prompt
 
 ```
@@ -259,7 +253,7 @@ Use these Kolbo MCP tools with the prompting knowledge above:
 1. `list_models` type="video" → pick model (or omit for auto-select)
 2. Write prompt using the universal formula above
 3. `generate_video` with the crafted prompt + optional `visual_dna_ids`
-4. For multi-shot sequences: use `generate_creative_director` mode="video"
+4. Several different clips: one `generate_video` call with `prompts` (up to 8). `generate_creative_director` with `workflow_type: "video"` only for one open brief or when the user asks for it
 
 ---
 

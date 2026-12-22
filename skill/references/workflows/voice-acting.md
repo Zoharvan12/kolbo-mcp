@@ -10,14 +10,11 @@ character's cloned voice. Recommend this FIRST for Hebrew dialogue and any line 
 matters; TTS is the fallback when the user cannot record. Split by the script lines, never by
 the transcriber's speaker labels (one performer = meaningless Speaker 1/2).
 
-## Tool status
+## The tool
 
-- `change_voice` (MCP): `audio_url` + `visual_dna_id` (the DNA's own voice) or
-  `target_audio_url` (any voice sample). **Not released yet** (branch `kobi/change-voice`
-  in kolbo-mcp). Until it ships, use the in-app Audio Studio → Speech to Speech, or the SDK
-  route `POST /api/v1/audio/voice-change` once kolbo-api deploys it (poll
-  `/v1/generate/:id/status`, type `voice_change`).
-- Kobi (in-app agent) has `change_voice` built in on the same route.
+- `change_voice`: `audio_url` + exactly one target, `visual_dna_id` (the DNA's own voice) or
+  `target_audio_url` (any voice sample). Call it yourself; do not send the user to the Audio
+  Studio for it. A DNA with no voice yet: `set_visual_dna_voice` first.
 - Billing: model `replicate_voices`, per **started minute** of source audio, per call
   (1-minute minimum). Ten 5-second calls cost ten minutes; one joined 50-second clip costs one.
 
@@ -27,9 +24,9 @@ the transcriber's speaker labels (one performer = meaningless Speaker 1/2).
    latinized automatically). Fast and cheap; the acting is the model's.
 2. **You act it**: the user records the lines, `change_voice` turns each take into the
    character's voice. Best when the acting matters.
-3. **Designed voice + your acting**: design the character's voice first (ElevenLabs Voice
-   Design, in the character's language; in Kobi `design_character_voice`), then
-   `change_voice` the user's take onto it. For a new character whose voice must be invented.
+3. **Designed voice + your acting**: design the character's voice first
+   (`set_visual_dna_voice`, in the character's language), then `change_voice` the user's take
+   onto it. For a new character whose voice must be invented.
 
 ## Teleprompter for route 2
 

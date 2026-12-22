@@ -67,7 +67,7 @@ Read the selected model's current catalog summary, supported qualities and defau
 - Quote the tagline verbatim, demand exactly one rendering, integrated into the layout.
 
 ### Story-to-comic / multi-panel
-- Define the narrative as a sequence of clear visual beats — one per panel. Number each panel and describe action concretely. For multi-panel sets, prefer `generate_creative_director` with `scene_count` — see `models/creative-director.md`.
+- Define the narrative as a sequence of clear visual beats — one per panel. Number each panel and describe action concretely. Panels as separate images: one `generate_image` call with `prompts` (up to 8), or `generate_creative_director` for one open brief — see `models/creative-director.md`.
 
 ### UI mockups
 - Describe the product **as if it already exists**. Focus on layout, hierarchy, spacing, real interface elements. Avoid concept-art language. Place inside a device frame when relevant ("iPhone frame").

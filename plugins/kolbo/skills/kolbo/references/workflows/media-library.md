@@ -22,7 +22,7 @@ When you produce a media file LOCALLY — `ffmpeg` via the `video-production` sk
 
 1. **Surface the file in chat as a clickable thing**, not just a path string. Write the line as a markdown link to a `file://` URL so the user can click to open it in their default app:
    ```
-   ✅ Final video ready: [zohar_hagai_campaign.mp4](file:///Users/mymac/Documents/test agent 1/zohar_hagai_campaign.mp4) (45s · 1440×1440 · with music)
+   ✅ Final video ready: [campaign_final.mp4](file:///Users/you/Documents/campaign/campaign_final.mp4) (45s · 1440×1440 · with music)
    ```
    The user clicks the link → the desktop app shell hands the path to the system → opens in QuickTime / VLC / Finder reveal, etc.
 
@@ -30,7 +30,7 @@ When you produce a media file LOCALLY — `ffmpeg` via the `video-production` sk
    ```md
    ## Final
    - **Campaign video (45s)**
-     - local: /Users/mymac/Documents/test agent 1/zohar_hagai_campaign.mp4
+     - local: /Users/you/Documents/campaign/campaign_final.mp4
      - resolution: 1440×1440
      - audio: Gilded Horizon (Track 1 & 2, 3:03)
      - rendered: 2026-05-16

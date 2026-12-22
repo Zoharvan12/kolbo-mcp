@@ -88,7 +88,6 @@ Use when the character must look like a real, consenting adult (cast talent, the
 4. **Sheet:** `nano-banana-2.1` edit, 16:9, 2K, `source_images` = [approved base, the 2 real face photos]: "Make a character reference sheet of the woman in @Image1. Her face must be the real woman from @Image2 and @Image3: copy that face exactly… Keep her body exactly as in @Image1… and the same clothes exactly… Layout: front, three-quarter, side profile, back, two face close-ups… Do not change her body or her clothes." An outfit variant (a jacket, etc.) is one more NB 2.1 edit of the approved sheet with the same face photos, changing one thing.
 5. **GPT Image 2.5** (sunburst/flare included, even `moderation: low`) blocks full-body images of a real woman. Use it only for faces and locations. GPT Image 2.6 is not yet measured here: treat it the same until a run proves otherwise.
 6. **Pick refs from the person's own library:** face shots with a clear frontal face; body shots in fitted clothes. Age 21+ stated, opaque clothing, and only with the person's consent (rule 7).
-Evidence: `G:\Projects\Kolbo.AI\Youtube\global-channel2-last-shift\prompts\last_call_v2ssets\` (`qc_anastasia_v4`…`v7.jpg`, `qc_anastasia_sheet.jpg`).
 
 ## QA
 Before showing results, compare the figure against the request and her sheet. A flattened figure goes back through rule 6. Check that the skin is matte, not oily.

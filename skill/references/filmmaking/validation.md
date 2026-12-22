@@ -102,14 +102,14 @@ Record the exact timestamp and observable defect.
 ### Shot-by-shot protocol for multi-shot takes (2026-11-02)
 
 A per-scene look passed Last Call v2 takes that held a punch that never lands, a gang standing behind the bar and a bike seat bare one shot after the coat went on it. QC each shot:
-1. Split at the cuts with `production-director/scripts/shot_qc_prep.py`, and map each shot to its numbered beat.
+1. Split at the cuts, and map each shot to its numbered beat.
 2. Run one hq witness per shot (`analyze_video` `quality:"hq"` on the shot clip) briefed with the beat's actions one by one, eyeline, wardrobe, each prop's first- and last-frame state, extras and sky.
 3. Take audio truth only from `separate_audio_stems` + Scribe on the dialogue stem. The witness invented speech in 6 of 31 shots.
 4. Check every FAIL on frames.
 5. Crop each lead's face in every shot.
 6. Keep a continuity ledger across shots and calls.
 7. Measure the assembled cut's loudness per scene.
-Rubric: `video-qc/rubrics/multishot-film.md` (R1–R20). Calibration: this QC caught 14 of Zohar's 37 notes. The misses were script logic, hold length, fight plausibility and cross-call blocking. R13–R20 now cover them.
+Calibration: this QC caught 14 of Zohar's 37 notes. The misses were script logic, hold length, fight plausibility and cross-call blocking: check those yourself.
 
 ## Failure ownership
 

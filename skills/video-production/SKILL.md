@@ -1,16 +1,16 @@
 ---
 name: video-production
 description: >
-  Full-stack video production assistant. Analyzes video content visually (Gemini),
-  generates transcriptions/SRT subtitles, plans and creates motion graphics (Remotion),
-  generates B-roll images/videos, produces timeline XMLs for Premiere/DaVinci.
-  Downloads YouTube videos with yt-dlp.
+  Edit real footage: cut and trim clips, remove silences, turn a long video into
+  shorts (9:16), add captions and SRT subtitles, and build timelines for Premiere Pro
+  and DaVinci Resolve. Also analyzes video content visually (Gemini), transcribes,
+  plans and creates motion graphics (Remotion) and generates B-roll images/videos.
   Use for: video analysis, visual analysis, describe video, what's in this video,
   transcription, subtitles, motion graphics, B-roll, shorts, timeline XML, clip cutting,
-  silence removal, After Effects, Premiere Pro, DaVinci Resolve, YouTube download.
+  silence removal, After Effects, Premiere Pro, DaVinci Resolve, a YouTube or social link.
   Keywords: video edit, ffmpeg, remotion, after effects, premiere, davinci, shorts, subtitles,
   motion graphics, clip, render, transcribe, xml, timeline, b-roll, talking head, analyze,
-  yt-dlp, youtube, download, gemini, vision
+  youtube, download, gemini, vision
 allowed-tools:
   - Read
   - Write
@@ -42,7 +42,7 @@ allowed-tools:
 
 ---
 
-## Kolbo MCP Tools (Active When `kolbo auth login` Is Done)
+## Kolbo Tools (Active When Signed In to Kolbo)
 
 These are available as MCP tools — use them directly without any Python/API key setup:
 
@@ -88,7 +88,7 @@ Step 2: chat_send_message({
 
 **Batch analysis (many videos)**: Pass `model: "gemini-3.1-flash-lite-preview"` explicitly for cheaper bulk runs.
 
-For YouTube videos — download first with yt-dlp (see below), then follow steps 1–2 above.
+For a YouTube link: `analyze_video` with `youtube_url` watches it directly, no file needed. To edit it, see "A Video Behind a Link" below.
 
 ---
 
@@ -110,19 +110,19 @@ Input: local video / YouTube URL / uploaded file
 |---------|-----|
 | Kolbo MCP (`upload_media` + `chat_send_message`) | **Primary** — visual video/image analysis via Gemini |
 | Kolbo MCP (`transcribe_audio`) | **Primary** — transcription, word-level SRT, multilingual |
-| yt-dlp | Download YouTube/social media videos |
+| `download_media_from_url` | Download Instagram, TikTok, Facebook and X videos (not YouTube) |
 | FFmpeg | Local video editing, cutting, silence removal, format conversion |
-| Remotion Lambda | Cloud render motion graphics |
-| fal.ai (MCP) | Image & video B-roll generation |
+| Kolbo MCP (`generate_image`, `generate_video`) | Image & video B-roll generation |
 | ElevenLabs | TTS, voice cloning, SFX (via Kolbo MCP `generate_speech`) |
 | Suno | Background music (via Kolbo MCP `generate_music`) |
 
-> Kolbo MCP tools need no API keys — auth is handled by `kolbo auth login`.
-> FFmpeg/yt-dlp need to be installed locally on the machine.
+> Kolbo tools need no API keys. Signed out? Kobi app: sign in under Settings, Kolbo account. Outside agents: `kolbo auth login`.
+> FFmpeg must be installed on the computer. Without it, captions can still be burned in: `references/workflows/troubleshooting.md` in the `kolbo` skill, "Captions without FFmpeg".
 
-## YouTube / Social Media Download (yt-dlp)
+## A Video Behind a Link
 
-Download video from YouTube, TikTok, Instagram, Twitter, etc.:
+- **Instagram, TikTok, Facebook, X:** `download_media_from_url`, then `get_download_status` until it is completed.
+- **YouTube:** that tool refuses it. Ask the user for the video file. Use `yt-dlp` only if it is already installed (`yt-dlp --version`); never install it unasked:
 
 ```bash
 # Best quality MP4
@@ -140,7 +140,7 @@ yt-dlp -f "bestvideo[height<=1080][ext=mp4]+bestaudio/best" \
 yt-dlp -f "bestaudio" --extract-audio --audio-format mp3 -o "%(id)s.%(ext)s" <url>
 ```
 
-After download → upload to Kolbo CDN with `upload_media` → analyze visually with `chat_send_message`.
+After a `yt-dlp` download → upload to Kolbo CDN with `upload_media` → analyze visually with `chat_send_message`.
 
 ---
 
@@ -150,26 +150,11 @@ After download → upload to Kolbo CDN with `upload_media` → analyze visually 
 - **9:16 shorts**: blurred background + centered content — never crop the original
 - **Hebrew / RTL subtitles**: ASS format, Heebo Bold font, `\pos()` for RTL rendering
 - **Video quality standard**: `-c:v libx264 -crf 18 -c:a aac -b:a 128k`
-- **Image generation**: prefer fal MCP server over Python scripts when available
 - **Silence removal**: `silencedetect -35dB:d=0.4` → trim+concat → `atempo=1.14`
 
 ## Transcription
 
-Use ElevenLabs Scribe for word-level SRT with speaker diarization:
-```python
-import requests
-
-def transcribe(audio_path, api_key, language="he"):
-    with open(audio_path, "rb") as f:
-        response = requests.post(
-            "https://api.elevenlabs.io/v1/speech-to-text",
-            headers={"xi-api-key": api_key},
-            files={"file": f},
-            data={"model_id": "scribe_v3", "language_code": language,
-                  "timestamps_granularity": "word", "diarize": True}
-        )
-    return response.json()
-```
+Use `transcribe_audio` (ElevenLabs Scribe): it returns the text, an SRT and a word-by-word SRT. Options and speakers: `references/workflows/transcription.md` in the `kolbo` skill. Never ask the user for an ElevenLabs key.
 
 ## 9:16 Shorts — Blurred Background
 
@@ -214,11 +199,6 @@ For Remotion RTL layout rules (padding flips, transform-origin, gradient directi
 ## Remotion Motion Graphics
 
 For motion graphics rendering, use the `remotion-best-practices` skill for detailed Remotion patterns.
-
-For cloud rendering via Remotion Lambda:
-```bash
-npx remotion lambda render <serve-url> <composition-id> --out output.mp4
-```
 
 ## Premiere Pro XML Timeline
 

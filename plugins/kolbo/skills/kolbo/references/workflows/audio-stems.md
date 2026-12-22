@@ -20,6 +20,8 @@ the voice/background split).
 "I can still hear voices in the clean track"         → clean_dialogue_leftovers on the `me` URL
 "I want the room tone / atmosphere on its own"       → separate_audio_stems (full), hand back `ambience`;
                                                        separate_ambience only on a dialogue-mode / older split
+"Separate the drums / bass / guitar / piano"         → separate_audio_stems with engine "seed-audio-1.5"
+                                                       and `stems` (see Instrument stems)
 Just want the words as text, not the audio           → transcribe_audio (references/workflows/transcription.md)
 ```
 
@@ -43,6 +45,13 @@ A missing lane is a real finding, not an error: a talking-head clip with no scor
 has no Music layer, and shipping an empty row plus an `sfx` byte-identical to `me` would be
 two lies instead of one honest pair. Say what came back rather than implying a lane failed.
 
+## Instrument stems
+
+For a song split by instrument pass `engine: "seed-audio-1.5"` and name 1 to 6 `stems`:
+`vocals`, `drums`, `bass`, `guitar`, `piano`, `strings`, `synth`, `sfx`, `other`, e.g.
+`stems: ["drums", "bass"]`. It returns those stems instead of the layers above. Do not send the
+user to the app for this.
+
 ## Two inputs, one tool
 
 - **`audio_url`** — any public media URL, audio or video: an upload, a Kolbo generation, a
@@ -57,17 +66,20 @@ keeps the API and the web app in agreement.
 
 ## Cost and when NOT to escalate
 
-| Tool | Credits | When |
-|---|---|---|
-| `separate_audio_stems` | 5 | Always the first call. |
-| `clean_dialogue_leftovers` | 17 | ONLY when the user actually hears voice bleeding through `me`. |
-| `separate_ambience` | 17 | ONLY for room tone from a dialogue-mode or older split (full mode already returns `ambience`); pass `source_type`. |
+Every action below costs **20 credits per started 30 seconds** of audio; instrument stems cost 20
+per started minute. So a 3-minute song is 120 credits per action, or 60 as instrument stems.
+
+| Tool | When |
+|---|---|
+| `separate_audio_stems` | Always the first call. |
+| `clean_dialogue_leftovers` | ONLY when the user actually hears voice bleeding through `me`. |
+| `separate_ambience` | ONLY for room tone from a dialogue-mode or older split (full mode already returns `ambience`); pass `source_type`. |
 
 `clean_dialogue_leftovers` is deliberately not automatic. It trades fidelity to do its job —
 each cleanup pass re-separates the bed (up to 3 passes, until the voices are gone), so the M&E
 comes back less faithful than the original split — running it by reflex makes the common case
 worse to fix a rare one. Typical on dense crowd scenes; unnecessary on clean dialogue. Ask, or wait for the
-user to report the leak. Both 17-credit tools bill even when the analysis finds nothing to
+user to report the leak. Both of these tools bill even when the analysis finds nothing to
 remove (the pass still runs); the response reports `already_clean` / `skipped` when that
 happens, so say so rather than presenting a no-op as a result.
 

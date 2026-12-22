@@ -1,6 +1,8 @@
 # Troubleshooting
 
-Load this file when the user hits an auth error, MCP tools aren't responding, or they're being rate-limited.
+Load this file when the user hits an auth error, MCP tools aren't responding, they're being rate-limited, results keep failing or drifting, or captions must be burned in without FFmpeg.
+
+**Kobi inside the Kolbo app:** ask the user to sign in under Settings, Kolbo account. The Kolbo tools then come back in the same chat. The login commands in the next two sections are for outside agents.
 
 ## "API key is invalid or expired"
 
@@ -28,7 +30,24 @@ This re-wires the MCP configuration automatically. Then restart the session.
 
 ## Generation status, waiting, black cards
 
-Status semantics, `wait=true` batching, black-card-is-normal and the credit guard live in SKILL.md "⚠️ Generation lifecycle — source of truth, waiting, failures".
+Status semantics, `wait=true` batching, black-card-is-normal and the credit guard live in SKILL.md "⚠️ Generation lifecycle — source of truth, waiting, failures". The four surfaces that show one job, in full (never invent a fifth):
+
+| Surface | What it is | Trust it for |
+|---|---|---|
+| **Library** (right panel — "This session" / "All media") | User-facing gallery of **completed** media | "Is the user's output there?" Point humans here — never to chat history. Finished clips/images land automatically — do **not** call `list_media` / `get_media` / `list_session_generations` to "check if it worked" after a generate you already submitted (burns credits/context, can pollute the session). A K/logo spinner tile **is** the in-progress placeholder for the same job, not a missing one. |
+| **Chat generation card** | Progress chrome while a job is in flight | Status badge only (`Generating` / done). A **black / empty preview while Generating is NORMAL** — the iframe has nothing to paint yet. It is **not** failure, not "lost", not a reason to re-fire. |
+| **`get_generation_status`** (MCP) | Agent API for job state | Whether the server job is `completed` / `failed` / still running, and the final `urls`. This is your SoT for in-flight work — **not** the card pixels. |
+| **`.kolbo/production.md`** | Your private log across turns | User-approved ids + URLs only. Compaction-safe memory — not the user gallery or a candidate scratchpad. |
+
+## Practical iteration and prompt diagnosis
+
+- Start from the final deliverable. For a video, intermediate stills need only serve their intended role. Elements references can establish identity, wardrobe, props, environment or style without fixing every camera angle. Frames are literal compositions to animate. Do not make the user perfect every intermediate still when the final video is what matters.
+- Keep the original prompt, original references, model and settings when available. Repeatedly editing an imperfect derivative can compound drift. When a major viewpoint or composition edit keeps failing, compare a different edit wording with a fresh generation from the original reference. Preserve an explicit request to edit rather than silently switching routes.
+- An image prompt describes one still moment. Remove video timelines from an image request and write the desired still. A video prompt describes visible motion, camera trajectory, timing and sound. For an unbroken take, write timed actions within one shot; do not turn intermediate poses into cuts or dissolves.
+- Use economical trials only within the authorized scope and budget. A couple of samples can distinguish random variation from a repeated failure; a few genuinely different prompt approaches can test different mechanisms. These are options, not required extra spending. When comparing models, keep the prompt, references/order, duration and ratio comparable. Ratio affects composition and behavior; preserve the intended output format.
+- Judge the actual result, not whether an LLM praised the prompt. Separate reference binding/delivery failures from a poor source, an unsuitable method, model behavior and mixed conversation context. When an unchanged method fails repeatedly, change the tested hypothesis rather than keep spending on it. Do not promise that a prompt rewrite guarantees success.
+- Use exact numbered upload tokens in attachment order. A title, filename or invented subject name never becomes a registered DNA. Retain a supplied/selected DNA name verbatim, including Hebrew; never invent a DNA to fill a template's CAST block.
+- Keep unrelated goals in separate sessions. When context becomes mixed, preserve a compact checkpoint with the accepted brief, source references, working prompts/settings and observed failures. Offer a supported fork/new session; do not claim to have moved or forked a session without a successful tool result.
 
 ## `MODEL_NOT_FOUND` (400)
 
@@ -36,7 +55,11 @@ An explicit `model` the API cannot match is rejected with `400 MODEL_NOT_FOUND` 
 
 ## "Rate limited" (429 errors)
 
-Wait 60s for the window to reset, retry only the failed calls. For batch image work prefer `generate_creative_director` over multiple `generate_image` calls. Full rate-limit details + retry sequence: see SKILL.md "Rate Limiting & Batch Generation".
+Wait 60s for the window to reset, retry only the failed calls. Several different images: one `generate_image` call with `prompts` (up to 8; each prompt counts toward the limit), never a call per image. Full rate-limit details + retry sequence: see SKILL.md "Rate Limiting & Batch Generation".
+
+## Captions without FFmpeg
+
+To burn captions into a finished video without FFmpeg on the computer: `generate_video_from_video` with `model: "veed/subtitles"` and a `preset` (for example `simple`). It writes the words down itself; when the text must be exact, pass it as `srt_content`. Billed by video length, at least one minute.
 
 ## Every generation comes back with an unexpected colour cast
 

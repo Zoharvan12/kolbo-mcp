@@ -23,6 +23,9 @@ invent stills and then run a Multishot T2V that ignores them.
 3. **Confirm** that bucket with the user. Do not start the next bucket until they lock this one.
 4. **Only then** compile shots and generate video (one session per scene).
 
+**Kobi inside the Kolbo app:** step 3 and the GATE in section 3 are for outside agents. `submit_plan` is
+the approval: put every bucket in the plan, check each bucket yourself, and go on to the next one.
+
 Generating video before step 3 is how a production ends up with a different face
 in every shot and a re-shoot bill. A shot generated against an unapproved cast is
 not a draft, it is waste.
@@ -112,11 +115,13 @@ crowd is OK). Character stills must not contain a second lead. Separate
 states (day/night, clean/bloody) are separate DNAs. Full pack + purity
 rules: `references/workflows/visual-dna.md`.
 
-Then `create_visual_dna` with the sheet as the reference and the matching
-`dna_type`. Name each DNA in the exact form it will be tagged with later.
-Immediately `link_project_asset` it onto the working project and
-`update_project_asset` with the identity `description` plus a purpose `note`.
-Do not leave a cast DNA undescribed on the project roster.
+Then `create_visual_dna` with the sheet as the reference, the matching
+`dna_type` and the identity description (`prompt_helper`) in that same call. Name
+each DNA in the exact form it will be tagged with later. Immediately
+`link_project_asset` it onto the working project with a purpose `note` ("lead,
+scenes 1-4"). Linking never needs a `description`: `update_project_asset` writes
+it over the character in every project that uses it, so send one only when the
+user asks to change the character itself.
 
 ## 3. Confirm — a labeled GATE, then wait
 

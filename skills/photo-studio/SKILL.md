@@ -1,11 +1,10 @@
 ---
 name: photo-studio
 description: >
-  Local AI photo generation and editing using FLUX.2 Klein 4B and Z-Image Turbo
-  (no API cost, no rate limits). Requires an NVIDIA GPU (~16GB VRAM) and Python;
-  models auto-download from HuggingFace on first run. If the machine has no
-  suitable GPU or setup fails, fall back to the Kolbo MCP `generate_image` tool.
-  Keywords: generate image, edit image, flux klein, z-image turbo, local diffusion, photo studio
+  Only when the user asks for free, offline or local generation on their own
+  NVIDIA card (~16GB VRAM, Python, ~35GB of model downloads). Runs FLUX.2 Klein 4B
+  and Z-Image Turbo on this computer. Every other image request uses the `kolbo`
+  skill, and so does this one when there is no suitable card or setup fails.
 ---
 
 # Photo Studio — Local AI Image Generation & Editing
@@ -18,8 +17,8 @@ description: >
 3. **~35GB free disk** for model downloads (first run only; cached afterwards in the HF cache).
 
 **If any requirement fails, do NOT run this skill.** Tell the user local generation isn't
-available on this machine and use the Kolbo MCP `mcp__kolbo__generate_image` tool instead
-(if the `mcp__kolbo__*` tools are also missing, say the Kolbo MCP isn't connected and ask
+available on this machine and use the Kolbo `generate_image` tool instead
+(if the Kolbo tools are also missing, say Kolbo isn't connected and ask
 them to sign in / reconnect in the app — never invent local paths).
 
 ## Setup (first use — idempotent)

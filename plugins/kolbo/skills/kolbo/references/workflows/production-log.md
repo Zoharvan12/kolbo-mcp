@@ -147,5 +147,10 @@ ones.
 | Content | Locked URLs, ids, sessions, actual cost | Generate, review, redo, choose |
 | Write time | After explicit output approval | Before and during iteration |
 
-When the user asks how much a session spent, call `get_session_usage`; do not
-derive a remaining balance from production-log entries.
+When the user asks what a chat cost, call `get_session_usage` with `start_date` =
+the time the chat began. It counts Kolbo media made by this app on this computer
+since then, in all chats; the chats' own model usage is not in it. Say that with
+the number, and never call it the cost of this chat alone. Without `start_date` it
+is the total since the app was first used. **A result with no `covers` field ignored
+`start_date`:** its number is that total too, so say so and never give it as the cost
+since the chat began. Do not derive a remaining balance from production-log entries.

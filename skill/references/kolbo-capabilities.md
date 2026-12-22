@@ -35,7 +35,7 @@ Links: the app is https://app.kolbo.ai. Every tool below has its direct link.
 | A 3D model or a 3D scene | **3D tools** | https://app.kolbo.ai/3d-tools |
 | A repeatable pipeline: connect models and run it again and again | **Flow** | https://app.kolbo.ai/flow |
 | Feedback and approval from a client or team on videos and images | **Review** | https://app.kolbo.ai/review |
-| Publish and schedule posts to Instagram, YouTube, LinkedIn, X, Facebook, Threads | **Social Planner** | https://app.kolbo.ai/social-planner |
+| Publish and schedule posts to Instagram, YouTube, LinkedIn, X, Facebook, Threads | **Social Planner** (platforms open step by step: check `get_social_capabilities` before offering one) | https://app.kolbo.ai/social-planner |
 | Notes, transcript and action items from a meeting (a notetaker joins the call, or upload a recording), a booking link people use to book a call | **Kolbo Meetings** | https://app.kolbo.ai/meetings |
 | Free stock footage, photos, music, sound effects, 3D models | **Stock Library** | https://app.kolbo.ai/stock-library?source=all&view=all |
 | Chat with every top AI model in one place, with files and memory | **Kobi** (chat) | https://app.kolbo.ai/chat |
@@ -135,7 +135,7 @@ More video operations through the tools: background removal, watermark and burne
 |---|---|---|
 | Projects | Every generation, session and file lives in a project; projects can be shared (view or edit), transferred, and published as a public page | https://app.kolbo.ai |
 | Review | Share media with clients or a team, collect comments on the frame, approvals, albums | https://app.kolbo.ai/review |
-| Social Planner | Schedule and publish to Instagram, YouTube, LinkedIn, X, Facebook, Threads; answer comments and DMs; comment-to-DM automations and broadcasts; post analytics | https://app.kolbo.ai/social-planner |
+| Social Planner | Schedule and publish to Instagram, YouTube, LinkedIn, X, Facebook, Threads; answer comments and DMs; comment-to-DM automations and broadcasts; post analytics. Call `get_social_capabilities` before offering a platform, DMs, automations or broadcasts; what it lists as coming soon is "coming soon", with no date | https://app.kolbo.ai/social-planner |
 | Kolbo Meetings | A notetaker for Zoom, Google Meet and Teams (or a Chrome recorder, or an uploaded recording): transcript, notes, action items, then a quote, brief or follow-up email from the meeting; booking pages where people book a call on your calendar | https://app.kolbo.ai/meetings |
 | Media library | All images, videos, audio, chats and published pages | https://app.kolbo.ai/media |
 | Stock Library | Free stock photos, video, music, sound effects, vectors, 3D models | https://app.kolbo.ai/stock-library?source=all&view=all |
@@ -153,7 +153,7 @@ More video operations through the tools: background removal, watermark and burne
 Confirm with `list_models` before naming a model, and never quote a price from memory. A model the user names always wins.
 
 - **Video:** Happy Wan (newest; first pick for dialogue and acting, several people, one take up to 45 s, real-looking vertical social clips, 2D animation), Seedance 2.5 (fights, action, film-like sound, one exact staging instruction; no Hebrew speech; cheap 480p Draft tier for testing), Seedance 2.6 (newest Seedance: fast action, up to 4K, 4 to 30 s, no Draft), MAGI-2 (best value, stylised 3D, many takes on a small budget). Also current: FLUX 3 and FLUX 3 Max video, Kling 3.0, Veo 3.1, Wan 3.0, Topview T1, Sora 2. Which model won which kind of shot: `references/models/happy-wan.md`.
-- **Images:** GPT Image 2.6 (newest GPT Image; Sunburst for precision detail, Flare for fast everyday work; also GIFs and SVG), Nano Banana 3 (newest Nano Banana: 8K, no background, mask edits, layered SVG), FLUX 3, Midjourney v8.1 (artistic concepts), MIRAGE FILM 2 (cinematic locations).
+- **Images:** GPT Image 2.6 (newest GPT Image; Sunburst for precision detail, Flare for fast everyday work; also GIFs and SVG), Nano Banana 3 (newest Nano Banana: 8K, no background, mask edits, layered SVG), FLUX 3, Midjourney v8.2 (artistic concepts), MIRAGE FILM 2 (cinematic locations).
 - **Image editing:** GPT Image 2.6 edit, Nano Banana 3 edit, Grok Imagine 2.0, Meta Muse Image (up to 10 references), Qwen Image 3, P Image (cheap tests).
 - **Swap and motion in existing video:** Kolbo Morphious (Happy Wan and Magi 2 engines): Motion Transfer and Object Swap.
 - **Video edit / extend:** Happy Wan video to video, Seedance 2.6 and 2.5 Video Edit and Extend, MAGI-2 Video Edit, FLUX 3 Edit and Extend, Grok Imagine Extend (cheapest extend).

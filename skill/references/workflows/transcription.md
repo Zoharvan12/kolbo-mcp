@@ -140,7 +140,9 @@ Default to skipping unless one of the "analyze first" cases applies — an analy
 | Source media | How |
 |---|---|
 | Image (URL or local) | Your native vision — view it directly. No `chat_send_message` round-trip needed. |
-| Video / Audio | `chat_send_message({ message: "Describe...", media_urls: [url] })`. Batch up to 10 URLs in **one** call (see batching rule above). Omit `model` so Smart Select routes to Gemini vision. |
+| Video | `analyze_video({ video_url, prompt })`: ask for the details listed below. |
+| Audio | `analyze_audio({ audio_url, prompt })` |
+| Many short clips at once | One `chat_send_message` with up to 10 `media_urls` (see batching rule above); omit `model`. |
 
 **What the analysis should extract** (use whatever is relevant for the next step's prompt):
 

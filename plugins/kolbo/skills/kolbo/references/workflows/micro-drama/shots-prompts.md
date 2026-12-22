@@ -25,7 +25,7 @@ The shot list then describes behaviour that follows from it (fixes a sleeve that
 9. **One continuous moment per part.** No time or place jump inside a part; exits and new rooms get their own part, with a cause.
 10. Lying or seated characters: place the camera relative to the FACE.
 11. **Posture is locked like position.** Write each character's posture in CAST and in every shot heading ("standing, leaning back against the desk edge, arms folded"). "Nora at the desk" alone made Seedance sit her down in the next part, while the previous part had her standing.
-12. **A part that continues another part gets a frame of it.** Grab one clean frame of the previous part showing each character's posture and place, pass it as a reference image tagged "@ImageN shows the exact positions and postures at the start; keep them". Text continuity alone drifts. *(Kolbo's own productions: superseded by production-director A17, no video frames as references. Open the part with a 0.3 s wide master that shows every posture and place, then HARD CUT (Oneiric, 2026-11-02), and write the postures in BLOCKING.)*
+12. **A part that continues another part gets a frame of it.** Grab one clean frame of the previous part showing each character's posture and place, pass it as a reference image tagged "@ImageN shows the exact positions and postures at the start; keep them". Text continuity alone drifts. *(Kolbo's own productions: no video frames as references. Open the part with a 0.3 s wide master that shows every posture and place, then HARD CUT (Oneiric, 2026-11-02), and write the postures in BLOCKING.)*
 
 ## Coverage (default)
 
