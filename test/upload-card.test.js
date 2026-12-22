@@ -116,3 +116,28 @@ test('a host that refuses the background note does not break the upload', async 
   await card.flush();
   assert.match(card.text('actions'), /^Use this file/);
 });
+
+test('the card never names one chat app: it is shown in all of them', async () => {
+  const script = uploadWidgetHtml().split('<script>').at(-1).replace(/^\s*\/\/.*$/gm, '');
+  assert.doesNotMatch(script, /Claude/);
+
+  const card = open({ upload_ui_url: 'https://upload-api.kolbo.ai/mcp/upload-ui' }, { host: { insertText: () => Promise.reject(new Error('unsupported')) } });
+  await card.click('#btn-external');
+  assert.match(card.text('notice'), /paste the copied message into the chat/);
+  card.drop([file('a.png')]);
+  card.xhrs[0].ok();
+  await card.click('#btn-use');
+  assert.equal(card.text('actions'), 'Sent. Continuing...');
+});
+
+test('a ticket the server no longer accepts closes the card instead of sending people to another app', () => {
+  const card = open();
+  card.drop(pngs(3));
+  card.xhrs[0].ok();
+  card.xhrs[1].reply(401, { success: false, error: 'Invalid or expired upload ticket — ask Claude to reopen the upload widget.' });
+  assert.doesNotMatch(card.text(), /Claude/);
+  assert.match(card.text('rows'), /p2\.png 1KB Upload window expired/);
+  assert.match(card.text('notice'), /Ask the assistant for a new upload card/);
+  card.xhrs[2].ok();
+  assert.match(card.text('actions'), /^Use these 2 files/);
+});

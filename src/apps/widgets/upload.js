@@ -141,7 +141,7 @@ function openExternalUploader() {
   if (!url) return;
   window.kolbo.openLink(url);
   el('notice').style.display = '';
-  el('notice').innerHTML = ICONS.open + ' Uploader opened. After files finish, return here and paste the copied message into Claude.';
+  el('notice').innerHTML = ICONS.open + ' Uploader opened. After files finish, return here and paste the copied message into the chat.';
   window.kolbo.notifySize();
 }
 
@@ -186,7 +186,7 @@ function showExpired() {
   el('drop').style.pointerEvents = 'none';
   el('drop').style.opacity = '0.5';
   el('notice').style.display = '';
-  el('notice').innerHTML = ICONS.clock + ' This upload window expired. Ask Claude to open a new upload widget.';
+  el('notice').innerHTML = ICONS.clock + ' This upload window expired. Ask the assistant for a new upload card.';
   window.kolbo.notifySize();
 }
 
@@ -357,6 +357,9 @@ function upload(it) {
     } else {
       it.status = 'error';
       it.err = (res && res.error) || ('Upload failed (' + xhr.status + ')');
+      // The server refused the ticket before our own clock ran out: same state
+      // as expiry, and its message names one chat app.
+      if (xhr.status === 401 && /ticket/i.test(it.err)) { it.status = 'queued'; state.expires_at = 1; }
     }
     render();
     pump();
@@ -448,7 +451,7 @@ function render() {
         render();
       };
       // A host that does not implement a ui/* method never answers it: the
-      // promise hangs, and the old code had already printed "Sent to Claude"
+      // promise hangs, and the old code had already printed "Sent"
       // while nothing reached the composer (Claude desktop over stdio). Bound
       // every attempt and fall through: insert into the prompt box first (the
       // user adds the instruction and sends), then send as a message, then a
@@ -461,7 +464,7 @@ function render() {
         .then(function () { status(ICONS.check + ' Added to your message. Add your instruction and send.'); })
         .catch(function () {
           return bounded(window.kolbo.sendMessage('I uploaded ' + fresh.length + ' file(s) to my Kolbo media library:\\n' + lines.join('\\n') + '\\nContinue with these files.'), 1500)
-            .then(function () { status(ICONS.check + ' Sent to Claude, continuing...'); });
+            .then(function () { status(ICONS.check + ' Sent. Continuing...'); });
         })
         .catch(function () {
           hand(false);
