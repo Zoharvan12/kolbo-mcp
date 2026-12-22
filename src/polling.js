@@ -28,6 +28,13 @@ class GenerationFailedError extends Error {
   }
 }
 
+// Why a finished-as-failed job failed. A Creative Director batch carries a generic
+// error of its own; the reason a person can act on is on its scenes.
+function failureReason(result) {
+  const scene = ((result && result.scenes) || []).map((s) => s && s.error).find(Boolean);
+  return [result && result.error, scene].filter(Boolean).join(': ') || undefined;
+}
+
 // HTTP status codes / fetch failure modes we treat as transient when
 // polling. The job is almost always still running on the server (or about
 // to come back up) — bailing out makes the agent give up on a generation
@@ -94,11 +101,13 @@ async function pollUntilDone(client, generationId, options = {}) {
     }
 
     if (result.state === 'failed') {
-      throw new GenerationFailedError(generationId, result.error);
+      throw new GenerationFailedError(generationId, failureReason(result));
     }
 
     if (result.state === 'cancelled') {
-      throw new GenerationFailedError(generationId, 'generation was cancelled');
+      const err = new GenerationFailedError(generationId, 'generation was cancelled');
+      err.state = 'cancelled'; // the user stopped it: callers must not report a failure
+      throw err;
     }
 
     // Still running: put a byte on the wire before going quiet again, so no
@@ -165,6 +174,7 @@ module.exports = {
   pollUntilDone,
   PollingTimeoutError,
   GenerationFailedError,
+  failureReason,
   waitWindowMs,
   TRANSPORT_CEILING_MS,
   RESULT_ASSEMBLY_BUDGET_MS,

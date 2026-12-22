@@ -316,6 +316,7 @@ video::-webkit-media-controls-fullscreen-button { display: none !important; }
 .k-gen:has(#stage > .k-gen-grid.n1) .k-head { position: absolute; z-index: 3; top: 22px; left: 22px; padding: 0; pointer-events: none; }
 .k-gen .k-body { display: flex; flex-direction: column; padding-top: 12px; }
 .k-gen #stage { order: 1; }
+.k-gen #refused { order: 1; }
 .k-gen #chips { order: 2; margin: 12px 2px 6px; gap: 6px 14px; }
 .k-gen #prompt { order: 3; margin-top: 2px; font-size: 13px; line-height: 1.5; -webkit-line-clamp: 2; }
 .k-gen #prompt.expanded { -webkit-line-clamp: unset; }
@@ -398,6 +399,7 @@ video::-webkit-media-controls-fullscreen-button { display: none !important; }
 .k-gen:has(#stage > .k-gen-grid.n1) #prompt + .k-text-tools .k-text-btn:hover { color: #fff; background: rgba(255, 255, 255, 0.12); }
 .k-gen:has(#stage > .k-gen-grid.n1) #actions { grid-row: 5; }
 .k-gen:has(#stage > .k-gen-grid.n1) #prompt-row { grid-row: 6; }
+.k-gen:has(#stage > .k-gen-grid.n1) #refused { grid-row: 7; }
 /* Expanded prompt on the canvas: the canvas grows with the text instead of the text spilling below it. */
 .k-gen:has(#prompt.expanded) #stage { align-self: stretch; }
 /* Keep the status pill clear of the text, and give the text room: text sits clear of it. */
@@ -726,6 +728,16 @@ video::-webkit-media-controls-fullscreen-button { display: none !important; }
 /* Failed: dark canvas, red glow, light red message. */
 .k-gen #stage > .k-error { background: radial-gradient(120% 80% at 50% -10%, rgba(239, 68, 68, 0.28), transparent 70%), #17171a;
   border: 0; color: #ff9c9c; font-weight: 500; }
+/* Prompts of a set the server refused, under the grid. */
+.k-refused { display: grid; gap: 6px; margin: 10px 2px 0; font-size: 12px; line-height: 1.5; color: var(--text-muted); }
+.k-refused:empty { display: none; }
+.k-refused > div { display: flex; gap: 8px; }
+.k-refused .k-ic { flex: none; margin-top: 3px; color: var(--error); }
+/* One failed tile in a grid: the failed card's canvas, its reason where the media would be. */
+.k-gen .k-gen-grid .k-skel.fail { background: radial-gradient(120% 80% at 50% -10%, rgba(239, 68, 68, 0.28), transparent 70%), #17171a; }
+.k-skel.fail .k-gen-badge { color: #ff9c9c; }
+.k-fail-why { position: absolute; top: 44px; left: 12px; right: 12px; color: #ff9c9c; font-size: 12px; font-weight: 500; line-height: 1.4;
+  display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 4; overflow: hidden; overflow-wrap: anywhere; }
 /* Waveforms use the full row; reference-audio stays compact. */
 .k-generated-audio > .k-wave, .k-audio-row > .k-wave { grid-column: 1 / -1; flex: 1 1 100%; width: 100%; }
 .k-ref-audio .k-wave { width: 240px; max-width: 100%; }

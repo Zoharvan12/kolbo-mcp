@@ -5,8 +5,8 @@
 
 const { z } = require('zod');
 const FormData = require('form-data');
-const { pollUntilDone, waitWindowMs } = require('../polling');
-const { resolveToBuffer, pollOrTimedOut, INLINE_WAIT_MS, creditFields, projectIdField, sessionIdField, inlineImageBlocks, linkFields, uiGenerating, asyncGenerating, uiCompleted, appsEnabled } = require('./_shared');
+const { pollUntilDone, waitWindowMs, failureReason } = require('../polling');
+const { resolveToBuffer, pollOrTimedOut, INLINE_WAIT_MS, creditFields, projectIdField, sessionIdField, inlineImageBlocks, linkFields, uiGenerating, asyncGenerating, uiCompleted, playbackFor, noCardHint, appsEnabled } = require('./_shared');
 const { ownedUrl } = require('./owned-url');
 const { UI, uiResult, canonicalModelId, assertModelSupportsType, modelInfo, voiceInfo, resolveCatalogAspectRatio } = require('../apps');
 const { modelTypeForEditOperation, assertExecutableEditModel } = require('./editModelCatalog');
@@ -132,12 +132,14 @@ async function pollBatch(client, batch, { interval, timeout }, toolName, submitt
     gen: { generation_id: batch.ids[0], session_id: batch.ok[0].gen.session_id },
     settings: {},
     ...inputs,
+    failed_submissions: batch.failed,
     items: generations.map(g => ({
       id: g.generation_id,
       state: g.status,
       title: g.prompt,
       url: Array.isArray(g.urls) ? g.urls[0] : undefined,
       urls: Array.isArray(g.urls) ? g.urls : undefined,
+      playback_urls: playbackFor(g.urls, g.urls, g.playback_urls),
       credits_used: g.credits_used,
     })),
   }, text);
@@ -604,10 +606,14 @@ function registerGenerateTools(server, client, options = {}) {
           image_urls: s.image_urls,
           video_urls: s.video_urls
         }));
+      const failedScenes = (result.scenes || [])
+        .filter(s => s.status === 'failed')
+        .map(s => ({ scene_number: s.scene_number, title: s.title, error: s.error }));
 
       const cdText = JSON.stringify({
         ...creditFields(result),
         scenes,
+        ...(failedScenes.length ? { failed_scenes: failedScenes } : {}),
         total_scenes: result.scenes?.length || 0,
         completed_scenes: scenes.length,
         _followup_hint: 'Each scene is a separate asset. If the user asks to edit one scene, find that scene by scene_number/title and pass its image_urls[0] (or video_urls[0]) to generate_image_edit / image_tools / video_tools / generate_video_from_video. Do NOT re-run generate_creative_director unless the user explicitly wants a brand-new set.'
@@ -643,8 +649,9 @@ function registerGenerateTools(server, client, options = {}) {
           });
         } catch (err) {
           // A tracking timeout is not a failed paid generation. Return the
-          // latest batch state so the widget can start one new long wait.
-          if (!err?.timedOut) throw err;
+          // latest batch state so the widget can start one new long wait. A failed or
+          // cancelled batch is an answer too: read it back with its per-scene reasons.
+          if (!err?.timedOut && err?.name !== 'GenerationFailedError') throw err;
           status = await client.get(statusUrl);
         }
       } else {
@@ -655,12 +662,15 @@ function registerGenerateTools(server, client, options = {}) {
         status: s.status,
         title: s.title,
         image_urls: s.image_urls || null,
-        video_urls: s.video_urls || null
+        video_urls: s.video_urls || null,
+        ...(s.error ? { error: s.error } : {})
       }));
+      const error = status.state === 'failed' ? failureReason(status) : undefined;
       const completed = scenes.filter(s => s.status === 'completed').length;
       const text = JSON.stringify({
         ...creditFields(status),
         state: status.state,
+        ...(error ? { error } : {}),
         generation_id,
         progress: status.progress,
         scenes,
@@ -668,6 +678,8 @@ function registerGenerateTools(server, client, options = {}) {
         completed_scenes: completed,
         _hint: status.state === 'completed'
           ? 'All scenes terminal. Every completed scene\'s image_urls/video_urls are final.'
+          : status.state === 'failed' || status.state === 'cancelled'
+          ? `FINAL: this batch ${status.state === 'failed' ? 'failed. Tell the user why (see error)' : 'was cancelled'}. Do not check it again. Any completed scene's image_urls/video_urls are still valid.`
           : `Still running — not a failure. Each wait=true call blocks for at most ~${WAIT_WINDOW_S}s, and a video batch routinely outlasts several windows, so call get_creative_director_status again with wait=true and keep going until state is terminal. Scenes that already carry image_urls/video_urls are done; never re-run generate_creative_director.`
       }, null, 2);
       // Same text-only gap as get_generation_status/pollBatch, called out in
@@ -677,14 +689,21 @@ function registerGenerateTools(server, client, options = {}) {
       // thumbnails. Always ship the same kind:'status' grid, one item per scene.
       return uiCompleted({
         tool: 'get_creative_director_status', kind: 'status', client,
-        model: 'Generations', gen: { generation_id },
+        model: 'Generations', gen: { generation_id }, generation_id,
         settings: {},
-        items: scenes.map(s => ({
-          id: generation_id + '-' + s.scene_number,
-          state: s.status,
-          title: s.title || ('Scene ' + s.scene_number),
-          url: (Array.isArray(s.image_urls) && s.image_urls[0]) || (Array.isArray(s.video_urls) && s.video_urls[0]) || undefined,
-        })),
+        // The live card polls this tool and reads the batch state from here. Without
+        // it the first check, taken before any scene exists, looked finished.
+        state: status.state,
+        error,
+        count: scenes.length,
+        scenes,
+        credits_used: creditFields(status).credits_used,
+        // One tile per output: a scene can hold several images.
+        items: scenes.flatMap(s => {
+          const tile = { id: generation_id + '-' + s.scene_number, state: s.status, error: s.error, title: s.title || ('Scene ' + s.scene_number) };
+          const media = [...(s.image_urls || []), ...(s.video_urls || [])];
+          return media.length ? media.map((url) => ({ ...tile, url })) : [tile];
+        }),
       }, text);
     }
   );
@@ -1636,6 +1655,9 @@ function registerGenerateTools(server, client, options = {}) {
       // on Generating and then "Tracking paused". Widgets pass wait_seconds.
       const windowMs = wait_seconds ? Math.min(wait_seconds * 1000, WAIT_WINDOW_MS) : WAIT_WINDOW_MS;
 
+      // Card-only, like `inputs` below: a refused check (404, 401) will be refused again,
+      // a server error may pass, and the card has to tell them apart.
+      const checkFailures = {};
       // One status check (or blocking poll) per id. Never let one bad id
       // reject the whole batch — surface it as a failed entry instead.
       const checkOne = async (id) => {
@@ -1659,8 +1681,9 @@ function registerGenerateTools(server, client, options = {}) {
             return { generation_id: id, state: 'processing', _timed_out: true, note: `Still running after this ~${WAIT_WINDOW_S}s wait window — call get_generation_status again with wait=true.` };
           }
           if (err.name === 'GenerationFailedError') {
-            return { generation_id: id, state: 'failed', error: err.message };
+            return { generation_id: id, state: err.state || 'failed', error: err.message };
           }
+          checkFailures[id] = err.status || undefined;
           return { generation_id: id, state: 'unknown', error: err.message };
         }
       };
@@ -1741,8 +1764,10 @@ function registerGenerateTools(server, client, options = {}) {
           state: single.state,
           // The failure reason. The SDK always sends it, but this card dropped it, so a
           // failed generation surfaced as a bare "failed" with no way to act on it.
-          error: single.state === 'failed' ? single.error : undefined,
+          error: ['failed', 'unknown'].includes(single.state) ? single.error : undefined,
+          http_status: checkFailures[single.generation_id],
           urls: done ? urls : undefined,
+          playback_urls: done ? playbackFor(urls, res.urls, res.playback_urls) : undefined,
           thumbnail_url: res.thumbnail_url,
           // Music: the real song title and per-track covers. Without these the
           // finished card fell back to the tool label ("Generations — Track 1")
@@ -1783,9 +1808,11 @@ function registerGenerateTools(server, client, options = {}) {
           items: [{
             id: single.generation_id,
             state: single.state,
-            error: single.state === 'failed' ? single.error : undefined,
+            error: ['failed', 'unknown'].includes(single.state) ? single.error : undefined,
+            http_status: checkFailures[single.generation_id],
             title: res.prompt_used || res.prompt || undefined,
             url: Array.isArray(res.urls) ? res.urls[0] : undefined,
+            playback_urls: playbackFor(res.urls, res.urls, res.playback_urls),
           }],
         }, singleText, extraContent);
       }
@@ -1852,12 +1879,14 @@ function registerGenerateTools(server, client, options = {}) {
           return {
             id: r.generation_id,
             state: r.state,
-            error: r.state === 'failed' ? r.error : undefined,
+            error: ['failed', 'unknown'].includes(r.state) ? r.error : undefined,
+            http_status: checkFailures[r.generation_id],
             title: res.prompt_used || res.prompt || undefined,
             url: Array.isArray(res.urls) ? res.urls[0] : undefined,
             // A live batch card reads these from structuredContent (its only
             // view of this response) to fill each cell and repaint its chips.
             urls: Array.isArray(res.urls) ? res.urls : undefined,
+            playback_urls: playbackFor(res.urls, res.urls, res.playback_urls),
             credits_used: creditFields(r).credits_used,
             model: res.model, model_name: res.model_name, model_icon: res.model_icon,
             reference_images: res.reference_images,
@@ -2112,6 +2141,7 @@ function registerGenerateTools(server, client, options = {}) {
         reference_videos: urlsOf('video'),
         reference_audio: urlsOf('audio'),
         urls: result.result?.urls || [],
+        playback_urls: result.result?.playback_urls,
         thumbnail_url: result.result?.thumbnail_url || null,
         duration: result.result?.duration || null,
         credits_used: creditFields(result).credits_used,
@@ -2119,6 +2149,7 @@ function registerGenerateTools(server, client, options = {}) {
         ...creditFields(result),
         session_id: startResponse.session_id,
         urls: result.result?.urls || [],
+        playback_urls: result.result?.playback_urls,
         thumbnail_url: result.result?.thumbnail_url || null,
         duration: result.result?.duration || null,
         model: result.result?.model || null
@@ -2211,6 +2242,7 @@ function registerGenerateTools(server, client, options = {}) {
         settings: videoSettings({ duration, resolution, draft, aspect_ratio, enhance_prompt, visual_dna_ids }),
         reference_images: [firstSource, lastSource].filter(isUrlSource),
         urls: result.result?.urls || [],
+        playback_urls: result.result?.playback_urls,
         thumbnail_url: result.result?.thumbnail_url || null,
         duration: result.result?.duration || null,
         credits_used: creditFields(result).credits_used,
@@ -2218,6 +2250,7 @@ function registerGenerateTools(server, client, options = {}) {
         ...creditFields(result),
         session_id: startResponse.session_id,
         urls: result.result?.urls || [],
+        playback_urls: result.result?.playback_urls,
         thumbnail_url: result.result?.thumbnail_url || null,
         duration: result.result?.duration || null,
         model: result.result?.model || null
@@ -2370,6 +2403,7 @@ function registerGenerateTools(server, client, options = {}) {
         tool: 'generate_lipsync', kind: 'video', gen: startResponse, client, model,
         prompt: text_prompt, settings: { mode: 'lipsync' }, ...lipsyncRefs,
         urls: result.result?.urls || [],
+        playback_urls: result.result?.playback_urls,
         thumbnail_url: result.result?.thumbnail_url || null,
         duration: result.result?.duration || null,
         credits_used: creditFields(result).credits_used,
@@ -2377,6 +2411,7 @@ function registerGenerateTools(server, client, options = {}) {
         ...creditFields(result),
         session_id: startResponse.session_id,
         urls: result.result?.urls || [],
+        playback_urls: result.result?.playback_urls,
         thumbnail_url: result.result?.thumbnail_url || null,
         duration: result.result?.duration || null,
         model: result.result?.model || null,
@@ -2525,6 +2560,7 @@ function registerGenerateTools(server, client, options = {}) {
           ...(reference_videos || [])
         ],
         urls: result.result?.urls || [],
+        playback_urls: result.result?.playback_urls,
         thumbnail_url: result.result?.thumbnail_url || null,
         duration: result.result?.duration || null,
         credits_used: creditFields(result).credits_used,
@@ -2532,6 +2568,7 @@ function registerGenerateTools(server, client, options = {}) {
         ...creditFields(result),
         session_id: startResponse.session_id,
         urls: result.result?.urls || [],
+        playback_urls: result.result?.playback_urls,
         thumbnail_url: result.result?.thumbnail_url || null,
         duration: result.result?.duration || null,
         model: result.result?.model || null
@@ -2611,7 +2648,7 @@ function registerGenerateTools(server, client, options = {}) {
         return uiResult(UI.transcript, JSON.stringify({
           status: 'submitted',
           generation_id: startResponse.generation_id,
-          _widget_note: 'A live Kolbo transcription widget is rendering above — it shows progress, the transcript text, and SRT/TXT download buttons. Tell the user it is transcribing. If you need the transcript text for a follow-up step, call get_generation_status ONCE with this generation_id and wait=true — it blocks until done; do NOT poll in a loop.',
+          _widget_note: 'A live Kolbo transcription widget is rendering above — it shows progress, the transcript text, and SRT/TXT download buttons. Tell the user it is transcribing. If you need the transcript text for a follow-up step, call get_generation_status ONCE with this generation_id and wait=true — it blocks until done; do NOT poll in a loop. ' + noCardHint('get_generation_status'),
         }, null, 2), {
           widget: 'transcript', phase: 'generating',
           generation_id: startResponse.generation_id,
@@ -3306,12 +3343,14 @@ function registerGenerateTools(server, client, options = {}) {
         settings: cardSettings,
         ...editRefs,
         urls: result.result?.urls || [],
+        playback_urls: result.result?.playback_urls,
         duration: result.result?.duration || null,
         credits_used: creditFields(result).credits_used,
       }, JSON.stringify({
         ...creditFields(result),
         session_id: gen.session_id,
         urls: result.result?.urls || [],
+        playback_urls: result.result?.playback_urls,
         download_url: result.result?.download_url || null,
         edit_type: result.result?.edit_type || null,
         duration: result.result?.duration || null,

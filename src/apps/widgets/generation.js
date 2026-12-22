@@ -40,6 +40,7 @@ const BODY = `
     <div class="k-prompt" id="prompt"></div>
     <div class="k-chips" id="chips"></div>
     <div id="stage"></div>
+    <div class="k-refused" id="refused"></div>
     <div class="k-prompt-row" id="prompt-row">
       <input class="k-input" id="action-input" placeholder="">
       <button class="k-btn primary" id="action-send">Send</button>
@@ -235,6 +236,7 @@ function setCanvasRatio(ar) {
 }
 function boot(sc) {
   if (!sc) return;
+  if (sc.widget === 'plans') return renderOutOfCredits(sc);
   setCanvasRatio(sc.settings && sc.settings.aspect_ratio);
   if (isListPayload(sc, sc.tool)) return renderList(sc);
   sc = liveFromStatus(sc);
@@ -242,6 +244,7 @@ function boot(sc) {
   el('tool-title').textContent = TOOL_TITLES[sc.tool] || 'Generation';
   setPrompt(sc.prompt ? promptHTML(sc.prompt, sc) : '', sc.prompt);
   renderChips(sc);
+  el('refused').innerHTML = refusedHTML(sc);
   el('credits').textContent = sc.credits_used != null ? fmtCredits(sc.credits_used) : '';
   // Every legitimate completed payload sets phase:'completed' explicitly
   // (uiCompleted, completedFromPlain, the visual_dna character-sheet path) —
@@ -371,14 +374,16 @@ function displayKind(sc) {
   if (/\\.(mp4|mov|webm|mkv)$/.test(first) || /video-elements-results|generated-videos/.test(first)) return 'video';
   if (/\\.(mp3|wav|m4a|aac|ogg|flac)$/.test(first)) return 'audio';
   var kind = sc.kind;
-  if (kind === 'video' || kind === 'scenes' || kind === 'audio' || kind === '3d' || kind === 'model3d') {
-    if (kind !== 'scenes') return kind;
+  if (kind === 'video' || kind === 'audio' || kind === '3d' || kind === 'model3d') return kind;
+  if (kind === 'scenes' || (kind === 'status' && sc.scenes && sc.scenes.length)) {
     // A finished prompts[] batch is kind:'scenes' whatever it generated, so an
-    // image batch wore a "video" chip. Read the media the scenes actually hold.
-    var s0 = sc.scenes && sc.scenes[0];
-    if (s0 && s0.video_urls && s0.video_urls.length) return 'video';
-    if (s0 && s0.image_urls && s0.image_urls.length) return 'image';
-    return 'video';
+    // image batch wore a "video" chip. Read the media the scenes actually hold;
+    // before there is any, Creative Director's own mode says which it will be.
+    var holds = function (key) { return (sc.scenes || []).some(function (x) { return x && x[key] && x[key].length; }); };
+    if (holds('video_urls')) return 'video';
+    if (holds('image_urls')) return 'image';
+    var mode = (sc.settings || {}).mode;
+    return mode === 'image' || mode === 'video' ? mode : kind === 'status' ? '' : 'video';
   }
   var tool = sc.tool || '';
   if (/video|elements|lipsync|first_last_frame/.test(tool)) return 'video';
@@ -404,7 +409,7 @@ function renderChips(sc) {
   // One chip says what and how many: "7 images", not "image" + "×7".
   var many = sc.count > 1;
   var noun = kind === '3d' ? '3D model' : kind === 'audio' ? 'track' : kind;
-  if (kind) h += chip(iconFor(kind) + ' ' + (many ? sc.count + ' ' + noun + 's' : (kind === '3d' ? '3D' : kind)));
+  if (kind) h += chip(iconFor(kind) + ' ' + (many ? sc.count + ' ' + esc(noun) + 's' : (kind === '3d' ? '3D' : esc(kind))));
   // Shot count when we know it, otherwise just say multishot is on — the
   // provider picks the count in that case, and showing nothing made an
   // enabled toggle look like it had not applied.
@@ -440,7 +445,7 @@ function renderChips(sc) {
     h += chip(face + ' ' + esc(voice));
   }
   h += speechChipsHTML(sc);
-  if (s.mode) h += chip(esc(editLabel(s.mode)));
+  if (s.mode && s.mode !== kind) h += chip(esc(editLabel(s.mode)));
   if (Array.isArray(s.details)) s.details.forEach(function (d) { if (d) h += chip(esc(String(d))); });
   if (many && !kind) h += chip(sc.count + ' items');
   h += templateHTML(sc) + referenceHTML(sc);
@@ -555,7 +560,7 @@ function dnaChipsHTML(sc, s) {
     // Payloads from before the ids were resolved (or an offline resolve).
     var ids = s.visual_dna_ids || [];
     if (ids.length) return chipT(ids.length + ' Visual DNA', ids.join('\\n'));
-    if (s.visual_dna) return chip(s.visual_dna + ' Visual DNA');
+    if (s.visual_dna) return chip(esc(s.visual_dna) + ' Visual DNA');
     return '';
   }
   var h = '';
@@ -583,13 +588,13 @@ function moodboardChipsHTML(sc, s) {
   var boards = Array.isArray(sc.moodboards) ? sc.moodboards : [];
   if (!boards.length) {
     var ids = s.moodboard_ids || (s.moodboard_id ? [s.moodboard_id] : []);
-    if (ids.length) return chipT(ids.length > 1 ? ids.length + ' moodboards' : 'moodboard', ids.join('\\n'));
+    if (ids.length) return chip(ids.length > 1 ? ids.length + ' moodboards' : 'moodboard');
     if (s.moodboard) return chip('moodboard');
     return '';
   }
   var h = '';
   for (var i = 0; i < boards.length; i++) {
-    h += '<span class="k-chip' + (boards[i].thumbnail ? ' k-peek-hit' : '') + '" title="' + esc(boards[i].id) + '"'
+    h += '<span class="k-chip' + (boards[i].thumbnail ? ' k-peek-hit' : '') + '" title="' + esc(boards[i].name) + '"'
       + peekAttrs(boards[i].thumbnail, 'image', boards[i].name) + '>'
       + dnaFaceHTML(boards[i], 'k-dna-face') + esc(boards[i].name) + '</span>';
   }
@@ -672,6 +677,15 @@ function capAt(sc, i) {
   return sc._caps[i] || sc.prompts[i];
 }
 
+// Prompts of a set the server would not take: they never became a tile, so say so.
+function refusedHTML(sc) {
+  return (sc.failed_submissions || []).map(function (f) {
+    var what = batchCaptions((sc.prompts || []).concat([f.prompt])).pop();
+    if (what.length > 80) what = what.slice(0, 79) + '…';
+    return '<div>' + ICONS.warn + '<span>Not accepted: “' + esc(what) + '”. ' + esc(f.error || '') + '</span></div>';
+  }).join('');
+}
+
 // A completed TOOL CALL is not a completed GENERATION. When a generate_* call
 // outlives its poll window on a text host (Claude desktop over stdio), the
 // server answers with a kind:'status' grid whose items are still processing,
@@ -711,11 +725,23 @@ function cachedDone(sc) {
   try {
     var key = doneKey(sc);
     var o = key && JSON.parse(localStorage.getItem(key) || 'null');
-    return o && o.d && o.d.phase === 'completed' ? o.d : null;
+    var d = o && o.d;
+    if (!d || d.phase !== 'completed') return null;
+    // Older cards stored a Creative Director batch as finished on its first check.
+    // No media and no final items is not a finished result: keep polling.
+    var settled = d.items && d.items.length && d.items.every(function (it) { return isTerminal(it.state); });
+    return (d.urls && d.urls.length) || (d.scenes && d.scenes.length) || settled ? d : null;
   } catch (e) { return null; }
 }
 function isTerminal(s) { return s === 'completed' || s === 'failed' || s === 'cancelled'; }
 function liveFromStatus(sc) {
+  if (sc && sc.phase === 'completed' && sc.tool === 'get_creative_director_status' && sc.generation_id && sc.state && !isTerminal(sc.state)) {
+    // Scenes are not generations: their tile ids cannot be polled, the batch id can.
+    return Object.assign({}, sc, {
+      phase: 'generating', kind: 'scenes', tool: 'generate_creative_director', items: undefined,
+      poll_tool: 'get_creative_director_status', status_args: { generation_id: sc.generation_id, wait: true }
+    });
+  }
   if (!sc || sc.phase !== 'completed' || !Array.isArray(sc.items) || !sc.items.length) return sc;
   var ids = sc.items.map(function (it) { return it && it.id; });
   if (ids.some(function (id) { return !id; })) return sc;
@@ -742,9 +768,10 @@ function itemsToGens(items) {
   if (!Array.isArray(items)) return null;
   return items.map(function (it) {
     return {
-      generation_id: it.id, state: it.state, credits_used: it.credits_used,
+      generation_id: it.id, state: it.state, error: it.error, credits_used: it.credits_used,
       result: {
         urls: Array.isArray(it.urls) ? it.urls : (it.url ? [it.url] : []),
+        playback_urls: it.playback_urls,
         model: it.model, model_name: it.model_name, model_icon: it.model_icon,
         reference_images: it.reference_images
       }
@@ -829,7 +856,7 @@ function renderStopButton(sc) {
         '<button class="k-btn ghost" id="stop-keep">Keep</button>' +
         '<button class="k-btn danger" id="stop-btn">' + ICONS.x + ' Stop</button>';
       el('stop-keep').onclick = idle;
-      el('stop-btn').onclick = function () { stopNow(sc, spec); };
+      el('stop-btn').onclick = function () { clearTimeout(armTimer); stopNow(sc, spec); };
       if (window.kolbo && window.kolbo.notifySize) window.kolbo.notifySize();
       armTimer = setTimeout(idle, 5000);
     };
@@ -849,8 +876,9 @@ function stopNow(sc, spec) {
   // cannot repaint the card back into "Generating".
   cancelRequested = true;
   clearTimeout(pollTimer);
-  // Batch: cancel every id; report combined refund. Entries that already
-  // finished return cancelled:false — only resume polling if ALL did.
+  // Batch: cancel every id; report combined refund. Entries that already finished
+  // return cancelled:false. Unless every id was cancelled the card goes back to
+  // polling, so results the user already has are shown, not thrown away.
   var call = spec.batch
     ? Promise.all(spec.batch.map(function (id) {
         return window.kolbo.callTool('cancel_generation', { generation_id: id }, SILENT_HOST_MS)
@@ -859,8 +887,10 @@ function stopNow(sc, spec) {
       })).then(function (sts) {
         var refund = 0;
         sts.forEach(function (s) { if (s.credits_refunded) refund += s.credits_refunded; });
+        var gone = spec.batch.filter(function (id, i) { return sts[i].cancelled === true; });
         return {
-          cancelled: sts.some(function (s) { return s.cancelled === true; }),
+          cancelled: gone.length > 0,
+          some: gone.length < spec.batch.length ? gone : null,
           credits_refunded: refund || undefined
         };
       })
@@ -869,6 +899,11 @@ function stopNow(sc, spec) {
       if (!st || st.cancelled !== true) {
         // Empty host ack used to land here as {} and the card painted
         // cancelled while the job kept running. Only an explicit cancel counts.
+        return resumeAfterStop(sc);
+      }
+      if (st.some) {
+        tellModel('The user cancelled ' + st.some.join(', ') + '.' + (st.credits_refunded ? ' ' + st.credits_refunded + ' credits refunded.' : '') +
+          ' Do not poll or retry those. The rest of the set had finished or is still running, and the card keeps following it.');
         return resumeAfterStop(sc);
       }
       renderCancelled(st.credits_refunded);
@@ -906,7 +941,20 @@ function renderCancelled(creditsRefunded) {
 // job may still complete.
 var MAX_POLL_MS = 35 * 60 * 1000;
 var MAX_POLL_ERRORS = 30;
-var pollStart = 0, pollErrors = 0;
+var pollStart = 0, pollErrors = 0, refusals = 0;
+// Count one failed check; true when it is time to stop. A refused check (no such
+// generation, signed out) will be refused again, so three in a row are enough. A server
+// or connection error may pass: keep trying, slower each time, up to MAX_POLL_ERRORS.
+function shouldStopChecking(why, httpStatus) {
+  var refused = [401, 403, 404].indexOf(httpStatus) !== -1 || /not found|KOLBO_AUTH_EXPIRED/i.test(why || '');
+  refusals = refused ? refusals + 1 : 0;
+  return ++pollErrors >= MAX_POLL_ERRORS || refusals >= 3;
+}
+function checkFailedText(why) {
+  why = String(why || '').replace(/\\s*\\[[A-Z_]+\\]/g, '').trim().slice(0, 300);
+  if (why && !/[.!?]$/.test(why)) why += '.';
+  return why ? 'Kolbo could not check this generation. ' + why : 'Tracking paused. The generation may still be running.';
+}
 var pollInFlight = false;
 var cancelRequested = false;   // set by the Stop button; freezes the poll loop
 
@@ -971,6 +1019,12 @@ function poll(sc) {
   }
   var args = Object.assign({}, sc.status_args || { generation_id: sc.generation_id }, { wait: false });
   delete args.wait_seconds;
+  // A set where only one prompt was accepted is one generation: the list form answers
+  // in the set's shape, which has no state of its own and read as finished.
+  if (args.generation_ids && args.generation_ids.length === 1) {
+    args.generation_id = args.generation_ids[0];
+    delete args.generation_ids;
+  }
   pollInFlight = true;
   var answered = false;
   var silentTimer = setTimeout(function () { if (!answered) showSilentHost(sc); }, SILENT_HOST_MS);
@@ -984,8 +1038,9 @@ function poll(sc) {
     // A failed status CALL (tool error / not-found / {success:false}) is not a
     // generation state — count it toward the consecutive-error cap so a record
     // that can't be resolved errors out fast instead of polling forever.
-    if ((res && res.isError) || st.success === false || (st.error && !stateName)) {
-      if (++pollErrors >= MAX_POLL_ERRORS) return renderTrackingIssue(st.error || 'Tracking paused. The generation may still be running.');
+    if ((res && res.isError) || st.success === false || (st.error && !stateName) || stateName === 'unknown') {
+      var why = st.error || ((res && res.content) || []).map(function (c) { return c.text || ''; }).join(' ');
+      if (shouldStopChecking(why, st.http_status)) return renderTrackingIssue(checkFailedText(why));
       return schedulePoll(sc);
     }
     // Batch (prompts[] fan-out): multi-id status shape { all_done, generations[] },
@@ -998,7 +1053,7 @@ function poll(sc) {
       });
     }
     if (stateName === 'completed') {
-      pollErrors = 0;
+      pollErrors = refusals = 0;
       var r = st.result || st;
       // A status result with no model (lipsync reports none) arrives as the
       // 'Generations' placeholder; merged as-is it wiped the submit-time chip.
@@ -1025,19 +1080,22 @@ function poll(sc) {
       renderResult(done);
       // Let the model know the outcome without it having to poll.
       try {
-        var completedUrls = (done.urls || []).slice();
+        var completedUrls = (done.urls || []).slice(), lost = '';
         (done.scenes || []).forEach(function (scene) {
+          if (scene.status === 'failed') lost += '\\nScene ' + scene.scene_number + ' failed: ' + (scene.error || 'no reason given');
           completedUrls = completedUrls.concat(scene.image_urls || [], scene.video_urls || []);
         });
         window.kolbo.updateModelContext(
           'Generation ' + (sc.generation_id || '') + ' completed (' + (sc.tool || '') + ').' +
-          '\\nOutput URLs:\\n' + completedUrls.join('\\n') +
+          '\\nOutput URLs:\\n' + completedUrls.join('\\n') + lost +
           (done.credits_used != null ? '\\nCredits used: ' + done.credits_used : ''));
       } catch (e) {}
     } else if (stateName === 'failed' || stateName === 'error' || stateName === 'cancelled') {
-      renderError(st.error || 'Generation ' + stateName);
+      var reason = st.error || 'Generation ' + stateName;
+      renderError(reason);
+      tellModel('Generation ' + (sc.generation_id || '') + ' did not finish: ' + reason + ' Do not poll it again.');
     } else {
-      pollErrors = 0; // a valid in-progress response resets the failure streak
+      pollErrors = refusals = 0; // a valid in-progress response resets the failure streak
       schedulePoll(sc);
     }
   }).catch(function (error) {
@@ -1049,6 +1107,10 @@ function poll(sc) {
   });
 }
 
+function tellModel(text) {
+  try { window.kolbo.updateModelContext(text); } catch (e) {}
+}
+
 /* ---------- batch (prompts[] fan-out) ---------- */
 // Each poll round resolves when every id has completed or its wait window
 // closed (~3 min), so finished cells fill in per round while the rest keep
@@ -1057,7 +1119,6 @@ function poll(sc) {
 // scenes carousel: that collapses eight tiles into one big image plus a thumb
 // strip, which is where the grouping (and the per-tile prompt caption) was lost.
 function handleBatchStatus(sc, st) {
-  pollErrors = 0;
   var gens = st.generations || [];
   // Cells are laid out in submit order; match results by id, not position.
   var cellIndex = function (g, i) {
@@ -1065,11 +1126,16 @@ function handleBatchStatus(sc, st) {
     return idx < 0 ? i : idx;
   };
   gens.forEach(function (g, i) {
-    if (g.state === 'completed') fillBatchCell(sc, cellIndex(g, i), g);
+    if (isTerminal(g.state)) fillBatchCell(sc, cellIndex(g, i), g);
   });
-  if (!st.all_done) return schedulePoll(sc);
+  var open = gens.filter(function (g) { return !isTerminal(g.state); });
+  // Nothing left but ids that cannot be checked: give up on those, keep the rest.
+  var lost = open.length && open.every(function (g) { return g.state === 'unknown'; });
+  if (!lost) pollErrors = refusals = 0;
+  if (lost ? !shouldStopChecking(open[0].error, open[0].http_status) : !st.all_done) return schedulePoll(sc);
+  if (lost && !gens.some(function (g) { return g.state === 'completed'; })) return renderTrackingIssue(checkFailedText(open[0].error));
 
-  var scenes = [], failedCount = 0, credits = 0, haveCredits = false, allUrls = [];
+  var scenes = [], ended = [], credits = 0, haveCredits = false, allUrls = [];
   // get_generation_status resolves model_name/model_icon into EACH result
   // (addDisplayNames in generate.js) — sc is only the submit-time guess
   // (usually "Smart Select"). Every id in one batch ran the same model, so the
@@ -1078,7 +1144,10 @@ function handleBatchStatus(sc, st) {
   gens.forEach(function (g, i) {
     var r = g.result || g;
     var urls = (r && r.urls) || [];
-    if (g.state !== 'completed' || !urls.length) { failedCount++; return; }
+    if (g.state !== 'completed' || !urls.length) {
+      ended.push({ scene_number: cellIndex(g, i) + 1, title: capAt(sc, cellIndex(g, i)), state: g.state, error: g.error });
+      return;
+    }
     allUrls = allUrls.concat(urls);
     var c = g.credits_used != null ? g.credits_used : (r.credits_used != null ? r.credits_used : null);
     if (c != null) { credits += c; haveCredits = true; }
@@ -1096,29 +1165,49 @@ function handleBatchStatus(sc, st) {
       scene_number: cellIndex(g, i) + 1,
       title: capAt(sc, cellIndex(g, i)),
       image_urls: sc.kind === 'video' ? [] : urls,
-      video_urls: sc.kind === 'video' ? urls : []
+      video_urls: sc.kind === 'video' ? urls : [],
+      playback_urls: r.playback_urls,
+      generation_id: g.generation_id
     });
   });
-  if (!scenes.length) return renderError('All ' + gens.length + ' generations failed');
+  var stopped = ended.filter(function (x) { return x.state === 'cancelled'; }).length;
+  var unchecked = lost ? open.length : 0;
+  var failedCount = ended.length - stopped - unchecked;
+  var reason = ended.map(function (x) { return x.error; }).filter(Boolean)[0];
+  if (!scenes.length && stopped === gens.length) return renderCancelled();
+  if (!scenes.length) {
+    var allFailed = (stopped ? failedCount + ' failed, ' + stopped + ' cancelled' : 'All ' + gens.length + ' generations failed') + (reason ? ': ' + reason : '');
+    renderError(allFailed);
+    if (!sc.generations) tellModel(allFailed + '\\nIds: ' + (sc.generation_ids || []).join(', ') + '. Do not poll them again.');
+    return;
+  }
 
   var done = Object.assign({}, sc, resolved, {
-    phase: 'completed', kind: 'scenes', batch: true, scenes: scenes, urls: [],
+    phase: 'completed', kind: 'scenes', batch: true, scenes: scenes, ended: ended, urls: [],
     credits_used: haveCredits ? credits : sc.credits_used
   });
   state = done;
-  cacheDone(done);
+  if (!lost) cacheDone(done); // a reopened card checks the missing ones again
   el('credits').textContent = done.credits_used != null ? fmtCredits(done.credits_used) : '';
   renderResult(done);
   // After renderResult — it resets the chip, so setting this first erased it.
-  if (failedCount) setPhaseChip(failedCount + ' failed', false);
+  setPhaseChip([failedCount && failedCount + ' failed', stopped && stopped + ' cancelled', unchecked && unchecked + ' not checked'].filter(Boolean).join(', '), false);
   if (sc.generations) return; // arrived finished: the model already has these urls
   try {
     window.kolbo.updateModelContext(
       'Batch generation completed (' + (sc.tool || '') + '): ' + scenes.length + ' of ' + gens.length + ' succeeded.' +
       '\\nOutput URLs:\\n' + allUrls.join('\\n') +
-      (failedCount ? '\\nFailed: ' + failedCount : '') +
+      (failedCount ? '\\nFailed: ' + failedCount + (reason ? ' (' + reason + ')' : '') : '') +
+      (stopped ? '\\nCancelled: ' + stopped : '') +
+      (unchecked ? '\\nCould not be checked: ' + unchecked + (reason ? ' (' + reason + ')' : '') : '') +
       (haveCredits ? '\\nCredits used: ' + credits : ''));
   } catch (e) {}
+}
+
+// A tile that will never hold media says what happened, and why, in its place.
+function endedTileHTML(st, error) {
+  return '<span class="k-gen-badge">' + ICONS.x + esc(st === 'cancelled' ? st : st === 'unknown' ? 'not checked' : 'failed') + '</span>' +
+    (error ? '<span class="k-fail-why" title="' + esc(error) + '">' + esc(error) + '</span>' : '');
 }
 
 function fillBatchCell(sc, i, g) {
@@ -1126,18 +1215,20 @@ function fillBatchCell(sc, i, g) {
   if (!cell || cell.getAttribute('data-done')) return;
   var r = g.result || g;
   var u = (r.urls || [])[0];
-  if (!u) return;
+  if (!u && g.state === 'completed') return;
   cell.setAttribute('data-done', '1');
   cell.classList.add('done');
+  if (g.state === 'failed') cell.classList.add('fail');
   var cap = (sc.prompts && sc.prompts[i])
     ? '<span class="k-skel-cap" title="' + esc(sc.prompts[i]) + '">' + esc(capAt(sc, i)) + '</span>' : '';
   if (sc.prompts && sc.prompts[i]) cell.title = sc.prompts[i];
   // The controls attribute is not optional here: this cell is a FINISHED result
   // the user is meant to watch, and without it the tile was a muted poster with
   // no way to play, seek or unmute until the whole batch finished and repainted.
-  cell.innerHTML = (sc.kind === 'video'
-    ? '<video class="k-cell-fill" src="' + esc(playableAt(r, r.urls || [], 0)) + '"' + (r.thumbnail_url ? ' poster="' + esc(r.thumbnail_url) + '"' : '') + ' controls playsinline preload="metadata"></video>'
+  cell.innerHTML = (g.state !== 'completed' ? endedTileHTML(g.state, g.error) : sc.kind === 'video'
+    ? '<video class="k-cell-fill"' + playSrc(playableAt(r, r.urls || [], 0), u) + (r.thumbnail_url ? ' poster="' + esc(r.thumbnail_url) + '"' : '') + ' controls playsinline preload="metadata"></video>'
     : '<img class="k-cell-fill" src="' + esc(u) + '" alt="">') + cap;
+  keepMasters();
   window.kolbo.notifySize();
 }
 
@@ -1160,7 +1251,7 @@ function renderResult(sc) {
   // "No output received / Failed" over generations that had completed and billed.
   if (Array.isArray(sc.items) && sc.items.length && (sc.kind === 'status' || !urls.length)) return renderStatusGrid(sc);
   var kind = displayKind(Object.assign({}, sc, { urls: urls }));
-  if (!urls.length) return renderError('No output received');
+  if (!urls.length) return renderError(sc.error || 'No output received');
   if (kind === 'image') renderImages(sc, urls);
   else if (kind === 'video') renderVideo(sc, urls);
   else if (kind === 'audio') renderAudio(sc, urls);
@@ -1222,6 +1313,44 @@ function playableAt(src, urls, i) {
   var proxies = (src && src.playback_urls) || [];
   return proxies[i] || (urls || [])[i];
 }
+// src plus, when that is only the copy, the master the lightbox must download.
+function playSrc(play, master) {
+  return ' src="' + esc(play) + '"' + (master && play !== master ? ' data-master="' + esc(master) + '"' : '');
+}
+// The shared player (html.js, added by an observer) builds each tile's expand button from
+// the video's src; hand it the master, once it is there.
+function keepMasters() {
+  setTimeout(function () {
+    Array.prototype.forEach.call(el('stage').querySelectorAll('video[data-master]'), function (v) {
+      var exp = v.parentNode.querySelector('.k-vexp');
+      if (exp) exp.setAttribute('data-peek-dl', v.getAttribute('data-master'));
+    });
+  }, 0);
+}
+// The copy is made AFTER a generation completes, so a card that finished first does not
+// have it. When the master turns out not to play here (html.js marks it), look once more:
+// play the copy if there is one by now, else leave the "cannot play" note.
+function playCopyWhenNeeded(v, gid, master, i, keep) {
+  if (!v || !gid || !window.MutationObserver) return;
+  var watch = new MutationObserver(function () {
+    if (!v.getAttribute('data-unplayable')) return;
+    watch.disconnect();
+    window.kolbo.callTool('get_generation_status', { generation_id: gid, wait: false }).then(function (res) {
+      var copies = (structured(res) || {}).playback_urls;
+      if (!copies || !copies[i]) return;
+      keep(copies);
+      cacheDone(state);
+      var box = v.parentNode, note = box && box.querySelector('.k-vnote');
+      if (note) box.removeChild(note);
+      v.removeAttribute('data-unplayable');
+      v.setAttribute('src', copies[i]);
+      var exp = v.id === 'main-video' ? el('pl-expand') : box && box.querySelector('.k-vexp');
+      if (exp) { exp.setAttribute('data-peek', copies[i]); exp.setAttribute('data-peek-dl', master); }
+      window.kolbo.notifySize();
+    }).catch(function () {});
+  });
+  watch.observe(v, { attributes: true, attributeFilter: ['data-unplayable'] });
+}
 
 function renderVideo(sc, urls) {
   // preload="none" behind a poster: the card shows the still until the user
@@ -1229,8 +1358,9 @@ function renderVideo(sc, urls) {
   // PLAY the proxy when there is one; the download button below keeps urls[0] (master).
   // No native controls: the host iframe cannot honour them (fullscreen is dead) and
   // they cannot be styled. The bar below is ours: thick track, a clear playhead.
-  var src = playableAt(sc, urls, 0);
-  el('stage').innerHTML = '<div class="k-viewer"><video id="main-video" src="' + esc(src) + '"' +
+  var at = Math.max(0, (sc.urls || []).indexOf(urls[0]));
+  var src = playableAt(sc, sc.urls || urls, at);
+  el('stage').innerHTML = '<div class="k-viewer"><video id="main-video"' + playSrc(src, urls[0]) +
     (sc.thumbnail_url ? ' poster="' + esc(sc.thumbnail_url) + '" preload="none"' : ' preload="metadata"') + ' playsinline></video>' +
     dlBtnHTML(urls[0]) + '</div>' +
     '<div class="k-player" id="player">' +
@@ -1239,10 +1369,11 @@ function renderVideo(sc, urls) {
     '<div class="k-track-fill" id="pl-fill"></div><div class="k-track-head" id="pl-head"></div></div>' +
     '<span class="k-ptime" id="pl-time">0:00 / 0:00</span>' +
     '<button type="button" class="k-pbtn" id="pl-mute" aria-label="Mute">' + ICONS.sound + '</button>' +
-    '<button type="button" class="k-pbtn" id="pl-expand" aria-label="Expand video"' + peekAttrs(src, 'video', sc.title || '') + '>' + ICONS.expand + '</button>' +
+    '<button type="button" class="k-pbtn" id="pl-expand" aria-label="Expand video"' + peekAttrs(src, 'video', sc.title || '') + ' data-peek-dl="' + esc(urls[0]) + '">' + ICONS.expand + '</button>' +
     '</div>';
   wireDlButtons(el('stage'));
   wirePlayer(el('main-video'));
+  if (src === urls[0]) playCopyWhenNeeded(el('main-video'), sc.generation_id || (sc.items && sc.items[0] && sc.items[0].id), urls[0], at, function (copies) { sc.playback_urls = copies; });
 }
 function fmtClock(t) {
   t = isFinite(t) ? Math.max(0, Math.floor(t)) : 0;
@@ -1431,8 +1562,8 @@ function sceneItems(sc) {
     var label = sc.batch
       ? (scene.title || 'Prompt ' + scene.scene_number)
       : 'Scene ' + scene.scene_number + (scene.title ? ' — ' + scene.title : '');
-    (scene.image_urls || []).forEach(function (u) { items.push({ url: u, type: 'image', label: label }); });
-    (scene.video_urls || []).forEach(function (u) { items.push({ url: u, type: 'video', label: label }); });
+    (scene.image_urls || []).forEach(function (u) { items.push({ url: u, type: 'image', label: label, n: scene.scene_number }); });
+    (scene.video_urls || []).forEach(function (u, i) { items.push({ url: u, play: playableAt(scene, scene.video_urls, i), at: i, scene: scene, type: 'video', label: label, n: scene.scene_number }); });
   });
   return items;
 }
@@ -1443,17 +1574,28 @@ function sceneItems(sc) {
 function renderBatchGrid(sc) {
   var items = sceneItems(sc);
   if (!items.length) return renderError('No completed results received');
-  var shape = items[0].type === 'video' ? 'video' : 'square';
-  el('stage').innerHTML = '<div class="k-gen-grid n' + gridCols(items.length, items[0].type) + '">' +
+  var type = items[0].type;
+  var shape = type === 'video' ? 'video' : 'square';
+  // The ones that did not make it keep their place in the grid.
+  items = items.concat((sc.ended || []).map(function (x) {
+    return { ended: x.state || 'failed', error: x.error, label: x.title, n: x.scene_number };
+  })).sort(function (a, b) { return a.n - b.n; });
+  el('stage').innerHTML = '<div class="k-gen-grid n' + gridCols(items.length, type) + '">' +
     items.map(function (it, i) {
+      var cap = it.label ? '<span class="k-skel-cap" title="' + esc(it.label) + '">' + esc(it.label) + '</span>' : '';
+      if (it.ended) return '<div class="k-skel done ' + (it.ended === 'cancelled' ? '' : 'fail ') + shape + '">' + endedTileHTML(it.ended, it.error) + cap + '</div>';
       return '<div class="k-skel done ' + shape + '" data-focus="' + i + '"' +
         (it.label ? ' title="' + esc(it.label) + '"' : '') + '>' +
         (it.type === 'video'
-          ? '<video class="k-cell-fill" src="' + esc(it.url) + '" controls playsinline preload="metadata"></video>'
+          ? '<video class="k-cell-fill"' + playSrc(it.play, it.url) + ' controls playsinline preload="metadata"></video>'
           : '<img class="k-cell-fill k-peek-hit" src="' + esc(it.url) + '" alt="" loading="lazy"' + peekAttrs(it.url, 'image', it.label) + '>') +
-        (it.label ? '<span class="k-skel-cap" title="' + esc(it.label) + '">' + esc(it.label) + '</span>' : '') +
-        dlBtnHTML(it.url) + '</div>';
+        cap + dlBtnHTML(it.url) + '</div>';
     }).join('') + '</div>';
+  keepMasters();
+  items.forEach(function (it, i) {
+    if (it.type !== 'video' || it.play !== it.url) return;
+    playCopyWhenNeeded(el('stage').querySelector('[data-focus="' + i + '"] video'), it.scene.generation_id, it.url, it.at, function (copies) { it.scene.playback_urls = copies; });
+  });
   wireDlButtons(el('stage'));
   renderActions(sc);
   window.kolbo.notifySize();
@@ -1486,18 +1628,18 @@ function renderStatusGrid(sc) {
         return '<div class="k-skel done ' + shape + '" data-focus="' + i + '"' +
           (it.title ? ' title="' + esc(it.title) + '"' : '') + '>' +
           (it.kind === 'video'
-            ? '<video class="k-cell-fill" src="' + esc(it.url) + '" controls playsinline preload="metadata"></video>'
+            ? '<video class="k-cell-fill"' + playSrc(playableAt(it, [it.url], 0), it.url) + ' controls playsinline preload="metadata"></video>'
             : it.kind === 'audio'
               ? '<div class="k-cell-fill" style="display:flex;align-items:center;justify-content:center">' + ICONS.sound + '</div>'
               : '<img class="k-cell-fill k-peek-hit" src="' + esc(it.url) + '" alt="" loading="lazy"' + peekAttrs(it.url, 'image', it.title) + '>') +
           cap + dlBtnHTML(it.url) + '</div>';
       }
-      var failed = it.state === 'failed' || it.state === 'cancelled';
-      var badge = failed
-        ? '<span class="k-gen-badge" style="background:var(--error,#e5484d)"><span aria-hidden="true">✕</span>' + esc(it.state) + '</span>'
-        : '<span class="k-gen-badge"><span class="k-spin"></span>' + esc(it.state || 'processing') + '</span>';
-      return '<div class="k-skel square">' + badge + cap + '</div>';
+      if (it.state === 'failed' || it.state === 'cancelled') {
+        return '<div class="k-skel done ' + (it.state === 'failed' ? 'fail ' : '') + 'square">' + endedTileHTML(it.state, it.error) + cap + '</div>';
+      }
+      return '<div class="k-skel square"><span class="k-gen-badge"><span class="k-spin"></span>' + esc(it.state || 'processing') + '</span>' + cap + '</div>';
     }).join('') + '</div>';
+  keepMasters();
   wireDlButtons(el('stage'));
   renderActions(sc);
   window.kolbo.notifySize();
@@ -1548,6 +1690,19 @@ function renderError(msg) {
   window.kolbo.notifySize();
 }
 
+// Out of credits. The server answers with the plans payload, but apps mount the card
+// the TOOL declares, which is this one: without this it span on Generating forever.
+function renderOutOfCredits(sc) {
+  state = sc;
+  setPhaseChip('Out of credits', false);
+  var why = String(sc.error || 'Your account does not have enough Kolbo credits.').replace(/\\s*\\[[A-Z_]+\\]/g, '');
+  el('stage').innerHTML = '<div class="k-error">' + ICONS.warn + ' ' + esc(why + ' Nothing was generated or charged.') + '</div>';
+  var url = sc.pack_url || sc.pricing_url;
+  el('actions').innerHTML = url ? '<button class="k-btn primary" id="credits-btn">Get credits ' + ICONS.open + '</button>' : '';
+  bind('credits-btn', function () { window.kolbo.openLink(url); });
+  window.kolbo.notifySize();
+}
+
 function renderTrackingIssue(msg) {
   clearTimeout(pollTimer);
   setPhaseChip('Tracking paused', false);
@@ -1559,7 +1714,7 @@ function renderTrackingIssue(msg) {
   // the agent learned the job had finished.
   el('status-btn').onclick = function () {
     if (!state) return;
-    pollErrors = 0; pollStart = 0;
+    pollErrors = refusals = 0; pollStart = 0;
     setPhaseChip('Checking', true);
     schedulePoll(state);
   };
@@ -1574,7 +1729,7 @@ function setPhaseChip(text, spinning) {
   var c = el('phase-chip');
   if (!text) { c.style.display = 'none'; return; }
   c.style.display = '';
-  c.setAttribute('data-bad', /fail/i.test(text) ? '1' : '');
+  c.setAttribute('data-bad', /fail|out of/i.test(text) ? '1' : '');
   c.innerHTML = (spinning ? '<span class="k-spin"></span>' : '') + esc(text);
 }
 

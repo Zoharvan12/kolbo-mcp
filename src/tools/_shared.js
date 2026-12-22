@@ -953,6 +953,9 @@ async function uiGenerating(p) {
     // every browser-loadable image supplied to the generation.
     ...mediaRefs(p),
     ...linkFields(p.tool, p.gen),
+    // Hosts that show the card give the assistant this object, not the text below.
+    ...(p.failed_submissions && p.failed_submissions.length ? { failed_submissions: p.failed_submissions } : {}),
+    ...(p.warning ? { warning: p.warning } : {}),
   };
   // Batch mode (prompts[] fan-out): ONE widget tracks every id in the set.
   if (Array.isArray(p.generation_ids) && p.generation_ids.length > 1) {
@@ -970,7 +973,7 @@ async function uiGenerating(p) {
     ...(p.failed_submissions && p.failed_submissions.length
       ? { failed_submissions: p.failed_submissions } : {}),
     ...(p.warning ? { _warning: p.warning } : {}),
-    _widget_note: 'A live Kolbo widget is rendering this generation for the user (progress + final result + action buttons). Tell the user it is generating and the card above will update. CREDIT GUARD: END YOUR TURN now â€” do not keep Thinking, writing skills/files, or planning while the card spins (that burns coding credits). Do NOT poll in a loop. If you need the output URLs for a follow-up step, call get_generation_status ONCE with wait=true as the only next tool â€” it blocks until done. Tracking several generations? Pass ALL their ids in generation_ids in that one call.',
+    _widget_note: 'A live Kolbo widget is rendering this generation for the user (progress + final result + action buttons). Tell the user it is generating and the card above will update. CREDIT GUARD: END YOUR TURN now â€” do not keep Thinking, writing skills/files, or planning while the card spins (that burns coding credits). Do NOT poll in a loop. ' + noCardHint(structured.poll_tool) + ' If you need the output URLs for a follow-up step, call ' + structured.poll_tool + ' ONCE with wait=true as the only next tool â€” it blocks until done.' + (structured.poll_tool === 'get_generation_status' ? ' Tracking several generations? Pass ALL their ids in generation_ids in that one call.' : ''),
     _paid_note: 'This generation is RUNNING and the user is paying for it. If you now realize the tool, model, or parameters were wrong, call cancel_generation with this generation_id FIRST, then start the replacement â€” never leave a wrong generation running alongside its retry (the user gets two cards and two charges).',
   }, null, 2);
   const inline = await completeInline(p, structured);
@@ -1000,7 +1003,7 @@ async function completeInline(p, structured) {
   const settled = await Promise.all(ids.map((id) => pollOrTimedOut(p.client, id, opts).then(
     (r) => (r.timedOut ? null : { generation_id: id, state: 'completed', ...creditFields(r.result), result: r.result.result || {} }),
     (err) => {
-      if (err && err.name === 'GenerationFailedError') return { generation_id: id, state: 'failed', error: err.reason || 'Generation failed' };
+      if (err && err.name === 'GenerationFailedError') return { generation_id: id, state: err.state || 'failed', error: err.reason || 'Generation failed' };
       progress.untrackGeneration(id); // transient / auth: the live card takes over
       return null;
     })));
@@ -1100,9 +1103,26 @@ function preferOwnedUrls(urls) {
   return ours.length ? ours : (list.length ? list : urls);
 }
 
+// Every remote app gets the submit card, also one that only shows text, and the server
+// cannot tell them apart at this point.
+const noCardHint = (statusTool) => `If this app does not show Kolbo cards, call ${statusTool} once with wait=true and give the user the link; if it is still processing, say so and check again when asked.`;
+
+// A clip some browsers cannot decode has an H.264 copy at the same index of the API's
+// playback_urls. Returns that list for the urls that were kept, or undefined when none has one.
+function playbackFor(kept, urls, copies) {
+  if (!Array.isArray(copies) || !Array.isArray(kept)) return undefined;
+  const list = kept.map((url) => copies[(urls || []).indexOf(url)] || null);
+  return list.some(Boolean) ? list : undefined;
+}
+
 async function uiCompleted(p, textPayload, extraContent) {
   const chip = await modelChipFields(p.client, p.model, p.settings && p.settings.mode);
   const settings = p.settings ? await decorateSettings(p.client, p.settings) : undefined;
+  const urls = preferOwnedUrls(p.urls);
+  const playback = playbackFor(urls, p.urls, p.playback_urls);
+  const moodboards = await resolveMoodboards(p.client, moodboardIds(settings));
+  // A status answer names no count: say how many came back (3D urls are formats of one model).
+  const returned = p.count == null && p.kind !== '3d' && Array.isArray(urls) ? urls.length : 0;
   const structured = {
     phase: 'completed',
     widget: 'generation',
@@ -1110,7 +1130,7 @@ async function uiCompleted(p, textPayload, extraContent) {
     tool: p.tool,
     ...chip,
     prompt: p.prompt,
-    count: await outputCount(p),
+    count: returned || await outputCount(p),
     // Omitted entirely when the caller has none. A live generation card merges
     // an incoming status payload over its own state, so an empty-but-present
     // `settings` wiped the resolution / aspect / DNA chips off the finished
@@ -1121,9 +1141,11 @@ async function uiCompleted(p, textPayload, extraContent) {
       : Array.isArray(settings?.visual_dna_ids)
         ? { visual_dnas: await resolveVisualDnas(p.client, settings.visual_dna_ids) }
         : {}),
-    moodboards: await resolveMoodboards(p.client, moodboardIds(settings)),
+    ...(moodboards.length ? { moodboards } : {}),
     ...mediaRefs(p),
-    urls: preferOwnedUrls(p.urls),
+    urls,
+    // Omitted when no clip has a copy: a live card merges this payload over its own.
+    ...(playback ? { playback_urls: playback } : {}),
     thumbnail_url: p.thumbnail_url,
     title: p.title,
     duration: p.duration,
@@ -1136,6 +1158,7 @@ async function uiCompleted(p, textPayload, extraContent) {
     // above which assume everything finished together. Only set when the
     // caller actually has this shape; every existing caller is unaffected.
     ...(Array.isArray(p.items) ? { items: p.items } : {}),
+    ...(p.failed_submissions && p.failed_submissions.length ? { failed_submissions: p.failed_submissions } : {}),
     // Transcription payload. get_generation_status is the ONLY way the live
     // transcript widget learns its result, and it reads text/srt_url/txt_url off
     // this object â€” but uiCompleted is shaped for the generation card and
@@ -1167,6 +1190,9 @@ async function uiCompleted(p, textPayload, extraContent) {
     // from its own iframe and reads `state` FIRST; without it, a processing job
     // resolved as completed-with-no-media and painted a red failure card.
     ...(p.state ? { state: p.state } : {}),
+    ...(p.error ? { error: p.error } : {}),
+    ...(p.http_status ? { http_status: p.http_status } : {}),
+    ...(p.generation_id ? { generation_id: p.generation_id } : {}),
     credits_used: p.credits_used,
     ...linkFields(p.tool, p.gen),
   };
@@ -1405,6 +1431,8 @@ module.exports = {
   uiGenerating,
   asyncGenerating,
   uiCompleted,
+  playbackFor,
+  noCardHint,
   insufficientCreditsResult,
   appsEnabled,
 };
