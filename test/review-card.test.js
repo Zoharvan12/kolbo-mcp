@@ -1,7 +1,7 @@
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { mount, flush } = require('./card-host');
+const { html, mount, flush } = require('./card-host');
 
 const cut = (id, name = id) => ({ id, name, review_status: 'needs_review', current_version_index: 0,
   versions: [{ label: 'v1', url: `https://media.kolbo.ai/${id}.mp4`, media_type: 'video' }] });
@@ -21,7 +21,7 @@ function open(payload, tools = {}) {
 const clickOn = (w, id, hit) => w.node(id).onclick({ stopPropagation() {}, target: {
   closest: (sel) => (hit[sel] ? { getAttribute: (k) => hit[sel][k] ?? null } : null) } });
 const loaded = (w, seconds) => { const v = w.node('vid'); v.duration = seconds; v.videoWidth = 1920; v.videoHeight = 1080; v.fire('loadedmetadata', {}); };
-const text = (html) => html.replace(/<svg.*?<\/svg>/g, '').replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim();
+const text = (markup) => markup.replace(/<svg.*?<\/svg>/g, '').replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim();
 
 test('F071: an empty review list is not an error', () => {
   const w = open({ success: true, assets: [], pagination: { page: 1, limit: 20, total: 0 } });
@@ -136,4 +136,33 @@ test('F073: "Send notes to agent" reports what really happened', async () => {
   assert.equal(silent.w.node('agentBtn').disabled, false);
   const gaveUp = await send([note], () => Promise.reject(Object.assign(new Error('no answer'), { code: 'KOLBO_HOST_TIMEOUT' })));
   assert.doesNotMatch(gaveUp.said, /did not take/);
+});
+
+test('F076: the player works from the keyboard', () => {
+  globalThis.requestAnimationFrame = () => {};
+  const page = html('review');
+  const tag = (id) => page.match(new RegExp('<div[^>]* id="' + id + '"[^>]*>'))[0];
+  assert.match(tag('stage'), /role="button"/); assert.match(tag('stage'), /tabindex="0"/);
+  assert.match(tag('scrub'), /role="slider"/); assert.match(tag('scrub'), /tabindex="0"/);
+  const w = open({ asset: cut('a1'), comments: [] });
+  const vid = w.node('vid'), stage = w.node('stage'), scrub = w.node('scrub');
+  vid.play = () => Promise.resolve();
+  loaded(w, 12);
+  let kept = 0;
+  const press = (node, key, more) => node.onkeydown({ key, target: node, preventDefault() { kept++; }, ...more });
+  assert.equal(stage.attrs['aria-label'], 'Play video');
+  press(stage, ' ');
+  assert.equal(stage.attrs['aria-label'], 'Pause video');
+  press(stage, 'Enter');
+  assert.equal(stage.attrs['aria-label'], 'Play video');
+  press(scrub, 'ArrowRight'); assert.equal(vid.currentTime, 1);
+  press(scrub, 'ArrowRight', { shiftKey: true }); assert.equal(vid.currentTime, 6);
+  assert.equal(scrub.attrs['aria-valuetext'], '0:06 of 0:12');
+  assert.equal(scrub.attrs['aria-valuenow'], '6'); assert.equal(scrub.attrs['aria-valuemax'], '12');
+  press(scrub, 'ArrowLeft'); assert.equal(vid.currentTime, 5);
+  press(scrub, 'End'); assert.equal(vid.currentTime, 12);
+  press(scrub, 'Home'); assert.equal(vid.currentTime, 0);
+  assert.equal(kept, 7, 'handled keys must not scroll the chat');
+  press(scrub, 'Tab'); press(stage, 'Tab');
+  assert.equal(kept, 7, 'other keys belong to the page');
 });

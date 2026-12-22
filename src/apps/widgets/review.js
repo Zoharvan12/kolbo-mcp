@@ -36,6 +36,8 @@ const BODY = `
 @media (max-width: 560px) { .rv-body.portrait { grid-template-columns: 1fr; } .rv-body.portrait .rv-player { max-width: 260px; width: 100%; margin: 0 auto; } }
 .rv-player { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
 .rv-stage { position: relative; aspect-ratio: 16 / 9; border-radius: 16px; overflow: hidden; background: #000; border: 1px solid var(--border); cursor: pointer; }
+.rv-stage:focus-visible { outline: 2px solid var(--brand); outline-offset: 2px; }
+.rv-scrub:focus-visible { outline: 2px solid var(--brand); border-radius: 8px; }
 .rv-stage video, .rv-stage img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; display: block; }
 .rv-play { position: absolute; inset: 0; margin: auto; width: 48px; height: 48px; border-radius: 50%; background: rgba(0,0,0,.5);
   display: grid; place-items: center; color: #fff; font-size: 20px; transition: opacity 200ms var(--smooth); pointer-events: none; }
@@ -105,19 +107,19 @@ const BODY = `
       <div class="rv-strip" id="strip" hidden></div>
       <div class="rv-body" id="rvBody">
         <div class="rv-player">
-          <div class="rv-stage" id="stage">
+          <div class="rv-stage" id="stage" role="button" tabindex="0" aria-label="Play video">
             <video id="vid" playsinline preload="metadata"></video>
             <img id="img" alt="" hidden>
             <div class="rv-pin" id="pin"></div>
             <div class="rv-play" id="playIc"></div>
           </div>
-          <div id="timeline">
-            <div class="rv-scrub" id="scrub"><div class="rv-track"></div><div class="rv-fill" id="fill"></div><div id="markers"></div><div class="rv-hd" id="hd"></div></div>
+          <div id="timeline" aria-live="off">
+            <div class="rv-scrub" id="scrub" role="slider" tabindex="0" aria-label="Seek" aria-valuemin="0"><div class="rv-track"></div><div class="rv-fill" id="fill"></div><div id="markers"></div><div class="rv-hd" id="hd"></div></div>
             <div class="rv-time"><span id="cur">0:00</span><span id="tot"></span></div>
           </div>
         </div>
         <div class="rv-notes">
-          <div class="rv-compose">
+          <div class="rv-compose" aria-live="off">
             <textarea id="ta" rows="2" placeholder="Leave a note on this moment..."></textarea>
             <div class="rv-crow">
               <button type="button" class="rv-tc" id="tcBtn" title="Jump back to this moment"></button>
@@ -317,6 +319,12 @@ function renderTime() {
   var p = S.dur ? Math.min(1, S.t / S.dur) : 0;
   el('fill').style.width = p * 100 + '%'; el('hd').style.left = p * 100 + '%';
   el('cur').textContent = fmt(S.t); el('tot').textContent = S.dur ? fmt(S.dur) : '';
+  var said = fmt(S.t) + (S.dur ? ' of ' + fmt(S.dur) : ''); // changes once a second, not once a frame
+  if (el('scrub').getAttribute('aria-valuetext') !== said) {
+    el('scrub').setAttribute('aria-valuetext', said);
+    el('scrub').setAttribute('aria-valuenow', String(Math.floor(S.t)));
+    el('scrub').setAttribute('aria-valuemax', String(Math.floor(S.dur)));
+  }
   el('tcBtn').textContent = '@ ' + fmt(S.t) + (S.range ? '-' + fmt(Math.min(S.dur || S.t + 3, S.t + 3)) : '');
   var list = topNotes(S.comments[A().id]);
   var near = null;
@@ -332,6 +340,7 @@ function setPlaying(on) {
   S.playing = on;
   el('stage').classList.toggle('playing', on);
   el('playIc').innerHTML = on ? ICONS.pause : ICONS.play;
+  el('stage').setAttribute('aria-label', on ? 'Pause video' : 'Play video');
   if (on) { var p = vid.play(); if (p && p.catch) p.catch(function () { setPlaying(false); }); tick(); }
   else if (vid.pause) vid.pause();
 }
@@ -462,6 +471,14 @@ el('vid').addEventListener('loadedmetadata', function () {
 el('vid').addEventListener('timeupdate', function () { if (!S.playing) return; S.t = el('vid').currentTime || 0; renderTime(); });
 el('vid').addEventListener('ended', function () { setPlaying(false); });
 el('stage').onclick = function () { setPlaying(!S.playing); };
+// On the player itself, never on the document: a space in the note box is a space.
+el('stage').onkeydown = function (e) { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); if (!e.repeat) el('stage').onclick(); } };
+el('scrub').onkeydown = function (e) {
+  var step = e.shiftKey ? 5 : 1;
+  var to = { ArrowLeft: S.t - step, ArrowRight: S.t + step, Home: 0, End: S.dur }[e.key];
+  if (to == null) return;
+  e.preventDefault(); seek(to);
+};
 el('scrub').addEventListener('pointerdown', function (e) {
   var mk = e.target.closest && e.target.closest('[data-seek]');
   if (mk) { seek(+mk.getAttribute('data-seek')); return; }
