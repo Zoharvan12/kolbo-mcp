@@ -441,9 +441,17 @@ function registerSocialTools(server, client, options = {}) {
     });
 
   tool('list_social_posts', ANN.read,
-    'Social Planner (beta): the calendar. Posts (queued, processing, published, failed, ...) whose scheduled or created time falls in [from, to). Up to 500, newest first.',
-    { from: z.string().optional().describe('ISO date'), to: z.string().optional().describe('ISO date') },
-    async (args) => result(await client.get('/v1/social/posts' + qs(args))));
+    'Social Planner (beta): the calendar. Posts (queued, processing, published, failed, ...) whose scheduled or created time falls in [from, to). Without from, to or limit it returns up to 500 full posts, too much for one answer: pass a date range, or limit for the newest ones.',
+    {
+      from: z.string().optional().describe('ISO date'), to: z.string().optional().describe('ISO date'),
+      limit: z.number().int().min(1).max(500).optional().describe('Only the newest N by scheduled time, or created time for posts sent at once. Posts scheduled for later count as newest: add to = now to leave them out. has_more: true means older ones were cut off.'),
+    },
+    async ({ limit, ...args }) => {
+      const r = await client.get('/v1/social/posts' + qs(args));
+      if (!limit || !Array.isArray(r?.posts) || r.posts.length <= limit) return result(r);
+      const when = (p) => Date.parse(p.scheduled_at || p.created_at) || 0;
+      return result({ ...r, posts: [...r.posts].sort((a, b) => when(b) - when(a)).slice(0, limit), has_more: true });
+    });
 
   tool('get_social_post', ANN.readRemote,
     'Social Planner (beta): one post with its live status, permalink and error. Checking a processing post moves it forward.',

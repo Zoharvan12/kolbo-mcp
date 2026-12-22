@@ -105,3 +105,23 @@ test('the posting tools say to check the calendar after a timeout', () => {
   const { reg } = setup();
   for (const name of ['publish_social_post', 'cross_post_social']) assert.match(reg[name].description, /time[sd]? out[^.]*list_social_posts/, name);
 });
+
+// ---- F144: a full calendar is up to 500 posts, far more than a chat can hold
+test('list_social_posts limit keeps the newest posts, those sent at once included', async () => {
+  // The API sorts by scheduled_at, so posts sent at once (no scheduled_at) come last, whatever their age.
+  const posts = [
+    { id: 'future', scheduled_at: '2027-01-10T10:00:00.000Z', created_at: '2026-12-01T10:00:00.000Z' },
+    { id: 'old-scheduled', scheduled_at: '2026-10-01T10:00:00.000Z', created_at: '2026-09-01T10:00:00.000Z' },
+    { id: 'today', scheduled_at: null, created_at: '2026-12-22T10:00:00.000Z' },
+    { id: 'older', scheduled_at: null, created_at: '2026-08-01T10:00:00.000Z' },
+  ];
+  const { calls, call, reg } = setup(() => ({ success: true, posts }));
+  const cut = parse(await call('list_social_posts', { limit: 2 }));
+  assert.deepEqual(cut.posts.map((p) => p.id), ['future', 'today']);
+  assert.equal(cut.has_more, true);
+  assert.equal(parse(await call('list_social_posts', { limit: 4 })).has_more, undefined);
+  // Without limit the answer is exactly what the API sent.
+  assert.deepEqual(parse(await call('list_social_posts', { from: '2026-12-01' })), { success: true, posts });
+  assert.equal(calls[2].path, '/v1/social/posts?from=2026-12-01');
+  assert.match(reg.list_social_posts.description, /limit/);
+});
