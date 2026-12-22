@@ -24,6 +24,8 @@ jobs:
           # silently put a restored cache in the path of a signed release.
           package-manager-cache: false
       - run: npm ci
+      # ci.yml runs for the branch, not for the tag, and cannot stop this job. This step can.
+      - run: node --test test/*.test.js
       - run: npm run smoke
         env:
           KOLBO_API_KEY: dummy_ci_smoke_test
