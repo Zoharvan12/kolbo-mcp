@@ -17,3 +17,13 @@ test('comment and delete tools list only the platforms that support them', () =>
   for (const platform of ['Facebook', 'Threads', 'LinkedIn', 'X', 'Bluesky', 'Pinterest']) assert.match(del, new RegExp(`\\b${platform}\\b`));
   assert.match(del, /Instagram, TikTok and YouTube do not allow/);
 });
+
+// ---- F146: X is the one platform where posting costs credits
+test('the posting tools say that posting to X spends credits, without naming a price', () => {
+  for (const name of ['publish_social_post', 'cross_post_social', 'retry_social_post']) {
+    const d = reg[name].description;
+    assert.match(d, /X spends Kolbo credits/, name);
+    assert.match(d, /tell the user (before|first)/i, name);
+    assert.doesNotMatch(d, /\d+ credits?/, name);
+  }
+});
