@@ -26,3 +26,11 @@ test('a known total, and a list that never mentions one, stay as they were', () 
   assert.equal(chip({ sessions: [{ session_id: 'a', name: 'A' }, { session_id: 'b', name: 'B' }] }), '2 items');
   assert.equal(chip({ agents: [{ id: 'a', name: 'A' }], count: 1 }), '1 item');
 });
+
+test('a row never shows ids', () => {
+  const card = mountCard(listWidgetHtml());
+  const session = 'a'.repeat(24), project = 'b'.repeat(24);
+  card.deliver({ structuredContent: { sessions: [{ session_id: session, name: 'Storm', types: ['image'], project_id: project, updated_at: '2026-12-20T10:00:00Z', output_count: 3 }] } });
+  assert.equal(card.text('.k-audio-sub'), 'image · 2026-12-20 · 3 outputs');
+  assert.doesNotMatch(card.text(), new RegExp(session + '|' + project));
+});

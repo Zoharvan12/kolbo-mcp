@@ -693,8 +693,6 @@ function listPayload(sc) {
         title: name,
         subtitle: [
           types.join(', ') || row.role || row.status || row.description,
-          id,
-          row.project_id ? 'project ' + row.project_id : null,
           row.updated_at ? String(row.updated_at).slice(0, 10) : null,
           row.output_count ? row.output_count + ' outputs' : null
         ].filter(Boolean).join(' · '),
