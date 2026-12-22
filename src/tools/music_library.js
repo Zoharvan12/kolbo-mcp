@@ -33,6 +33,9 @@ function trackItem(track) {
     thumbnail: track.artworkUrl || null,
     media_type: 'audio',
     preview_audio: track.previewAudioUrl || track.audioUrl || track.audioUrl128 || null,
+    // For the agent: hosts that show the card drop the text, and WAV is only sold where this is true.
+    hq_available: !!track.hqAvailable,
+    bpm: track.bpm || undefined,
     use_hint: `Acquire a clean track with synci_acquire_track track_id="${track.id}" format="mp3".`,
   };
 }

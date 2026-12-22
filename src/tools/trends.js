@@ -30,7 +30,7 @@ const projectField = z.string().min(1).max(128).optional()
 const slugPath = slug => String(slug).split('/').map(encodeURIComponent).join('/');
 const unwrap = r => (r && r.status === true && r.data !== undefined ? r.data : r);
 const text = value => ({ content: [{ type: 'text', text: JSON.stringify(value, null, 2) }] });
-const TERMINAL = new Set(['completed', 'failed', 'cancelled']);
+const TERMINAL = new Set(['completed', 'failed', 'cancelled', 'needs_attention']);
 
 function trendTile(t) {
   const example = (t.examples || [])[0] || {};
@@ -88,6 +88,9 @@ const maybeStarted = err => err.mayHaveStarted || err.status === 408 || err.stat
 function runResult(run) {
   if (!TERMINAL.has(run.status)) {
     run._hint = `Still running (this is normal — video trends take a few minutes). Call get_trend_run with run_id="${run.run_id}" and wait=true. Do NOT start the trend again.`;
+  } else if (run.status === 'needs_attention') {
+    // The API sends no error for it, so this is the only explanation the agent gets.
+    run._hint = 'This run stopped because Kolbo could not confirm one of its steps. It will not continue. Finished steps may have been charged. Do not poll it and do not start it again on your own: tell the user, and show any output that is here.';
   }
   return text(run);
 }
@@ -183,7 +186,7 @@ function registerTrendTools(server, client, options = {}) {
 
   server.tool(
     'get_trend_run',
-    'Check a trend run: status (running/completed/failed/cancelled), progress %, and the final output URL when done. Pass wait=true to block until it finishes (up to ~2.5 minutes, ~45 s on a hosted connector) instead of polling in a loop; still running after that = call it again.',
+    'Check a trend run: status (running/completed/failed/cancelled/needs_attention), progress %, and the final output URL when done. needs_attention is final: the run stopped at a step that could not be confirmed, so tell the user and stop polling. Pass wait=true to block until it finishes (up to ~2.5 minutes, ~45 s on a hosted connector) instead of polling in a loop; still running after that = call it again.',
     {
       run_id: z.string().min(1).max(128),
       wait: z.boolean().optional().describe('Block until the run finishes or ~150s pass (~45s on a hosted connector).'),

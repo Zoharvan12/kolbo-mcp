@@ -71,7 +71,12 @@ function registerStockLibraryTools(server, client, options = {}) {
       const moreAssets = assets.length - shownAssets.length;
       // The next `page` of the same size would skip the rows left out here: name the call that shows them.
       const shownThrough = ((args.page || 1) - 1) * (args.perPage || assets.length) + ASSET_CAP;
-      const moreHint = moreAssets > 0
+      // Over several sources a page holds perPage rows of EACH, so no page number leads to the missing ones.
+      const pageSources = [...new Set(assets.map((a) => a.source))];
+      const mixed = pageSources.length > 1 || (result.sources || []).length > 1;
+      const moreHint = moreAssets > 0 && mixed
+        ? `\n\n…and ${moreAssets} more on this page that are not listed here. To read them, search one source at a time (${pageSources.join(', ')}) with perPage=${ASSET_CAP}, then keep raising \`page\`.`
+        : moreAssets > 0
         ? `\n\n…and ${moreAssets} more on this page that are not listed here. To read them, search again with perPage=${ASSET_CAP} and page=${Math.floor(shownThrough / ASSET_CAP) + 1}, then keep raising \`page\`. Or narrow with \`source\` / \`mediaType\`.`
         : '';
       const text = `${head}\n\n${shownAssets.map(assetLine).join('\n\n')}${moreHint}\n\nUse [source:sourceId] with get_stock_asset for full variants, or import_stock_asset to copy it into the media library.`;
@@ -95,6 +100,10 @@ function registerStockLibraryTools(server, client, options = {}) {
             badge: (a.meta && a.meta.owned) ? 'Purchased' : ((a.meta && a.meta.priceCredits) ? a.meta.priceCredits + ' credits' : undefined),
             price_credits: (a.meta && a.meta.priceCredits) || undefined,
             owned: (a.meta && a.meta.owned) || undefined,
+            // For the agent: hosts that show the card drop the text.
+            duration_seconds: a.durationSeconds ?? undefined,
+            width: a.width || undefined,
+            height: a.height || undefined,
             use_hint: (a.meta && a.meta.priceCredits)
               ? 'Costs ' + a.meta.priceCredits + ' credits for this account. Confirm with the user, then: import_stock_asset source="' + a.source + '" id="' + a.sourceId + '" ("{TITLE}")'
               : 'Import this stock asset into my media library: import_stock_asset source="' + a.source + '" id="' + a.sourceId + '" ("{TITLE}")'
