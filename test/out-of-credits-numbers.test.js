@@ -23,8 +23,10 @@ async function refused(t, data, plans = { credits: { total: 40 }, plans: PLANS, 
 }
 
 test('the least any job needs is never passed off as what is missing', async (t) => {
-  for (const flag of [{}, { required_is_minimum: true }]) {
-    const { sc, text } = await refused(t, { balance: 4, required: 10, ...flag });
+  // Today only the sentence says that it is a minimum; the flag is for the day the API sends one.
+  const sentence = { error: 'Insufficient credits for video. Your balance is 4, minimum required: 10. Top up at app.kolbo.ai to continue.' };
+  for (const said of [sentence, { required_is_minimum: true }]) {
+    const { sc, text } = await refused(t, { balance: 4, required: 10, ...said });
     for (const told of [sc, text]) {
       assert.equal(told.balance, 4);
       assert.equal(told.shortfall, undefined);
@@ -38,13 +40,16 @@ test('the least any job needs is never passed off as what is missing', async (t)
 });
 
 test('the real price gives the exact shortfall and the smallest pack that covers it', async (t) => {
-  const { sc, text } = await refused(t, { balance: 40, required: 2400, required_is_minimum: false });
-  assert.equal(sc.shortfall, 2360);
-  assert.equal(sc.required, 2400);
-  assert.equal(sc.recommended_pack.key, 'l');
-  assert.equal(sc.recommended_pack.covers_shortfall, true);
-  assert.equal(text.recommended_pack.credits, 5000);
-  assert.match(sc._hint, /quickest fix/);
+  // The generation routes name what is left `available`.
+  for (const numbers of [{ available: 40, required: 2400 }, { balance: 40, required: 2400, required_is_minimum: false }]) {
+    const { sc, text } = await refused(t, numbers);
+    assert.equal(sc.shortfall, 2360);
+    assert.equal(sc.required, 2400);
+    assert.equal(sc.recommended_pack.key, 'l');
+    assert.equal(sc.recommended_pack.covers_shortfall, true);
+    assert.equal(text.recommended_pack.credits, 5000);
+    assert.match(sc._hint, /quickest fix/);
+  }
 });
 
 test('a pack that is too small is not recommended', async (t) => {
@@ -65,7 +70,7 @@ test('a refusal without any numbers still shows the balance and the packs', asyn
 
 test('the profile without prices names the reason in the card data too, not only in the text', async () => {
   const { insufficientCreditsResult } = require('../src/tools/_shared');
-  const error = Object.assign(new Error('Insufficient credits'), { code: 'INSUFFICIENT_CREDITS', data: { balance: 4, required: 10 } });
+  const error = Object.assign(new Error('Insufficient credits for video. Your balance is 4, minimum required: 10.'), { code: 'INSUFFICIENT_CREDITS', data: { balance: 4, required: 10 } });
   const result = await insufficientCreditsResult({}, error, { commerce: false });
   assert.equal(result.structuredContent.code, 'INSUFFICIENT_CREDITS');
   assert.equal(json(result).code, 'INSUFFICIENT_CREDITS');

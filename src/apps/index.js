@@ -361,7 +361,7 @@ async function readModels(client) {
   const byKey = new Map();
   const all = [];
   try {
-    const res = await client.request('GET', '/v1/models');
+    const res = await client.request('GET', '/v1/models', null, { retry429: false });
     const models = res?.models || res?.data?.models || [];
     for (const m of models) {
       if (!m) continue;
@@ -602,7 +602,7 @@ async function voiceInfoMap(client) {
 async function readVoices(client) {
   const byKey = new Map();
   try {
-    const res = await client.request('GET', '/v1/voices');
+    const res = await client.request('GET', '/v1/voices', null, { retry429: false });
     for (const v of res?.voices || []) {
       if (!v || !v.voice_id) continue;
       // thumbnail/preview come from the catalog record — NEVER templated from

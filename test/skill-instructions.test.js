@@ -1,6 +1,6 @@
 'use strict';
-// A skill can have long instructions next to a short description. An edit of the description
-// alone replaces them, so the tools must be able to send both and must say what happens.
+// A skill can have long instructions next to a short description. The tools must be able to
+// send both, and must say that the full text is read first and replaced as a whole.
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { z } = require('zod');
@@ -21,10 +21,10 @@ for (const [name, idArg] of [['update_skill', 'skill_id'], ['update_agent', 'age
     assert.deepEqual(sent.pop(), ['/v1/skills/sk1', { description: 'Short' }], 'a call from an older chat stays the same');
   });
 
-  test(`${name} warns that a description alone can replace the instructions`, () => {
+  test(`${name} says to read the full text first and to send all of it`, () => {
     const { text, schema } = tools[name];
-    assert.match(text, /only `description`.*replace.*pass both/);
-    assert.match(schema.description.description, /`instructions`/);
-    assert.match(schema.instructions.description, /not shown by list_(skills|agents)/);
+    assert.match(text, new RegExp(`first read it with list_(skills|agents) \\(\`${idArg}\`\\).*complete new text in \`instructions\``));
+    assert.match(schema.description.description, /without separate instructions/);
+    assert.match(schema.instructions.description, /Send the whole text/);
   });
 }

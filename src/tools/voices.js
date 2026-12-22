@@ -189,7 +189,8 @@ function registerVoiceTools(server, client, options = {}) {
     'Delete one of the user\'s custom cloned voices (owner only, soft delete). Preset/platform voices cannot be deleted. Confirm with the user first.',
     { voice_id: z.string().describe('The custom voice id to delete (from list_voices — custom voices only).') },
     async ({ voice_id }) => {
-      const result = await client.delete(`/v1/voices/${encodeURIComponent(voice_id)}`);
+      // list_voices returns custom voices as custom_<id>; the delete endpoint takes the bare id.
+      const result = await client.delete(`/v1/voices/${encodeURIComponent(voice_id.replace(/^custom_/, ''))}`);
       return { content: [{ type: 'text', text: JSON.stringify(result, null, 2) }] };
     }
   );

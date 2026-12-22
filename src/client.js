@@ -2,6 +2,7 @@ const fs = require('fs');
 const path = require('path');
 const os = require('os');
 const progress = require('./progress');
+const { waitWindowMs } = require('./polling');
 const { rewriteTree } = require('./cdn');
 
 const UPSTREAM_NAME = /\b(?:fal(?:\.ai)?|kie(?:\.ai)?|toapis?|kinovi|piapi|yike|goapi|wavespeed|openrouter|cometapi|dashscope|volcengine|laozhang)\b/i;
@@ -30,12 +31,13 @@ function publicApiErrorReasons(data) {
 
 function publicApiErrorData(data) {
   if (!data || typeof data !== 'object') return null;
-  // The customer's own credits, never a cost of ours. With required_is_minimum the
-  // number is only the least any job needs, not the price of this one.
-  const credits = data.code === 'INSUFFICIENT_CREDITS';
+  // The customer's own credits, never a cost of ours. The out-of-credits card needs both
+  // numbers to pick a pack; a route calls what is left `balance` or `available`.
+  const credits = /(^|_)INSUFFICIENT_CREDITS$/.test(data.code || '');
+  const balance = Number.isFinite(data.balance) ? data.balance : data.available;
   return {
     ...(data.code && { code: data.code }),
-    ...(credits && Number.isFinite(data.balance) && { balance: data.balance }),
+    ...(credits && Number.isFinite(balance) && { balance }),
     ...(credits && Number.isFinite(data.required) && { required: data.required }),
     ...(credits && typeof data.required_is_minimum === 'boolean' && { required_is_minimum: data.required_is_minimum }),
     ...(typeof data.retryable === 'boolean' && { retryable: data.retryable }),
@@ -217,14 +219,17 @@ function retryAfterSeconds(response) {
   return Number.isFinite(n) && n >= 0 ? n : null;
 }
 
-async function retryOnce429(attempt) {
+async function retryOnce429(attempt, maxWaitS = RETRY_429_MAX_WAIT_S) {
   try {
     return await attempt();
   } catch (err) {
     const wait = err && err.status === 429 ? err.retryAfterSeconds : null;
-    if (wait === null || wait === undefined || wait > RETRY_429_MAX_WAIT_S) throw err;
-    await progress.tick(); // keepalive — the wait can be up to a minute
-    await new Promise((resolve) => setTimeout(resolve, (wait + 1) * 1000));
+    if (wait === null || wait === undefined || wait > maxWaitS) throw err;
+    // The wait can be up to a minute: keepalive every 15s, and a Stop ends it.
+    for (let left = (wait + 1) * 1000; left > 0; left -= 15000) {
+      await progress.tick();
+      await progress.wait(Math.min(left, 15000));
+    }
     return attempt();
   }
 }
@@ -355,6 +360,8 @@ class KolboClient {
    *   env var. When set, the auth-store 401 refresh path is disabled — the host
    *   owns the key lifecycle.
    * @param {string} [opts.apiBase] Explicit API base URL override.
+   * @param {boolean} [opts.waitOnRateLimit] GET and POST sit out the per-minute limit once
+   *   (see request()). Only for a host that passes the user's Stop on to a running call.
    */
   constructor(opts = {}) {
     this.baseUrl = opts.apiBase ? String(opts.apiBase).replace(/\/$/, '') : resolveApiBase();
@@ -381,6 +388,9 @@ class KolboClient {
 
     // Below the shortest host limit (60s), so the user gets the link, not a timeout.
     this._loginWaitMs = 40000;
+    this._waitOnRateLimit = opts.waitOnRateLimit === true;
+    // Over the hosted connector the host drops a call after 60s: an upload must go out before that.
+    this._maxUploadWaitS = Math.min(RETRY_429_MAX_WAIT_S, waitWindowMs(opts) / 1000);
 
     if (!this.apiKey && !this._allowBrowserLogin) {
       throw new Error(
@@ -478,10 +488,17 @@ class KolboClient {
   }
 
   async request(method, reqPath, body = null, requestOptions = {}) {
-    return this._withAuth(
+    const attempt = () => this._withAuth(
       () => this._doRequest(method, reqPath, body, requestOptions),
       { background: method === 'GET' && /\/status(\?|$)/.test(reqPath) }
     );
+    // Waiting means a paid job can start up to a minute after the call was made. The hosted
+    // connector has no room for that (its host gives up at 60s, and image and audio calls also
+    // wait for the result), and a host that embeds the tools may not pass on a Stop, so only
+    // the stdio server turns it on. `retry429: false` is for reads that must answer at once:
+    // status checks, and lookups that only decorate a card.
+    const waits = this._waitOnRateLimit && requestOptions.retry429 !== false && (method === 'GET' || method === 'POST');
+    return waits ? retryOnce429(attempt) : attempt();
   }
 
   async _doRequest(method, reqPath, body = null, requestOptions = {}) {
@@ -615,11 +632,8 @@ class KolboClient {
   }
 
   // Uploads are the one thing agents genuinely do in a tight loop (`upload_media`
-  // per file), and /v1/media/upload shares the per-minute SDK generation bucket —
-  // so a batch trips 429 long before the user's patience does. Absorb exactly one
-  // of those, honouring the server's Retry-After. Everything else (including the
-  // poll loop, which does its own capped backoff in polling.js) still surfaces
-  // the 429 straight to the caller, now with the wait spelled out in the message.
+  // per file), so a batch trips 429 long before the user's patience does. Absorb
+  // exactly one of those, honouring the server's Retry-After. On for every host.
   async postMultipart(reqPath, formData) {
     return this._multipart('POST', reqPath, formData);
   }
@@ -630,7 +644,7 @@ class KolboClient {
 
   async _multipart(method, reqPath, formData) {
     const body = multipartBody(formData);
-    return retryOnce429(() => this._withAuth(() => this._doMultipart(method, reqPath, formData, body)));
+    return retryOnce429(() => this._withAuth(() => this._doMultipart(method, reqPath, formData, body)), this._maxUploadWaitS);
   }
 
   async _doMultipart(method, reqPath, formData, body) {

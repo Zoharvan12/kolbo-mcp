@@ -471,8 +471,8 @@ async function pollOrTimedOut(client, generationId, { keepAfter, ...pollOpts } =
         content: [{
           type: 'text',
           text: JSON.stringify({
+            generation_id: generationId, // first, so a host that cuts long output keeps it
             state: 'processing',
-            generation_id: generationId,
             _timed_out: true,
             _hint: `Still running on the server after the poll window — this is NOT a failure, no credits were lost. Call get_generation_status with generation_id="${generationId}" (wait=true) to keep checking until state="completed". Do NOT re-run this tool.`
           }, null, 2)
@@ -831,8 +831,8 @@ async function resolveVisualDnas(client, ids) {
   const byId = await chipRecords(client, list, {
     // Whole addresses here: scripts/check-parity.js reads them.
     kind: 'dna',
-    list: () => client.get('/v1/visual-dna?scope=mine'),
-    one: (id) => client.get(`/v1/visual-dna/${encodeURIComponent(id)}`),
+    list: () => client.get('/v1/visual-dna?scope=mine', { retry429: false }),
+    one: (id) => client.get(`/v1/visual-dna/${encodeURIComponent(id)}`, { retry429: false }),
     rows: (res) => res?.visual_dnas || res?.data || [res?.visual_dna || res], // a list, or one DNA
     record: dnaChip,
   });
@@ -844,7 +844,7 @@ async function resolvePreset(client, presetId) {
   const key = String(presetId);
   const byId = await chipRecords(client, [key], {
     kind: 'preset',
-    list: () => client.get('/v1/presets'),
+    list: () => client.get('/v1/presets', { retry429: false }),
     rows: (res) => res?.presets || res?.data || [],
     record: (row) => {
       const id = row?.id || row?._id || row?.identifier;
@@ -882,8 +882,8 @@ async function resolveMoodboards(client, ids) {
   if (!list.length) return [];
   const byId = await chipRecords(client, list, {
     kind: 'moodboard',
-    list: () => client.get('/v1/moodboards'),
-    one: (id) => client.get(`/v1/moodboards/${encodeURIComponent(id)}`),
+    list: () => client.get('/v1/moodboards', { retry429: false }),
+    one: (id) => client.get(`/v1/moodboards/${encodeURIComponent(id)}`, { retry429: false }),
     rows: (res) => res?.moodboards || res?.data || [res?.moodboard || res], // a list, or one board
     record: moodboardChip,
   });
@@ -1314,7 +1314,8 @@ function packForShortfall(packs, shortfall) {
 }
 
 /**
- * Turn a 403 INSUFFICIENT_CREDITS into the plans/upgrade card.
+ * Turn an INSUFFICIENT_CREDITS refusal into the plans/upgrade card. Prefixed
+ * codes count too (SYNCI_INSUFFICIENT_CREDITS, STOCK_MUSIC_INSUFFICIENT_CREDITS).
  *
  * Without this the user just sees the raw API sentence and has to go find the
  * pricing page themselves. The card states the shortfall when the API gave the
@@ -1328,11 +1329,12 @@ function packForShortfall(packs, shortfall) {
  * never do is swallow the reason the generation did not run.
  */
 async function insufficientCreditsResult(client, err, options = {}) {
-  if (!err || err.code !== 'INSUFFICIENT_CREDITS') return null;
-  // kolbo-api's first gate answers with the least ANY job of the kind needs, today without
-  // saying so. Only a number that is marked as the real price may be shown as one: the card
-  // works out what is missing from it, and "6 more credits" for a 400-credit video is false.
-  const required = err.data?.required_is_minimum === false ? err.data.required : undefined;
+  if (!/(^|_)INSUFFICIENT_CREDITS$/.test(err?.code || '')) return null;
+  // The card works out what is missing from `required`, so it must be the real price. kolbo-api's
+  // first gate only knows the least ANY job of the kind needs ("minimum required: 10"), and
+  // transcription asks for one minute: "6 more credits" for a 400-credit video is false.
+  const isMinimum = err.data?.required_is_minimum ?? /minimum required|speech-to-text processing/i.test(err.message);
+  const required = isMinimum ? undefined : err.data?.required;
   if (options.commerce === false) {
     // ChatGPT profile: no plans, no prices, no pricing link — OpenAI's
     // directory treats those as disallowed digital-goods commerce. The card
@@ -1359,7 +1361,7 @@ async function insufficientCreditsResult(client, err, options = {}) {
 
   let data = null;
   try {
-    data = await client.get('/v1/account/plans');
+    data = await client.get('/v1/account/plans', { retry429: false });
   } catch {
     // Offline / rate-limited — fall through to the minimal card.
   }
