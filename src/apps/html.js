@@ -668,7 +668,7 @@ function listPayload(sc) {
       widget: 'list',
       title: sc.title || 'List',
       items: sc.items,
-      total: sc.total != null ? sc.total : sc.items.length
+      total: sc.total !== undefined ? sc.total : sc.items.length // null: the server does not know it
     };
   }
   var key = sc.sessions ? 'sessions' : sc.projects ? 'projects' : sc.generations ? 'generations'
@@ -703,7 +703,7 @@ function listPayload(sc) {
         meta: row.item_count != null ? String(row.item_count) : undefined
       };
     }),
-    total: sc.total != null ? sc.total : (sc.count != null ? sc.count : rows.length)
+    total: sc.total !== undefined ? sc.total : (sc.count != null ? sc.count : rows.length)
   };
 }
 </script>

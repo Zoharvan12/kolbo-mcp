@@ -67,9 +67,11 @@ function boot(sc) {
 }
 
 function render() {
+  // Without a total, count what is loaded: "20+" while there is more.
   var total = state.total != null ? state.total : state.items.length;
+  var plus = state.total == null && hasMore() ? '+' : '';
   el('count-chip').style.display = '';
-  el('count-chip').textContent = total + (total === 1 ? ' item' : ' items');
+  el('count-chip').textContent = total + plus + (total === 1 && !plus ? ' item' : ' items');
   if (!state.items.length) {
     el('stage').classList.add('k-empty');
     el('stage').innerHTML = 'Nothing here yet';
