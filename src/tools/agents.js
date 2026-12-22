@@ -5,6 +5,29 @@
 
 const { z } = require('zod');
 const { listResult } = require('../apps');
+const { MAX_TEXT_CHARS } = require('./_shared');
+
+function preview(text, max) {
+  const s = String(text || '').replace(/\s+/g, ' ').trim();
+  return s.length > max ? s.slice(0, max) + '…' : s;
+}
+
+/**
+ * A description is a whole system prompt with no length cap, so a page of skills could
+ * run to 150K+ characters just to resolve one name. Over the shared text budget every row
+ * stays (names are what the caller needs, so not compactList, which drops rows) and each
+ * long description is cut to a fair share. A single row is never cut: that is how the full
+ * text is read.
+ */
+function fitDescriptions(agents) {
+  if (agents.length < 2 || JSON.stringify(agents, null, 2).length <= MAX_TEXT_CHARS) return agents;
+  const bare = JSON.stringify(agents.map((a) => ({ ...a, description: '', description_truncated: true }))).length;
+  // 1000 characters are kept back for the hint, the paging block and escaped quotes.
+  const share = Math.min(300, Math.max(60, Math.floor((MAX_TEXT_CHARS - 1000 - bare) / agents.length)));
+  return agents.map((a) => (String(a.description || '').length > share
+    ? { ...a, description: preview(a.description, share), description_truncated: true }
+    : a));
+}
 
 /**
  * Skills rename (2026-09-09). The product surface is called Skills; the original tools
@@ -47,20 +70,28 @@ function registerSkillCrud(server, client, { noun, idArg, suffix, plural }) {
       if (limit) params.set('limit', String(limit));
       const qs = params.toString();
       const result = await client.get(`/v1/skills${qs ? '?' + qs : ''}`);
-      const agents = result.agents || [];
+      const agents = fitDescriptions(result.agents || []);
+      const hint = agents.some((a) => a.description_truncated)
+        ? `Rows marked description_truncated show only the start of the text. For the full text call list_${plural} with search=<name> (add limit: 1 if several names match). Never send a shortened text to update_${suffix}: it would replace the whole ${noun}.`
+        : undefined;
       const text = JSON.stringify({
         agents,
         count: result.count || agents.length,
-        ...(result.pagination ? { pagination: result.pagination } : {})
-      }, null, 2);
+        ...(result.pagination ? { pagination: result.pagination } : {}),
+        _hint: hint
+      }, null, hint ? 0 : 2);
 
       return listResult(text, {
         widget: 'list',
         title: noun === 'skill' ? 'Your Skills' : 'Your Agents',
+        _hint: hint,
         items: agents.map(a => ({
           id: a.id,
           title: (a.emoji ? a.emoji + ' ' : '') + a.name,
-          subtitle: a.description,
+          subtitle: a.description && preview(a.description, 160),
+          // Not drawn: card hosts give the agent this object instead of the text.
+          ...(a.description_truncated ? { description_truncated: true }
+            : String(a.description || '').length > 160 ? { description: a.description } : {}),
           badge: a.is_global ? 'preset' : null,
           use_hint: `Use my "{TITLE}" ${noun} (${idArg}: {ID}) for this conversation.`
         })),
