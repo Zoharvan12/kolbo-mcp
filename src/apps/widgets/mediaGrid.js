@@ -166,7 +166,7 @@ function tileHTML(item) {
   // The price (or "Purchased") leads the second line, where a long author cannot cut it off.
   var sub = [item.badge, item.subtitle].filter(Boolean).join(' · ');
   var cap = (item.title || sub)
-    ? '<div class="k-tile-cap' + (item.title && sub ? ' always' : '') + '">' +
+    ? '<div class="k-tile-cap' + (item.title ? ' always' : '') + '">' +
       (item.title ? '<div class="k-tile-t">' + esc(item.title) + '</div>' : '') +
       (sub ? '<div class="k-tile-s">' + esc(sub) + '</div>' : '') +
       '</div>'

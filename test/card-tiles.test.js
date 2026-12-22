@@ -40,3 +40,12 @@ test('a 3D result opens its picture, and downloads the model', () => {
   assert.equal(card.context.peekItem(robot).dl, model);
   assert.equal(card.context.peekItem(clip).dl, '');
 });
+
+test('a tile with a name always shows it, not only under the mouse', () => {
+  const caps = grid([
+    { id: 'm1', title: 'Neon Noir', media_type: 'image' },
+    { id: 'm2', title: 'Pastel', subtitle: 'Shared', media_type: 'image' },
+    { id: 'm3', subtitle: 'Only a note', media_type: 'image' },
+  ]).$$('.k-tile-cap');
+  assert.deepEqual(caps.map((c) => c.classList.contains('always')), [true, true, false]);
+});
