@@ -67,3 +67,31 @@ test('an upload the chat app stopped waiting for still finishes; one the user st
     assert.equal(calls.filter((c) => /complete$/.test(c.path)).length, completes, reason);
   }
 });
+
+test('asking for the same upload again, while it runs or after the app gave up on it, does not send the file twice', async (t) => {
+  for (const whileRunning of [true, false]) {
+    const host = new AbortController();
+    let second;
+    const { upload, calls, bytes } = setup(t, {}, () => {
+      if (host.signal.aborted) return;
+      host.abort('McpError: MCP error -32001: Request timed out');
+      if (whileRunning) second = upload();
+    });
+    await upload({ signal: host.signal }); // the app is gone: nobody sees this answer
+    assert.equal(json(await (second || upload())).media_id, 'm1');
+    const starts = () => calls.filter((c) => c.method === 'POST' && c.path === '/v1/uploads/large').length;
+    assert.equal(starts(), 1);
+    assert.equal(bytes(), 8);
+    await upload(); // the answer was handed over, so this is meant as a new one
+    assert.equal(starts(), 2);
+    t.mock.restoreAll();
+  }
+});
+
+test('an upload that failed can be started again', async (t) => {
+  let refuse = true;
+  const { upload } = setup(t, { 'POST /v1/uploads/large': () => (refuse ? { status: 402, body: { success: false, error: 'Storage is full' } } : started) });
+  await assert.rejects(upload(), /Storage is full/);
+  refuse = false;
+  assert.equal(json(await upload()).media_id, 'm1');
+});
