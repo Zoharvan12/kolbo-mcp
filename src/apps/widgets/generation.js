@@ -1803,9 +1803,11 @@ function renderError(msg) {
   clearTimeout(pollTimer);
   el('card').classList.remove('k-done', 'k-details');
 
-  setPhaseChip('Failed', false);
+  // Asking again cannot help here. No link either: this app shows no prices (see _shared.js).
+  var broke = !!state && state.code === 'INSUFFICIENT_CREDITS';
+  setPhaseChip(broke ? 'Not enough credits' : 'Failed', false);
   el('stage').innerHTML = '<div class="k-error" dir="auto">' + ICONS.warn + ' ' + esc(msg) + '</div>';
-  el('actions').innerHTML = '<button class="k-btn" id="retry-btn">' + ICONS.retry + ' Try Again</button>';
+  el('actions').innerHTML = broke ? '' : '<button class="k-btn" id="retry-btn">' + ICONS.retry + ' Try Again</button>';
   once(el('retry-btn'), function () {
     var what = (state && TOOL_TITLES[state.tool]) || 'generation';
     return window.kolbo.sendMessage('Please retry that ' + what.toLowerCase() + ' — it failed with: ' + msg);
@@ -1864,7 +1866,7 @@ function setPhaseChip(text, spinning) {
   var c = el('phase-chip');
   if (!text) { c.style.display = 'none'; return; }
   c.style.display = '';
-  c.setAttribute('data-bad', /fail|out of/i.test(text) ? '1' : '');
+  c.setAttribute('data-bad', /fail|out of|not enough/i.test(text) ? '1' : '');
   c.innerHTML = (spinning ? '<span class="k-spin"></span>' : '') + esc(text);
 }
 
