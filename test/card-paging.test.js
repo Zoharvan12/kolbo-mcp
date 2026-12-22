@@ -29,7 +29,7 @@ async function openLibrary(size, args = {}) {
   return card;
 }
 const pageOf = (rows, per, page, tool) => ({
-  structuredContent: { widget: tool === 'list_sessions' ? 'list' : 'media-grid', title: 'T', total: rows.length, items: rows.slice((page - 1) * per, page * per),
+  structuredContent: { widget: /^list_(sessions|docs)$/.test(tool) ? 'list' : 'media-grid', title: 'T', total: rows.length, items: rows.slice((page - 1) * per, page * per),
     page_tool: tool, next_args: page * per < rows.length ? { page: page + 1, limit: per } : undefined },
 });
 /** Arguments of every page the card asked for. */
