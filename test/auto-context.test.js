@@ -169,6 +169,32 @@ test('read_kolbo_skill: index, one file, and no way out of the skill folder', as
   for (const file of ['../package.json', 'references/../../package.json', 'C:/Windows/win.ini']) assert.equal((await call('read_kolbo_skill', { file })).isError, true);
 });
 
+test('read_kolbo_skill reads a long file one section at a time', async (t) => {
+  const { call } = await connect(t);
+  const read = async (args) => (await call('read_kolbo_skill', args)).content[0].text;
+  const whole = await read({ file: 'SKILL.md' });
+  const headings = [...whole.matchAll(/^## (.+)$/gm)].map((m) => m[1].trim());
+  assert.ok(headings.length > 20);
+  const index = await read({});
+  for (const heading of headings) {
+    assert.ok(index.includes(heading), heading);
+    const part = await read({ section: heading });
+    assert.ok(part.startsWith(`## ${heading}`), heading);
+    assert.equal((part.match(/^## /gm) || []).length, 1);
+    assert.ok(whole.includes(part));
+    // Kobi cuts a tool result at 50 KiB.
+    assert.ok(Buffer.byteLength(part) < 50 * 1024, heading);
+  }
+  // No emoji or exact heading needed, and it works on any file.
+  assert.match(await read({ file: 'SKILL.md', section: 'generation lifecycle' }), /^## .*Generation lifecycle/);
+  assert.match(await read({ file: 'references/models/seedance.md', section: (await read({ file: 'references/models/seedance.md' })).match(/^## (.+)$/m)[1] }), /^## /);
+  // An empty section is the same as none; an unknown one names the choices.
+  assert.equal(await read({ file: 'SKILL.md', section: '' }), whole);
+  const missing = await call('read_kolbo_skill', { file: 'SKILL.md', section: 'no such part' });
+  assert.equal(missing.isError, true);
+  assert.match(missing.content[0].text, /Sections: Step 0/);
+});
+
 test('the start-here guidance comes first', async (t) => {
   const { client } = await connect(t);
   assert.match(client.getInstructions().slice(0, 900), /START HERE[\s\S]*list_models[\s\S]*read_kolbo_skill/);

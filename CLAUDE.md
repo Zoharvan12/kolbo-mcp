@@ -340,7 +340,8 @@ src/tools/editor.js      — Video Editor bridge (create_video_editor_session, e
 src/tools/agents.js      — Skills CRUD, registered under BOTH vocabularies from one definition:
                            list_skills/create_skill/update_skill/delete_skill (current) and
                            list_agents/create_agent/update_agent/delete_agent (original, never remove).
-                           Reusable named personas; `description` is the system instruction.
+                           Reusable named personas; `instructions` is the system instruction, `description` when there is none.
+                           The list carries no instructions; list_skills with skill_id reads one full text (GET /v1/skills/:id).
 src/tools/stock_library.js — Multi-source stock media (search, sources, categories, asset, analyze-script, import) over Pexels/Pixabay/Sketchfab/Music
 src/tools/music_library.js — SYNCI preview discovery plus idempotent paid clean MP3/WAV acquisition/import
 src/tools/meetings.js     — Kolbo Notes, the meeting notetaker (17 tools over /v1/meetings). The product name is the PRODUCT constant there

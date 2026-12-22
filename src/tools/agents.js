@@ -29,18 +29,39 @@ function registerSkillCrud(server, client, { noun, idArg, suffix, plural }) {
   const legacyNote = noun === 'agent'
     ? ' NOTE: "agent" is the original name for this feature; the product now calls them Skills. New integrations should prefer list_skills/create_skill/update_skill/delete_skill — these keep working unchanged.'
     : '';
+  const fullText = `full instructions, up to 100,000 characters. This is the text the model follows; when the ${noun} has it, \`description\` is only a short line that says when to use the ${noun}`;
   const idDesc = `${noun[0].toUpperCase() + noun.slice(1)} id (from list_${plural}).`;
 
   // ─── list_skills / list_agents ─────────────────────────────
   server.tool(
     `list_${plural}`,
-    `List the user's custom ${plural} (personal + any platform/org preset ${plural} visible to them). A ${noun} is a reusable, named persona for the chat tool — its \`description\` is the system instruction the model adopts. Use this to resolve a ${noun} NAME the user mentioned into its id, or to show what ${plural} exist. Returns id, name, description, emoji, is_global. Personal ${plural} (is_global:false) are editable/deletable; platform presets are not.${legacyNote}`,
+    `List the user's custom ${plural} (personal + any platform/org preset ${plural} visible to them). A ${noun} is a reusable, named persona for the chat tool — its instructions (or its \`description\`, when it has no separate instructions) are the system instruction the model adopts. Use this to resolve a ${noun} NAME the user mentioned into its id, or to show what ${plural} exist. Pass \`${idArg}\` to read the full text of one ${noun} instead: the list shows only the description, and the instructions can be much longer. Returns id, name, description, emoji, is_global. Personal ${plural} (is_global:false) are editable/deletable; platform presets are not.${legacyNote}`,
     {
+      [idArg]: z.string().optional().describe(`${idDesc} Returns that one ${noun} with its full instructions; the other arguments are ignored.`),
       search: z.string().optional().describe('Optional case-insensitive name filter.'),
       page: z.number().int().min(1).optional().describe('Page number, 1-indexed. Default: 1. The response `pagination.has_more` says whether another page exists.'),
       limit: z.number().int().min(1).max(100).optional().describe('Results per page, max 100. Default: 50.')
     },
-    async ({ search, page, limit }) => {
+    async (args) => {
+      const { search, page, limit } = args;
+      const title = noun === 'skill' ? 'Your Skills' : 'Your Agents';
+      const card = (a) => ({
+        id: a.id,
+        title: (a.emoji ? a.emoji + ' ' : '') + a.name,
+        subtitle: a.description,
+        badge: a.is_global ? 'preset' : null,
+        use_hint: `Use my "{TITLE}" ${noun} (${idArg}: {ID}) for this conversation.`
+      });
+
+      if (args[idArg]) {
+        const { agent } = await client.get(`/v1/skills/${encodeURIComponent(args[idArg])}`);
+        const { instructions, ...rest } = agent;
+        // Plain text, not a JSON string: Kobi cuts long results and saves the rest to a file that is
+        // read by lines, and escaped JSON would put the whole text on one line.
+        const text = `${JSON.stringify({ agent: rest }, null, 2)}\n\nFull instructions:\n${instructions ?? rest.description ?? ''}`;
+        return listResult(text, { widget: 'list', title, items: [card(agent)], total: 1 });
+      }
+
       const params = new URLSearchParams();
       if (search) params.set('search', search);
       if (page) params.set('page', String(page));
@@ -56,14 +77,8 @@ function registerSkillCrud(server, client, { noun, idArg, suffix, plural }) {
 
       return listResult(text, {
         widget: 'list',
-        title: noun === 'skill' ? 'Your Skills' : 'Your Agents',
-        items: agents.map(a => ({
-          id: a.id,
-          title: (a.emoji ? a.emoji + ' ' : '') + a.name,
-          subtitle: a.description,
-          badge: a.is_global ? 'preset' : null,
-          use_hint: `Use my "{TITLE}" ${noun} (${idArg}: {ID}) for this conversation.`
-        })),
+        title,
+        items: agents.map(card),
         total: agents.length,
         page_tool: `list_${plural}`,
         next_args: result.pagination?.has_more ? { search, page: (page || 1) + 1, limit } : undefined
@@ -74,44 +89,50 @@ function registerSkillCrud(server, client, { noun, idArg, suffix, plural }) {
   // ─── create_skill / create_agent ───────────────────────────
   server.tool(
     `create_${suffix}`,
-    `Create a reusable custom ${noun} (a named persona for the chat tool). The \`description\` IS the ${noun}'s system instruction — write it as the persona + behavior you want ("You are a senior creative director. Turn any brief into a structured shot list…"). Use when the user wants a persistent, reusable assistant ("make me a creative-director ${noun}", "set up a support-triage bot"). For a ONE-OFF persona on a single conversation, pass \`system_prompt\` to chat_send_message instead — no need to create a ${noun}. Plan limits apply (server rejects when the ${noun} cap is reached).${legacyNote}`,
+    `Create a reusable custom ${noun} (a named persona for the chat tool). Without \`instructions\`, the \`description\` IS the ${noun}'s system instruction — write it as the persona + behavior you want ("You are a senior creative director. Turn any brief into a structured shot list…"). Use when the user wants a persistent, reusable assistant ("make me a creative-director ${noun}", "set up a support-triage bot"). For a ONE-OFF persona on a single conversation, pass \`system_prompt\` to chat_send_message instead — no need to create a ${noun}. Plan limits apply (server rejects when the ${noun} cap is reached).${legacyNote}`,
     {
       name: z.string().optional().describe(`${noun[0].toUpperCase() + noun.slice(1)} name. If omitted, a name is generated from the description.`),
-      description: z.string().describe(`The ${noun} persona + instructions (no API length cap; keep it under 8000 characters if it should stay editable in the Kolbo app). This becomes the system prompt the model adopts in every conversation that uses the ${noun}.`),
+      description: z.string().describe(`The ${noun} persona + instructions (no API length cap; keep it under 8000 characters if it should stay editable in the Kolbo app). This becomes the system prompt the model adopts in every conversation that uses the ${noun}, unless you send \`instructions\`.`),
+      instructions: z.string().optional().describe(`Optional ${fullText}.`),
       emoji: z.string().optional().describe('Optional emoji avatar (auto-picked if omitted).'),
       thumbnail: z.string().optional().describe('Optional thumbnail image URL.')
     },
-    async ({ name, description, emoji, thumbnail }) => {
+    async ({ name, description, instructions, emoji, thumbnail }) => {
       const body = { description };
+      if (instructions) body.instructions = instructions;
       if (name !== undefined) body.name = name;
       if (emoji !== undefined) body.emoji = emoji;
       if (thumbnail !== undefined) body.thumbnail = thumbnail;
       const result = await client.post('/v1/skills', body);
-      return { content: [{ type: 'text', text: JSON.stringify({ agent: result.agent, _hint: `Reuse this ${noun} by selecting it in the chat tool. Its description is the system instruction applied to every conversation using it.` }, null, 2) }] };
+      return { content: [{ type: 'text', text: JSON.stringify({ agent: result.agent, _hint: `Reuse this ${noun} by selecting it in the chat tool. Its ${instructions ? 'instructions are' : 'description is'} the system instruction applied to every conversation using it.` }, null, 2) }] };
     }
   );
 
   // ─── update_skill / update_agent ───────────────────────────
   server.tool(
     `update_${suffix}`,
-    `Edit a custom ${noun} in place: name, description (persona/instructions), or emoji/thumbnail. NEVER delete and recreate a ${noun} to change its persona — conversations already reference this id. Only personal ${plural} you own can be edited — platform presets are protected. Resolve the id with list_${plural} first.${legacyNote}`,
+    `Edit a custom ${noun} in place: name, description, instructions (the full text), or emoji/thumbnail. To change the text, first read it with list_${plural} (\`${idArg}\`), then send the complete new text in \`instructions\`; it replaces the old text, and there is no older version to restore. NEVER delete and recreate a ${noun} to change its persona — conversations already reference this id. Only personal ${plural} you own can be edited — platform presets are protected. Resolve the id with list_${plural} first.${legacyNote}`,
     {
       [idArg]: z.string().describe(idDesc),
       name: z.string().optional().describe('New name.'),
-      description: z.string().optional().describe('New persona/instructions (replaces the old description; no API length cap, keep it under 8000 characters if it should stay editable in the Kolbo app).'),
+      description: z.string().optional().describe(`New description (replaces the old one; no API length cap, keep it under 8000 characters if it should stay editable in the Kolbo app). It is the persona itself only for a ${noun} without separate instructions.`),
+      instructions: z.string().optional().describe(`New ${fullText}. Send the whole text, not only the changed part.`),
       emoji: z.string().optional().describe('New emoji avatar.'),
       thumbnail: z.string().optional().describe('New thumbnail image URL.')
     },
     async (args) => {
       const id = args[idArg];
-      const { name, description, emoji, thumbnail } = args;
+      const { name, description, instructions, emoji, thumbnail } = args;
       const body = {};
       if (name !== undefined) body.name = name;
       if (description !== undefined) body.description = description;
+      // Some models fill every optional argument with ''. That must not wipe the text.
+      if (instructions) body.instructions = instructions;
       if (emoji !== undefined) body.emoji = emoji;
       if (thumbnail !== undefined) body.thumbnail = thumbnail;
       const result = await client.put(`/v1/skills/${encodeURIComponent(id)}`, body);
-      return { content: [{ type: 'text', text: JSON.stringify({ agent: result.agent }, null, 2) }] };
+      // The whole reply, not only the skill: the API adds a note when the full text was left unchanged.
+      return { content: [{ type: 'text', text: JSON.stringify({ ...result, success: undefined }, null, 2) }] };
     }
   );
 
