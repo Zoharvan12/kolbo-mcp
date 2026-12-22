@@ -370,7 +370,7 @@ scripts/check-widget-fields.js, check-skill-tools.js, check-install.js — addit
                             (prepublishOnly chains all five: smoke → parity → widget-fields → skill-tools → install)
 ```
 
-## Available Tools (384 registered)
+## Available Tools (413 registered)
 
 Every generation tool below also accepts an optional `project_id` arg that routes the generation into a specific project (owner + edit/full shares). Call `list_projects` to discover IDs. Omit to fall back to the user's auto-created "API Generations" project. `project_id` is per-call, NOT sticky — pass it on every call once the user names a working project. Misplaced work is recoverable via `move_media` / `move_session`.
 
