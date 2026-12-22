@@ -534,14 +534,23 @@ function registerProjectTools(server, client) {
       limit: z.number().optional().describe('Results per page, max 50. Default: 20')
     },
     async ({ project_id, type, types, page, limit }) => {
-      const params = new URLSearchParams();
-      if (project_id) params.set('project_id', project_id);
-      if (type) params.set('type', type);
-      if (Array.isArray(types) && types.length) params.set('types', types.join(','));
-      if (page) params.set('page', String(page));
-      if (limit) params.set('limit', String(limit));
-      const qs = params.toString();
-      const result = await client.get(`/v1/sessions${qs ? '?' + qs : ''}`);
+      const read = (page, limit) => {
+        const params = new URLSearchParams();
+        if (project_id) params.set('project_id', project_id);
+        if (type) params.set('type', type);
+        if (Array.isArray(types) && types.length) params.set('types', types.join(','));
+        if (page) params.set('page', String(page));
+        if (limit) params.set('limit', String(limit));
+        const qs = params.toString();
+        return client.get(`/v1/sessions${qs ? '?' + qs : ''}`);
+      };
+      const result = await read(page, limit);
+      // When every match is of one kind, the API says has_more:false on a full page even if more follow.
+      // Ask for the single row after this page; if that fails, offer a next page rather than hide sessions.
+      const paging = result.pagination;
+      if (paging && !paging.has_more && paging.limit && (result.sessions || []).length >= paging.limit) {
+        paging.has_more = await read((paging.page || 1) * paging.limit + 1, 1).then((after) => !!after.sessions?.length, () => true);
+      }
       const sessions = (result.sessions || []).map((s) => {
         const kinds = Array.isArray(s.types)
           ? s.types
