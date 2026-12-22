@@ -24,6 +24,7 @@ const fs = require('fs');
 const path = require('path');
 const net = require('net');
 const dns = require('dns').promises;
+const crypto = require('crypto');
 const { assertLocalPathAllowed } = require('../localPathPolicy');
 // Never load Bun's incomplete built-in undici shim. Node uses the installed
 // dispatcher below; Bun uses native fetch pinned to vetted IPs (its node:tls
@@ -729,19 +730,56 @@ async function modelChipFields(client, model, operation) {
   };
 }
 
+// Names and pictures for the chips on a card, kept a few minutes PER ACCOUNT. The hosted
+// connector serves every user from one process: one map for all of them handed a customer's
+// private names and image links to anyone who passed the id, and its one clock kept a renamed
+// character's old name on its owner's cards for as long as other people were busy.
+const CHIP_TTL = 5 * 60 * 1000;
+const CHIP_STORES_MAX = 200;
+const chipStores = new Map(); // hash of list + server + key -> { at, byId, listed }
+
+function chipStore(client, listPath) {
+  const key = crypto.createHash('sha256').update(`${listPath}|${client.baseUrl}|${client.apiKey}`).digest('hex');
+  const hit = chipStores.get(key);
+  if (hit && Date.now() - hit.at < CHIP_TTL) return hit;
+  chipStores.delete(key);
+  for (const [k, s] of chipStores) { // oldest first
+    if (chipStores.size < CHIP_STORES_MAX && Date.now() - s.at < CHIP_TTL) break;
+    chipStores.delete(k);
+  }
+  const store = { at: Date.now(), byId: new Map(), listed: null };
+  chipStores.set(key, store);
+  return store;
+}
+
 /**
- * Resolve `visual_dna_ids` to {id, name, thumbnail} so the card can show WHICH
- * characters are locked in, not just how many. An id tells the user nothing;
- * the face does.
- *
- * One list fetch per process, cached â€” the DNA catalog barely moves within a
- * session, and a generation card must never add a round-trip per chip. A miss
- * (id not in the caller's own DNAs) degrades to the bare id, which is exactly
- * what the card showed before.
+ * The records this account may see, by id: one list read per TTL, then one read for each id
+ * the list does not hold (global, shared, a teammate's, or made since). An id that cannot be
+ * read is simply absent, and its chip falls back to what the card showed before.
  */
-const _dnaChipCache = new Map();
-let _dnaChipLoaded = 0;
-const DNA_CHIP_TTL = 5 * 60 * 1000;
+async function chipRecords(client, ids, { listPath, onePath, rows, record }) {
+  const store = chipStore(client, listPath);
+  const { byId } = store;
+  const missing = () => ids.filter((id) => !byId.has(id));
+  if (missing().length) {
+    // Cards that come together share the read; one that failed or came back empty is not kept.
+    store.listed ||= client.get(listPath).then((res) => {
+      for (const row of rows(res)) { const rec = record(row); if (rec) byId.set(rec.id, rec); }
+      if (!byId.size) store.listed = null;
+    }).catch(() => { store.listed = null; });
+    await store.listed;
+  }
+  if (onePath) {
+    await Promise.all(missing().map((id) => client.get(`${onePath}/${encodeURIComponent(id)}`).then((res) => {
+      const rec = record(rows(res)[0], id);
+      if (rec) byId.set(rec.id, rec);
+    }).catch(() => {})));
+  }
+  return byId;
+}
+
+const idList = (ids) => (Array.isArray(ids) ? ids.filter((id) => typeof id === 'string' && id) : []);
+const bareChip = (id) => ({ id, name: id, thumbnail: null });
 
 function dnaThumb(row) {
   if (!row || typeof row !== 'object') return null;
@@ -753,7 +791,7 @@ function dnaThumb(row) {
     || null;
 }
 
-function rememberDna(row, fallbackId) {
+function dnaChip(row, fallbackId) {
   if (!row || typeof row !== 'object') return null;
   const id = String(row.id || row._id || fallbackId || '');
   if (!id) return null;
@@ -763,71 +801,37 @@ function rememberDna(row, fallbackId) {
     .map((i) => (typeof i === 'string' ? i : i && i.url))
     .filter((u) => typeof u === 'string' && u);
   const images = [...new Set([row.sheet_url || row.characterSheet, ...stills].filter(Boolean))].slice(0, 5);
-  const rec = { id, name: row.name || id, thumbnail: dnaThumb(row), images };
-  _dnaChipCache.set(id, rec);
-  return rec;
+  return { id, name: row.name || id, thumbnail: dnaThumb(row), images };
 }
 
+/**
+ * Resolve `visual_dna_ids` to {id, name, thumbnail, images} so the card can show WHICH
+ * characters are locked in, not just how many. An id tells the user nothing; the face does.
+ */
 async function resolveVisualDnas(client, ids) {
-  const list = Array.isArray(ids) ? ids.filter((id) => typeof id === 'string' && id) : [];
+  const list = idList(ids);
   if (!list.length) return [];
-
-  const stale = Date.now() - _dnaChipLoaded > DNA_CHIP_TTL;
-  if (stale || list.some((id) => !_dnaChipCache.has(id))) {
-    try {
-      const res = await client.get('/v1/visual-dna?scope=mine');
-      const rows = res?.visual_dnas || res?.data || [];
-      for (const row of rows) rememberDna(row);
-      _dnaChipLoaded = Date.now();
-    } catch {
-      // Offline / rate-limited â€” fall through to per-id fetch.
-    }
-  }
-
-  // scope=mine misses global / shared / teammate DNAs. The generating card
-  // then printed "1 Visual DNA" with no face. Fetch the missing ids directly.
-  const missing = list.filter((id) => !_dnaChipCache.has(id));
-  if (missing.length) {
-    await Promise.all(missing.map(async (id) => {
-      try {
-        const res = await client.get(`/v1/visual-dna/${encodeURIComponent(id)}`);
-        rememberDna(res && res.visual_dna ? res.visual_dna : res, id);
-      } catch {
-        // Leave the bare id â€” the chip still names it.
-      }
-    }));
-  }
-
-  return list.map((id) => _dnaChipCache.get(id) || { id, name: id, thumbnail: null });
+  const byId = await chipRecords(client, list, {
+    listPath: '/v1/visual-dna?scope=mine',
+    onePath: '/v1/visual-dna',
+    rows: (res) => res?.visual_dnas || res?.data || [res?.visual_dna || res], // a list, or one DNA
+    record: dnaChip,
+  });
+  return list.map((id) => byId.get(id) || bareChip(id));
 }
-
-const _presetCache = new Map();
-let _presetLoaded = 0;
-const PRESET_TTL = 10 * 60 * 1000;
 
 async function resolvePreset(client, presetId) {
   if (!presetId) return null;
   const key = String(presetId);
-  const stale = Date.now() - _presetLoaded > PRESET_TTL;
-  if (!stale && _presetCache.has(key)) return _presetCache.get(key);
-  if (stale || _presetCache.size === 0) {
-    try {
-      const res = await client.get('/v1/presets');
-      for (const row of res?.presets || res?.data || []) {
-        const id = row?.id || row?._id || row?.identifier;
-        if (!id) continue;
-        _presetCache.set(String(id), {
-          id: String(id),
-          name: row.name || String(id),
-          thumbnail: row.thumbnail_url || row.thumbnail || null,
-        });
-      }
-      _presetLoaded = Date.now();
-    } catch {
-      // Offline â€” the chip keeps the word "preset".
-    }
-  }
-  return _presetCache.get(key) || null;
+  const byId = await chipRecords(client, [key], {
+    listPath: '/v1/presets',
+    rows: (res) => res?.presets || res?.data || [],
+    record: (row) => {
+      const id = row?.id || row?._id || row?.identifier;
+      return id ? { id: String(id), name: row.name || String(id), thumbnail: row.thumbnail_url || row.thumbnail || null } : null;
+    },
+  });
+  return byId.get(key) || null; // null: the chip keeps the word "preset"
 }
 
 async function decorateSettings(client, settings) {
@@ -842,43 +846,27 @@ async function decorateSettings(client, settings) {
   };
 }
 
-const _mbChipCache = new Map();
-let _mbChipLoaded = 0;
-
-function rememberMoodboard(row, fallbackId) {
+function moodboardChip(row, fallbackId) {
   if (!row || typeof row !== 'object') return null;
   const id = String(row.id || row._id || fallbackId || '');
   if (!id) return null;
-  const rec = {
+  return {
     id,
     name: row.name || id,
     thumbnail: row.thumbnail_url || row.thumbnail || row.cover_url || (Array.isArray(row.images) ? row.images[0] : null) || null,
   };
-  _mbChipCache.set(id, rec);
-  return rec;
 }
 
 async function resolveMoodboards(client, ids) {
-  const list = Array.isArray(ids) ? ids.filter((id) => typeof id === 'string' && id) : [];
+  const list = idList(ids);
   if (!list.length) return [];
-  const stale = Date.now() - _mbChipLoaded > DNA_CHIP_TTL;
-  if (stale || list.some((id) => !_mbChipCache.has(id))) {
-    try {
-      const res = await client.get('/v1/moodboards');
-      for (const row of res?.moodboards || res?.data || []) rememberMoodboard(row);
-      _mbChipLoaded = Date.now();
-    } catch { /* fall through to per-id */ }
-  }
-  const missing = list.filter((id) => !_mbChipCache.has(id));
-  if (missing.length) {
-    await Promise.all(missing.map(async (id) => {
-      try {
-        const res = await client.get(`/v1/moodboards/${encodeURIComponent(id)}`);
-        rememberMoodboard(res && res.moodboard ? res.moodboard : res, id);
-      } catch { /* bare id */ }
-    }));
-  }
-  return list.map((id) => _mbChipCache.get(id) || { id, name: id, thumbnail: null });
+  const byId = await chipRecords(client, list, {
+    listPath: '/v1/moodboards',
+    onePath: '/v1/moodboards',
+    rows: (res) => res?.moodboards || res?.data || [res?.moodboard || res], // a list, or one board
+    record: moodboardChip,
+  });
+  return list.map((id) => byId.get(id) || bareChip(id));
 }
 
 function mediaRefs(p) {
