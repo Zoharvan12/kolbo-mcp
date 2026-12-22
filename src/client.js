@@ -116,6 +116,43 @@ function timeoutSignal(ms) {
     : undefined;
 }
 
+const UPLOAD_CHUNK_BYTES = 1024 * 1024;
+
+/**
+ * A form as { bytes, open() }: its exact size, and a stream over the memory it already sits
+ * in, so nothing is copied. form-data's own getBuffer() copies everything collected so far
+ * for each piece it adds, and fetch copies a Buffer once more: a 400 MB video took 1.7 GB
+ * and froze the server for seconds. A stream is read once, so every attempt opens its own.
+ */
+function multipartBody(form) {
+  if (!Array.isArray(form._streams)) {
+    const whole = form.getBuffer();
+    return { bytes: whole.length, open: () => whole };
+  }
+  const boundary = form.getBoundary();
+  const pieces = [];
+  for (const piece of form._streams) {
+    if (typeof piece === 'function') continue;
+    pieces.push(Buffer.isBuffer(piece) ? piece : Buffer.from(piece));
+    // Same rule as getBuffer(): a line break after everything that is not a part header.
+    if (typeof piece !== 'string' || piece.substring(2, boundary.length + 2) !== boundary) pieces.push(Buffer.from('\r\n'));
+  }
+  pieces.push(Buffer.from(form._lastBoundary()));
+  const open = () => {
+    let index = 0;
+    let from = 0;
+    return new ReadableStream({
+      pull(out) {
+        while (index < pieces.length && from >= pieces[index].length) { index++; from = 0; }
+        if (index === pieces.length) return out.close();
+        out.enqueue(pieces[index].subarray(from, from + UPLOAD_CHUNK_BYTES));
+        from += UPLOAD_CHUNK_BYTES;
+      },
+    });
+  };
+  return { bytes: pieces.reduce((sum, piece) => sum + piece.length, 0), open };
+}
+
 function isAbortError(err) {
   return err && (err.name === 'TimeoutError' || err.name === 'AbortError');
 }
@@ -573,10 +610,11 @@ class KolboClient {
   }
 
   async _multipart(method, reqPath, formData) {
-    return retryOnce429(() => this._withAuth(() => this._doMultipart(method, reqPath, formData)));
+    const body = multipartBody(formData);
+    return retryOnce429(() => this._withAuth(() => this._doMultipart(method, reqPath, formData, body)));
   }
 
-  async _doMultipart(method, reqPath, formData) {
+  async _doMultipart(method, reqPath, formData, body) {
     const headers = {
       'X-API-Key': this.apiKey,
       ...formData.getHeaders()
@@ -587,12 +625,11 @@ class KolboClient {
       headers['X-Kolbo-Caller-Session-Id'] = callerSessionId;
     }
 
-    // Serialize form-data to a Buffer before passing to fetch(). Node's
-    // built-in fetch (undici) can't consume legacy Node.js streams from
-    // the `form-data` package, causing "fetch failed" on local file uploads.
-    const body = formData.getBuffer();
-    headers['Content-Length'] = String(body.length);
-    const url = uploadUrl(`${this.baseUrl}${reqPath}`, reqPath, body.length);
+    // Never the form itself: Node's built-in fetch (undici) can't consume legacy
+    // Node.js streams from the `form-data` package, causing "fetch failed" on
+    // local file uploads. The length keeps the request from going out chunked.
+    headers['Content-Length'] = String(body.bytes);
+    const url = uploadUrl(`${this.baseUrl}${reqPath}`, reqPath, body.bytes);
 
     const callerSignal = progress.signal();
     const composed = composeSignals([callerSignal, timeoutSignal(UPLOAD_TIMEOUT_MS)]);
@@ -601,7 +638,11 @@ class KolboClient {
       response = await fetch(url, {
         method,
         headers,
-        body,
+        body: body.open(),
+        duplex: 'half', // fetch asks for it with a stream
+        // The key is a header. Without this, Node 24.14 reports a 401 to a stream as
+        // "fetch failed", and a new sign-in is never picked up.
+        credentials: 'omit',
         signal: composed.signal
       });
     } catch (err) {
@@ -614,7 +655,7 @@ class KolboClient {
         }
         throw new KolboApiError(
           `Upload timed out after ${UPLOAD_TIMEOUT_MS / 1000}s: ${method} ${reqPath} ` +
-          `(${Math.round(body.length / 1024)}KB). Raise KOLBO_UPLOAD_TIMEOUT_MS for slow links.`,
+          `(${Math.round(body.bytes / 1024)}KB). Raise KOLBO_UPLOAD_TIMEOUT_MS for slow links.`,
           { code: 'UPLOAD_TIMEOUT', status: 504 }
         );
       }
