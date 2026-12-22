@@ -59,7 +59,8 @@ async function read(client, path) {
   const key = `${ownerOf(client)}|${path}`;
   const hit = cache.get(key);
   if (hit && Date.now() - hit.at < CACHE_MS) return hit.value;
-  const value = client.get(path).then((r) => (r && typeof r === 'object' && 'data' in r ? r.data : r), () => null);
+  // No 429 wait: the reply goes out after WAIT_MS, and a keepalive after it breaks some hosts.
+  const value = client.get(path, { retry429: false }).then((r) => (r && typeof r === 'object' && 'data' in r ? r.data : r), () => null);
   remember(cache, key, { at: Date.now(), value });
   return value;
 }

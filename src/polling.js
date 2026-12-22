@@ -65,7 +65,8 @@ async function pollUntilDone(client, generationId, options = {}) {
 
     let result;
     try {
-      result = await client.get(url);
+      // This loop has its own backoff, clamped to its deadline.
+      result = await client.get(url, { retry429: false });
       transientFailures = 0; // reset on successful poll
     } catch (err) {
       // kolbo-api restart, transient network blip, rate-limit, 5xx —
