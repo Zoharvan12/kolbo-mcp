@@ -450,7 +450,7 @@ function registerSocialTools(server, client, options = {}) {
     async ({ post_id }) => result(await client.post(`/v1/social/posts/${post_id}/stop-repeat`, {})));
 
   tool('cancel_social_post', ANN.destroy,
-    'Social Planner (beta): cancel a QUEUED post so it is never sent. Cannot remove a post that is already published.',
+    'Social Planner (beta): cancel a QUEUED post so it is never sent. On a repeating post (repeat is not null) this skips only this run and the next one is queued: to end the series use stop_social_post_repeat. Cannot remove a post that is already published.',
     { post_id: id },
     async ({ post_id }) => result(await client.delete(`/v1/social/posts/${post_id}`)));
 

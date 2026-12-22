@@ -67,3 +67,10 @@ test('the posting tools say that a YouTube upload stays private unless privacy i
   }
   assert.match(reg.publish_social_post.description, /ask the user which/);
 });
+
+// ---- F141: cancelling one run of a repeating post does not end the series
+test('cancel_social_post says that a repeating post goes on and names the tool that ends it', () => {
+  const { reg } = setup();
+  assert.match(reg.cancel_social_post.description, /skips only this run/);
+  assert.match(reg.cancel_social_post.description, /stop_social_post_repeat/);
+});
