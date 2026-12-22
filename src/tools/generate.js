@@ -340,6 +340,11 @@ function registerGenerateTools(server, client, options = {}) {
   // to the constants in ../polling.js.
   const WAIT_WINDOW_MS = waitWindowMs(options);
   const WAIT_WINDOW_S = Math.round(WAIT_WINDOW_MS / 1000);
+  // Text hosts give up on a call after about 180s and then cancel its paid jobs, so every
+  // tool answers with the job id by 150s. Kobi Act (kolbo-api, clients "kobi-act*" and
+  // "kobi-agent") allows 32 minutes per call and still waits for a whole set.
+  const TEXT_WAIT_MS = 150000;
+  const setWaitMs = (longMs) => /^kobi-(act|agent)/.test(server?.server?.getClientVersion?.()?.name || '') ? longMs : TEXT_WAIT_MS;
   // What to tell a caller holding a still-running generation. Never "don't call
   // again" — for anything longer than the window, calling again IS the protocol.
   const stillRunningHint = (idsPhrase) =>
@@ -588,11 +593,9 @@ function registerGenerateTools(server, client, options = {}) {
         status_args: { generation_id: gen.generation_id, wait: true }
       });
 
-      // Video mode runs N scenes as parallel video generations, each of which
-      // can take several minutes — a whole batch routinely exceeds the 10-min
-      // image window. Give video batches 30 min (the server watchdog finalizes
-      // stuck batches around 15-30 min, so this aligns client + server).
-      const cdTimeout = workflow_type === 'video' ? 1800000 : 600000;
+      // Where the caller can wait for the whole set: video scenes can take several
+      // minutes each, and the server watchdog finalizes stuck sets around 15-30 min.
+      const cdTimeout = setWaitMs(workflow_type === 'video' ? 1800000 : 600000);
 
       let result;
       try {
@@ -876,7 +879,7 @@ function registerGenerateTools(server, client, options = {}) {
           status_args: { generation_ids: batch.ids, wait: true },
           reference_images: items.map((item) => item.image_url)
         });
-        return pollBatch(client, batch, { interval: (batch.ok[0].gen.poll_interval_hint || 8) * 1000, timeout: 900000 }, 'generate_video_from_image', model);
+        return pollBatch(client, batch, { interval: (batch.ok[0].gen.poll_interval_hint || 8) * 1000, timeout: setWaitMs(900000) }, 'generate_video_from_image', model);
       }
 
       const gen = await client.post('/v1/generate/video/from-image', { ...shared, image_url, prompt });
@@ -1606,7 +1609,7 @@ function registerGenerateTools(server, client, options = {}) {
       if (returnsImmediately()) return submittedResult({ tool: 'change_voice', kind: 'audio', gen, client, prompt, settings: {} });
       const poll = await pollOrTimedOut(client, gen.generation_id, {
         interval: (gen.poll_interval_hint || 5) * 1000,
-        timeout: 180000
+        timeout: TEXT_WAIT_MS
       });
       if (poll.timedOut) return poll.timedOut;
       const result = poll.result;
