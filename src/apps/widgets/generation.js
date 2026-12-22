@@ -854,11 +854,14 @@ function liveFromStatus(sc) {
   var ids = sc.items.map(function (it) { return it && it.id; });
   if (ids.some(function (id) { return !id; })) return sc;
   if (!sc.items.some(function (it) { return !isTerminal(it.state); })) return sc;
-  // The tool that checks says nothing about what it checked; the files that are there do.
+  // The tool that checks says nothing about what it checked; the files that are there do,
+  // and before there is one, the type of the jobs. Unknown or mixed: no label.
   var kind = sc.kind;
   if (kind === 'status' || !kind) {
     var there = sc.items.filter(function (it) { return it.url; })[0];
-    kind = kindFromTool(sc.tool, { urls: [there && there.url] });
+    var kinds = sc.items.map(function (it) { return kindFromType(it.type); });
+    kind = there ? kindFromTool(sc.tool, { urls: [there.url] })
+      : kinds.every(function (k) { return k === kinds[0]; }) ? kinds[0] : 'status';
   }
   var live = Object.assign({}, sc, {
     phase: 'generating', kind: kind, items: undefined,
@@ -2125,6 +2128,13 @@ function bootPre(toolName, args) {
   window.kolbo.notifySize();
 }
 
+// The API's own names: video_from_image, voice_change, three_d.
+function kindFromType(type) {
+  type = String(type || '');
+  if (/video|elements|first_last|lipsync/.test(type)) return 'video';
+  if (/music|speech|sound|voice/.test(type)) return 'audio';
+  return type === 'three_d' ? '3d' : /image/.test(type) ? 'image' : 'status';
+}
 function kindFromTool(tool, sc) {
   if (sc && sc.scenes) return 'scenes';
   if (/video|lipsync|elements|first_last/i.test(tool || '')) return 'video';
