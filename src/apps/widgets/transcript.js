@@ -46,6 +46,30 @@ function showBusy() {
   window.kolbo.notifySize();
 }
 
+// Wait with the first status check until the card is on screen, like the
+// generation card does: opening a chat with many old transcripts must not send
+// a check for each of them at once. Once seen, a card keeps checking.
+var seen = false, whenSeenFns = [];
+function releaseSeen() {
+  if (seen) return;
+  seen = true;
+  whenSeenFns.splice(0).forEach(function (f) { f(); });
+}
+function whenSeen(f) { if (seen) f(); else whenSeenFns.push(f); }
+(function () {
+  if (!window.IntersectionObserver) return releaseSeen();
+  var fired = false;
+  var io = new IntersectionObserver(function (entries) {
+    fired = true;
+    if (!entries.some(function (e) { return e.isIntersecting; })) return;
+    io.disconnect();
+    releaseSeen();
+  }, { rootMargin: '400px' });
+  io.observe(document.querySelector('.k-card'));
+  // A host where the observer never reports must not strand the card.
+  setTimeout(function () { if (!fired) releaseSeen(); }, 8000);
+})();
+
 function boot(sc) {
   if (!sc) return;
   clearTimeout(pollTimer);
@@ -53,7 +77,11 @@ function boot(sc) {
   el('credits').textContent = sc.credits_used != null ? fmtCredits(sc.credits_used) : '';
   if (sc.phase === 'generating') {
     showBusy();
-    pollTimer = setTimeout(poll, 5000);
+    whenSeen(function () {
+      if (state.phase !== 'generating') return;
+      clearTimeout(pollTimer);
+      pollTimer = setTimeout(poll, 5000);
+    });
     return;
   }
   if (sc.phase === 'failed') {
