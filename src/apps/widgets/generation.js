@@ -917,25 +917,33 @@ function cancelSpec(sc) {
   return { tool: 'cancel_generation', args: { generation_id: sc.generation_id } };
 }
 
-function renderStopButton(sc) {
+// The server's reason without the code at its end. A timeout is written for the assistant.
+function plainReason(why) {
+  why = String(why || '');
+  return /timed out/i.test(why) ? '' : why.replace(/\\s*\\[[A-Z_]+\\]/g, '').trim();
+}
+
+// note: why the last try did not stop it, shown until the next one.
+function renderStopButton(sc, note) {
   var spec = cancelSpec(sc);
   if (!spec) { el('actions').innerHTML = ''; return; }
   var armTimer = null;
-  function idle() {
+  function idle(why) {
     clearTimeout(armTimer);
-    el('actions').innerHTML = '<button class="k-btn ghost" id="stop-btn">' + ICONS.x + ' Stop</button>';
+    el('actions').innerHTML = '<button class="k-btn ghost" id="stop-btn">' + ICONS.x + ' Stop</button>' +
+      (why ? '<span class="k-stop-ask" role="status" dir="auto">' + esc(why) + '</span>' : '');
     el('stop-btn').onclick = function () {
       el('actions').innerHTML =
         '<span class="k-stop-ask">Stop this generation?</span>' +
         '<button class="k-btn ghost" id="stop-keep">Keep</button>' +
         '<button class="k-btn danger" id="stop-btn">' + ICONS.x + ' Stop</button>';
-      el('stop-keep').onclick = idle;
+      el('stop-keep').onclick = function () { idle(); };
       el('stop-btn').onclick = function () { clearTimeout(armTimer); stopNow(sc, spec); };
       if (window.kolbo && window.kolbo.notifySize) window.kolbo.notifySize();
-      armTimer = setTimeout(idle, 5000);
+      armTimer = setTimeout(function () { idle(); }, 5000);
     };
   }
-  idle();
+  idle(note);
 }
 
 function stopNow(sc, spec) {
@@ -962,7 +970,14 @@ function stopNow(sc, spec) {
         var refund = 0;
         sts.forEach(function (s) { if (s.credits_refunded) refund += s.credits_refunded; });
         var gone = spec.batch.filter(function (id, i) { return sts[i].cancelled === true; });
+        // A tile that had already finished was not meant to stop.
+        var kept = sts.filter(function (s, i) {
+          var cell = el('stage').querySelector('[data-cell="' + i + '"]');
+          return s.cancelled !== true && !(cell && cell.getAttribute('data-done'));
+        });
         return {
+          kept: kept.length,
+          reason: kept.map(function (s) { return s.reason; }).filter(Boolean)[0],
           cancelled: gone.length > 0,
           some: gone.length < spec.batch.length ? gone : null,
           credits_refunded: refund || undefined
@@ -973,21 +988,23 @@ function stopNow(sc, spec) {
       if (!st || st.cancelled !== true) {
         // Empty host ack used to land here as {} and the card painted
         // cancelled while the job kept running. Only an explicit cancel counts.
-        return resumeAfterStop(sc);
+        return resumeAfterStop(sc, 'Could not stop it', (st || {}).reason);
       }
       if (st.some) {
         tellModel('The user cancelled ' + st.some.join(', ') + '.' + (st.credits_refunded ? ' ' + st.credits_refunded + ' credits refunded.' : '') +
           ' Do not poll or retry those. The rest of the set had finished or is still running, and the card keeps following it.');
-        return resumeAfterStop(sc);
+        return resumeAfterStop(sc, st.kept ? 'Could not stop all of them' : '', st.reason);
       }
       renderCancelled(st.credits_refunded);
-  }).catch(function () { resumeAfterStop(sc); });
+  }).catch(function () { resumeAfterStop(sc, 'Could not stop it'); });
 }
 // Nothing was cancelled. A status read still in flight after the whole stop attempt
 // means the host is not answering; its own reply, if any, resumes the polling.
-function resumeAfterStop(sc) {
+function resumeAfterStop(sc, what, why) {
   cancelRequested = false;
-  renderStopButton(sc);
+  why = plainReason(why);
+  renderStopButton(sc, what && (why ? what + ': ' + why : what + '. It may still be running.'));
+  window.kolbo.notifySize();
   if (pollInFlight) showSilentHost(sc); else schedulePoll(sc);
 }
 
@@ -1786,7 +1803,7 @@ function renderError(msg) {
 function renderOutOfCredits(sc) {
   state = sc;
   setPhaseChip('Out of credits', false);
-  var why = String(sc.error || 'Your account does not have enough Kolbo credits.').replace(/\\s*\\[[A-Z_]+\\]/g, '');
+  var why = plainReason(sc.error) || 'Your account does not have enough Kolbo credits.';
   el('stage').innerHTML = '<div class="k-error" dir="auto">' + ICONS.warn + ' ' + esc(why + ' Nothing was generated or charged.') + '</div>';
   var url = sc.pack_url || sc.pricing_url;
   el('actions').innerHTML = url ? '<button class="k-btn primary" id="credits-btn">Get credits ' + ICONS.open + '</button>' : '';
