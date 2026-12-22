@@ -104,7 +104,8 @@ function registerStockLibraryTools(server, client, options = {}) {
           widget: 'media-grid',
           title: 'Stock — "' + (args.query || 'browse') + '"',
           items,
-          total: result.total != null ? result.total : assets.length,
+          // null = not known: the size of this page is not the number of results.
+          total: result.total ?? null,
           has_more: !!result.hasMore,
           page: args.page || 1,
           page_tool: 'search_stock_media',
