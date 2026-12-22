@@ -120,3 +120,21 @@ for (const [name, html, tool, size] of [['grid', mediaGridWidgetHtml(), 'search_
     assert.equal(card.names()[0], 'Row ' + (size * 2 + 1));
   });
 }
+
+for (const [name, html, tool, fail] of [
+  ['grid', mediaGridWidgetHtml(), 'list_voices', () => Promise.resolve({ isError: true, content: [{ type: 'text', text: 'boom' }] })],
+  ['list', listWidgetHtml(), 'list_docs', () => Promise.reject(new Error('host timeout'))],
+]) test(name + ': a page that fails to load says so on the card until the next try', async () => {
+  const rows = range(1, 30, (n) => ({ id: 'r' + n, title: 'Row ' + n, media_type: 'image' }));
+  let broken = true;
+  const card = mountCard(html, { callTool: (t, a) => (broken ? fail() : Promise.resolve(pageOf(rows, 4, a.page, t))) });
+  card.deliver(pageOf(rows, 4, 1, tool));
+  assert.doesNotMatch(card.text(), /Could not load/);
+  await next(card);
+  assert.match(card.text(), /Could not load more\. Try again\./);
+  assert.equal(card.$('#page-next').disabled, false);
+  broken = false;
+  await next(card);
+  assert.doesNotMatch(card.text(), /Could not load/);
+  assert.ok(card.names().includes('Row 5'));
+});

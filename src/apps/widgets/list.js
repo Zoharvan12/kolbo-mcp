@@ -48,6 +48,7 @@ var page = 0;
 var PAGE = 8;
 // A page is on its way. Not kept on the button: Back redraws the pager.
 var loading = false;
+var loadError = false; // the last page did not arrive; said under the pager until the next try
 
 function pageCount() { return Math.max(1, Math.ceil(((state && state.items) || []).length / PAGE)); }
 function hasMore() { return !!(state && state.page_tool && state.next_args); }
@@ -103,7 +104,8 @@ function pagerHTML() {
     mid +
     '<button class="k-pager-btn" id="page-next" aria-label="Next"' + (wait || (page >= n - 1 && !more) ? ' disabled' : '') + '>' +
       (wait ? '<span class="k-spin"></span>' : ICONS.chevronRight) + '</button>' +
-    '</div>';
+    '</div>' +
+    (loadError ? '<div role="status" style="margin-top:8px;text-align:center;font-size:12px;color:var(--error)">Could not load more. Try again.</div>' : '');
 }
 
 function drawPager() {
@@ -116,6 +118,7 @@ function fetchNextPage() {
   if (!state || !state.page_tool || !state.next_args || loading) return;
   var from = page; // the view moves on only if the user is still here when the page lands
   loading = true;
+  loadError = false;
   drawPager();
   window.kolbo.callTool(state.page_tool, state.next_args, 30000).then(function (res) {
     var sc = structured(res);
@@ -136,8 +139,8 @@ function fetchNextPage() {
 
 function loadFailed() {
   loading = false;
+  loadError = true;
   drawPager();
-  el('page-next').title = 'Could not load more — try again';
 }
 
 function apply(result) {

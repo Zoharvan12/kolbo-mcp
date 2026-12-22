@@ -49,6 +49,7 @@ var page = 0;
 // A page is on its way. Not kept on the button: Back redraws the pager, and the
 // new button let the same page be asked for twice.
 var loading = false;
+var loadError = false; // the last page did not arrive; said under the pager until the next try
 
 function isAudio(item) { return item && item.media_type === 'audio'; }
 // Audio comes down as full-width rows (a name + a player), so half a dozen of
@@ -126,7 +127,8 @@ function pagerHTML() {
     mid +
     '<button class="k-pager-btn" id="page-next" aria-label="Next"' + (wait || (page >= n - 1 && !more) ? ' disabled' : '') + '>' +
       (wait ? '<span class="k-spin"></span>' : ICONS.chevronRight) + '</button>' +
-    '</div>';
+    '</div>' +
+    (loadError ? '<div role="status" style="margin-top:8px;text-align:center;font-size:12px;color:var(--error)">Could not load more. Try again.</div>' : '');
 }
 
 // Redraw the pager alone, so the tiles (and a playing preview) stay as they are.
@@ -264,6 +266,7 @@ function fetchNextPage() {
   var nextPage = (state.page || 1) + 1;
   var from = page; // the view moves on only if the user is still here when the page lands
   loading = true;
+  loadError = false;
   drawPager();
   // The server knows its own paging arg names (page/limit, offset, cursor…):
   // when it shipped next_args, send exactly that. The query+page shape is the
@@ -335,8 +338,8 @@ function fetchNextPage() {
 
 function loadFailed() {
   loading = false;
+  loadError = true;
   drawPager();
-  el('page-next').title = 'Could not load more — try again';
 }
 
 function useItem(i) {
