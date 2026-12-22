@@ -46,6 +46,8 @@ el('kolbo-link').onclick = function (e) { e.preventDefault(); window.kolbo.openL
 var state = null;
 var page = 0;
 var PAGE = 8;
+// A page is on its way. Not kept on the button: Back redraws the pager.
+var loading = false;
 
 function pageCount() { return Math.max(1, Math.ceil(((state && state.items) || []).length / PAGE)); }
 function hasMore() { return !!(state && state.page_tool && state.next_args); }
@@ -73,7 +75,7 @@ function render() {
     return;
   }
   if (page > pageCount() - 1) page = pageCount() - 1;
-  var h = state.items.slice(page * PAGE, page * PAGE + PAGE).map(itemHTML).join('') + pagerHTML();
+  var h = state.items.slice(page * PAGE, page * PAGE + PAGE).map(itemHTML).join('') + '<div id="pager">' + pagerHTML() + '</div>';
   el('stage').innerHTML = h;
   el('stage').classList.remove('k-empty');
   wire();
@@ -83,6 +85,7 @@ function render() {
 function pagerHTML() {
   var n = pageCount();
   var more = hasMore();
+  var wait = loading && page >= n - 1;
   if (n <= 1 && !more) return '';
   var mid;
   if (n <= 8) {
@@ -98,33 +101,43 @@ function pagerHTML() {
   return '<div class="k-pager">' +
     '<button class="k-pager-btn" id="page-prev" aria-label="Previous"' + (page === 0 ? ' disabled' : '') + '>' + ICONS.chevronLeft + '</button>' +
     mid +
-    '<button class="k-pager-btn" id="page-next" aria-label="Next"' + (page >= n - 1 && !more ? ' disabled' : '') + '>' + ICONS.chevronRight + '</button>' +
+    '<button class="k-pager-btn" id="page-next" aria-label="Next"' + (wait || (page >= n - 1 && !more) ? ' disabled' : '') + '>' +
+      (wait ? '<span class="k-spin"></span>' : ICONS.chevronRight) + '</button>' +
     '</div>';
 }
 
-function fetchNextPage(btn) {
-  if (!state || !state.page_tool || !state.next_args || btn.disabled) return;
-  btn.disabled = true;
-  btn.innerHTML = '<span class="k-spin"></span>';
+function drawPager() {
+  el('pager').innerHTML = pagerHTML();
+  wirePager();
+  window.kolbo.notifySize();
+}
+
+function fetchNextPage() {
+  if (!state || !state.page_tool || !state.next_args || loading) return;
+  var from = page; // the view moves on only if the user is still here when the page lands
+  loading = true;
+  drawPager();
   window.kolbo.callTool(state.page_tool, state.next_args, 30000).then(function (res) {
     var sc = structured(res);
     var next = sc ? listPayload(sc) || sc : null;
     var more = (next && next.items) || [];
-    if ((res && res.isError) || !next) {
-      btn.disabled = false;
-      btn.innerHTML = ICONS.chevronRight;
-      btn.title = 'Could not load more — try again';
-      return;
-    }
+    if ((res && res.isError) || !next) return loadFailed();
+    loading = false;
     if (!more.length) { state.next_args = undefined; render(); return; }
     var had = state.items.length;
     state.items = state.items.concat(more);
     state.next_args = sc.next_args;
     if (sc.total != null) state.total = sc.total;
     // The view with the first new row; page + 1 skipped rows when the last view was partly full.
-    page = Math.floor(had / PAGE);
+    if (page === from) page = Math.floor(had / PAGE);
     render();
-  }).catch(function () { btn.disabled = false; btn.innerHTML = ICONS.chevronRight; btn.title = 'Could not load more — try again'; });
+  }).catch(loadFailed);
+}
+
+function loadFailed() {
+  loading = false;
+  drawPager();
+  el('page-next').title = 'Could not load more — try again';
 }
 
 function apply(result) {
@@ -171,7 +184,11 @@ function wire() {
       window.kolbo.insertText(String(item.id));
     };
   });
-  Array.prototype.forEach.call(stage.querySelectorAll('[data-page]'), function (d) {
+  wirePager();
+}
+
+function wirePager() {
+  Array.prototype.forEach.call(el('stage').querySelectorAll('[data-page]'), function (d) {
     d.onclick = function () { var p = +d.getAttribute('data-page'); if (p !== page) { page = p; render(); } };
   });
   var prev = el('page-prev');
@@ -179,7 +196,7 @@ function wire() {
   var next = el('page-next');
   if (next) next.onclick = function () {
     if (page < pageCount() - 1) { page++; render(); return; }
-    fetchNextPage(next);
+    fetchNextPage();
   };
 }
 

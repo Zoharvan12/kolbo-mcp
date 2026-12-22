@@ -46,6 +46,9 @@ el('logo').innerHTML = KOLBO_LOGO + '<span>Kolbo</span>';
 el('kolbo-link').onclick = function (e) { e.preventDefault(); window.kolbo.openLink('https://app.kolbo.ai'); };
 var state = null;
 var page = 0;
+// A page is on its way. Not kept on the button: Back redraws the pager, and the
+// new button let the same page be asked for twice.
+var loading = false;
 
 function isAudio(item) { return item && item.media_type === 'audio'; }
 // Audio comes down as full-width rows (a name + a player), so half a dozen of
@@ -93,7 +96,7 @@ function render() {
   var h = '';
   if (visual.length) h += '<div class="k-grid">' + visual.map(tileHTML).join('') + '</div>';
   if (audio.length) h += '<div' + (visual.length ? ' style="margin-top:8px"' : '') + '>' + audio.map(audioRowHTML).join('') + '</div>';
-  h += pagerHTML();
+  h += '<div id="pager">' + pagerHTML() + '</div>';
   el('stage').innerHTML = h;
   el('stage').classList.remove('k-empty');
   wire();
@@ -103,6 +106,7 @@ function render() {
 function pagerHTML() {
   var n = pageCount();
   var more = hasMore();
+  var wait = loading && page >= n - 1;
   if (n <= 1 && !more) return '';
   var mid;
   if (n <= 8) {
@@ -120,8 +124,16 @@ function pagerHTML() {
   return '<div class="k-pager">' +
     '<button class="k-pager-btn" id="page-prev" aria-label="Previous"' + (page === 0 ? ' disabled' : '') + '>' + ICONS.chevronLeft + '</button>' +
     mid +
-    '<button class="k-pager-btn" id="page-next" aria-label="Next"' + (page >= n - 1 && !more ? ' disabled' : '') + '>' + ICONS.chevronRight + '</button>' +
+    '<button class="k-pager-btn" id="page-next" aria-label="Next"' + (wait || (page >= n - 1 && !more) ? ' disabled' : '') + '>' +
+      (wait ? '<span class="k-spin"></span>' : ICONS.chevronRight) + '</button>' +
     '</div>';
+}
+
+// Redraw the pager alone, so the tiles (and a playing preview) stay as they are.
+function drawPager() {
+  el('pager').innerHTML = pagerHTML();
+  wirePager();
+  window.kolbo.notifySize();
 }
 
 function tileHTML(item) {
@@ -194,9 +206,7 @@ function wire() {
   Array.prototype.forEach.call(stage.querySelectorAll('.k-tile-act[data-dl]'), function (b) {
     b.onclick = function (e) { e.stopPropagation(); window.kolbo.openLink(downloadUrl(b.getAttribute('data-dl'))); };
   });
-  Array.prototype.forEach.call(stage.querySelectorAll('[data-page]'), function (d) {
-    d.onclick = function () { var p = +d.getAttribute('data-page'); if (p !== page) { page = p; render(); } };
-  });
+  wirePager();
   // Native <audio controls> already gives play/pause + a seek bar + duration;
   // just stop clicks on it from bubbling up to the row's "Use" handler, and
   // pause any other preview when a new one starts.
@@ -226,12 +236,18 @@ function wire() {
       if (b.parentNode) b.parentNode.removeChild(b);
     };
   });
+}
+
+function wirePager() {
+  Array.prototype.forEach.call(el('stage').querySelectorAll('[data-page]'), function (d) {
+    d.onclick = function () { var p = +d.getAttribute('data-page'); if (p !== page) { page = p; render(); } };
+  });
   var prev = el('page-prev');
   if (prev) prev.onclick = function () { if (page > 0) { page--; render(); } };
   var next = el('page-next');
   if (next) next.onclick = function () {
     if (page < pageCount() - 1) { page++; render(); return; }
-    fetchNextPage(next);
+    fetchNextPage();
   };
 }
 
@@ -243,11 +259,12 @@ function wire() {
 // polls status with. And the message could not have worked anyway: the payload
 // carried no page number and none of the filters, so the model had nothing to
 // reconstruct the query from and would re-run page 1 or something else.
-function fetchNextPage(btn) {
-  if (!state || !state.page_tool || btn.disabled) return;
+function fetchNextPage() {
+  if (!state || !state.page_tool || loading) return;
   var nextPage = (state.page || 1) + 1;
-  btn.disabled = true;
-  btn.innerHTML = '<span class="k-spin"></span>';
+  var from = page; // the view moves on only if the user is still here when the page lands
+  loading = true;
+  drawPager();
   // The server knows its own paging arg names (page/limit, offset, cursor…):
   // when it shipped next_args, send exactly that. The query+page shape is the
   // legacy fallback list_media has always used.
@@ -276,14 +293,11 @@ function fetchNextPage(btn) {
     }
   }
 
+  // callTool always settles (30s at most), so Next cannot stay on its spinner.
   window.kolbo.callTool(state.page_tool, args, 30000).then(function (res) {
     var sc = structured(res);
-    if (res && res.isError) {
-      btn.disabled = false;
-      btn.innerHTML = ICONS.chevronRight;
-      btn.title = 'Could not load more — try again';
-      return;
-    }
+    if (res && res.isError) return loadFailed();
+    loading = false;
     var more = (sc && sc.items) || [];
     if (!more.length) {
       // Nothing came back: retire the control rather than leaving a Next that
@@ -301,7 +315,7 @@ function fetchNextPage(btn) {
       state.next_args = undefined;
       if (sc && sc.total != null && sc.total >= 0) state.total = sc.total;
       state.has_next = sc && typeof sc.has_next === 'boolean' ? sc.has_next : undefined;
-      page = Math.floor(replaceFrom / pageSize());
+      if (page === from) page = Math.floor(replaceFrom / pageSize());
       render();
       return;
     }
@@ -314,13 +328,15 @@ function fetchNextPage(btn) {
     state.has_next = sc && typeof sc.has_next === 'boolean' ? sc.has_next : undefined;
     // The view with the first new item, not simply the next view: a fetched page rarely ends
     // where a view does (50 items, 12 per view), and page + 1 skipped the rest of that view.
-    page = Math.floor(had / pageSize());
+    if (page === from) page = Math.floor(had / pageSize());
     render();
-  }).catch(function () {
-    btn.disabled = false;
-    btn.innerHTML = ICONS.chevronRight;
-    btn.title = 'Could not load more — try again';
-  });
+  }).catch(loadFailed);
+}
+
+function loadFailed() {
+  loading = false;
+  drawPager();
+  el('page-next').title = 'Could not load more — try again';
 }
 
 function useItem(i) {

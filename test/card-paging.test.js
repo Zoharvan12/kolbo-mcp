@@ -72,3 +72,51 @@ test('a small first page still grows in full batches', async () => {
   assert.equal(calls(card)[0], '{"page":1,"page_size":24}');
   assert.equal(card.names().length, 12);
 });
+
+// Next, Back, Next, Next while the page is still on its way.
+for (const [name, html, tool, size] of [['grid', mediaGridWidgetHtml(), 'search_stock_media', 12], ['list', listWidgetHtml(), 'list_sessions', 8]]) {
+  const rows = range(1, size * 6, (n) => ({ id: 'r' + n, title: 'Row ' + n, media_type: 'image' }));
+  const slow = () => {
+    const waiting = [];
+    const card = mountCard(html, { callTool: (t, a) => new Promise((ok, no) => waiting.push({ ok: () => ok(pageOf(rows, size * 2, a.page, tool)), no })) });
+    card.deliver(pageOf(rows, size * 2, 1, tool));
+    return { card, waiting };
+  };
+
+  test(name + ': going Back while a page loads and pressing Next again loads it once', async () => {
+    const { card, waiting } = slow();
+    await next(card); // the second loaded view
+    await next(card); // asks the server
+    card.click(card.$('#page-prev'));
+    await next(card);
+    await next(card);
+    assert.equal(waiting.length, 1, 'the same page was asked for twice');
+    waiting[0].ok();
+    await card.settle();
+    const ids = Array.from(card.context.state.items, (i) => i.id);
+    assert.equal(new Set(ids).size, ids.length, 'items appear twice');
+    assert.equal(card.names()[0], 'Row ' + (size * 2 + 1));
+  });
+
+  test(name + ': a page that arrives after the user went Back does not move the view', async () => {
+    const { card, waiting } = slow();
+    await next(card); await next(card);
+    card.click(card.$('#page-prev'));
+    waiting[0].ok();
+    await card.settle();
+    assert.equal(card.names()[0], 'Row 1');
+    assert.equal(card.context.state.items.length, size * 4);
+  });
+
+  test(name + ': Next works again after a page failed', async () => {
+    const { card, waiting } = slow();
+    await next(card); await next(card);
+    waiting[0].no(new Error('host timeout'));
+    await card.settle();
+    await next(card);
+    assert.equal(waiting.length, 2, 'Next stayed dead after a failure');
+    waiting[1].ok();
+    await card.settle();
+    assert.equal(card.names()[0], 'Row ' + (size * 2 + 1));
+  });
+}
