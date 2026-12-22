@@ -159,10 +159,12 @@ function tileHTML(item) {
       + peekAttrs(peekUrl, item.media_type === 'video' ? 'video' : 'image', item.title)
       + ' onerror="this.outerHTML=this.getAttribute(\\'data-fb\\')" data-fb="' + esc(fallback) + '">'
     : fallback;
-  var cap = (item.title || item.subtitle)
-    ? '<div class="k-tile-cap' + (item.title && item.subtitle ? ' always' : '') + '">' +
+  // The price (or "Purchased") leads the second line, where a long author cannot cut it off.
+  var sub = [item.badge, item.subtitle].filter(Boolean).join(' · ');
+  var cap = (item.title || sub)
+    ? '<div class="k-tile-cap' + (item.title && sub ? ' always' : '') + '">' +
       (item.title ? '<div class="k-tile-t">' + esc(item.title) + '</div>' : '') +
-      (item.subtitle ? '<div class="k-tile-s">' + esc(item.subtitle) + '</div>' : '') +
+      (sub ? '<div class="k-tile-s">' + esc(sub) + '</div>' : '') +
       '</div>'
     : '';
   // Clicking the tile sends the id, but nothing on a bare thumbnail signals
@@ -192,7 +194,8 @@ function audioRowHTML(item) {
         + peekAttrs(item.thumbnail, 'image', item.title)
         + ' onerror="this.outerHTML=this.getAttribute(\\'data-fb\\')" data-fb="' + esc(artFallback) + '">'
       : artFallback) +
-    '<div class="k-audio-meta"><div class="k-audio-title">' + esc(item.title || '') + '</div>' +
+    '<div class="k-audio-meta"><div style="display:flex;align-items:center;gap:8px"><div class="k-audio-title">' + esc(item.title || '') + '</div>' +
+    (item.badge ? '<span class="k-chip" style="flex:none;padding:2px 8px;font-size:11px">' + esc(item.badge) + '</span>' : '') + '</div>' +
     '<div class="k-audio-sub">' + esc(item.subtitle || '') + '</div></div>' +
     '<button class="k-btn" data-use="' + idx + '">Use</button>' +
     (src ? '<audio class="k-audio-player" src="' + esc(src) + '" controls preload="none" aria-label="Play ' + esc(item.title || '') + '"></audio>' : '') +
