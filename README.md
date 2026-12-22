@@ -95,7 +95,7 @@ claude plugin install kolbo@kolbo
 npx -y @kolbo/mcp@latest skill
 ```
 
-The skill-only command installs the canonical single `kolbo` skill and does not change MCP configuration. The Claude Code plugin and `npx -y @kolbo/mcp install` routes configure MCP as well. Official installer-created skill folders are marked as Kolbo-managed and refresh automatically when the MCP server starts on a newer package; unmarked or hand-authored folders are never overwritten. The canonical skill ships inside [Kolbo Code](https://github.com/Zoharvan12/kolbo-code), so however you connect, the behavior matches. See the full setup guide at [docs.kolbo.ai/developer-api/claude-code-skill](https://docs.kolbo.ai/developer-api/claude-code-skill).
+The skill-only command installs the canonical single `kolbo` skill and does not change MCP configuration. The Claude Code plugin and `npx -y @kolbo/mcp install` routes configure MCP as well. Official installer-created skill folders are marked as Kolbo-managed and refresh automatically when the MCP server starts on a newer package; that automatic refresh never touches unmarked or hand-authored folders. The explicit `install` and `skill` commands do replace a folder named `kolbo`; if it is not one of ours, it is first saved to `~/.kolbo-skill-backups` and the command tells you where. The canonical skill ships inside [Kolbo Code](https://github.com/Zoharvan12/kolbo-code), so however you connect, the behavior matches. See the full setup guide at [docs.kolbo.ai/developer-api/claude-code-skill](https://docs.kolbo.ai/developer-api/claude-code-skill).
 
 ### Use it
 
@@ -194,7 +194,7 @@ Every generation tool also accepts an optional `project_id` arg that routes the 
 **Color DNA** — sticky, account-wide: the ACTIVE palette strict-grades every generation until deactivated. Opt a single generation out with `skip_color_palette`.
 | Tool | Description |
 |------|-------------|
-| `list_color_palettes` | List your palettes (+ org) |
+| `list_color_palettes` | List your palettes (+ org), the Kolbo presets, and which one is active |
 | `analyze_color_palette` | Extract colors from 1-5 image URLs (free, does not save) |
 | `create_color_palette` | Save a palette (colors from analyze or manual); auto-activates by default |
 | `update_color_palette` | Rename / replace colors |
@@ -208,7 +208,7 @@ Every generation tool also accepts an optional `project_id` arg that routes the 
 | `media_upload_widget` | Open an in-chat upload card so claude.ai users can upload LOCAL files (image / video / audio / document) — chat attachments are unreachable from remote MCP, so this is the way to bring them in. Returns stable CDN URLs |
 | `create_upload_ticket` | Get a short-lived upload ticket and POST local files yourself — no upload card, no user interaction. For agents with shell access (Claude Code, Codex, Cursor, CI) talking to Kolbo over a remote connector |
 | `upload_media` | Upload a local file (path or URL), or inline `source_base64` + `filename`, → stable Kolbo CDN URL for reuse |
-| `list_media` | Browse media library — filter by `project_id`, `folder_id`, `session_id`, `type`, `category` (ai / uploaded / edited / favorites / training-lab), `source_type`, `sort`, `search`, pagination |
+| `list_media` | Browse media library — filter by `project_id`, `folder_id`, `session_id`, `type`, `category` (ai / uploaded / edited / favorites / training-lab), `source_type`, `sort`, `search`, pagination. `trashed: true` lists the trash |
 | `list_media_folders` | List the user's media folders (owned + shared) — discover `folder_id` values to pass to `list_media` |
 | `create_media_folder` | Create a new folder (name, optional description / color / icon) |
 | `update_media_folder` | Rename / recolor / re-icon a folder (owner only) |
@@ -225,13 +225,13 @@ Every generation tool also accepts an optional `project_id` arg that routes the 
 | `clear_media_rating` | Remove a thumbs-up/down |
 | `get_media` | Fetch one media item's full details by id |
 | `delete_media` | Soft-delete a media item (30-day trash) |
-| `restore_media` | Restore a trashed item |
+| `restore_media` | Restore a trashed item (find its id with `list_media trashed: true`) |
 | `permanently_delete_media` | Hard-delete (NOT reversible — confirm with user first) |
 | `move_media` | Re-assign a media item to a different project |
 | `bulk_delete_media` | Soft-delete up to 1000 items in one call |
-| `bulk_restore_media` | Restore up to 1000 trashed items |
+| `bulk_restore_media` | Restore up to 1000 trashed items (ids from `list_media trashed: true`) |
 | `bulk_permanently_delete_media` | Hard-delete up to 1000 (NOT reversible) |
-| `bulk_move_media` | Move up to 1000 items to a project (atomic — all-or-nothing) |
+| `bulk_move_media` | Move up to 500 items to a project; items that cannot move are skipped and listed in `rejected` |
 | `move_folder_contents` | Move every item in a folder to a project |
 | `get_media_stats` | Counts + storage bytes per type (optionally per project) |
 
@@ -258,7 +258,7 @@ Every generation tool also accepts an optional `project_id` arg that routes the 
 |------|-------------|
 | `search_stock_media` | Search photos/videos/illustrations/vectors/3D/music across providers. `source="all"` returns one interleaved feed. Find ready-made assets / b-roll (distinct from `generate_image`/`generate_video`). |
 | `get_stock_sources` | List enabled sources + which media types/filters each supports. |
-| `get_stock_categories` | List dynamic category/topic chips (pass `providerParam` as the `category` filter). |
+| `get_stock_categories` | List dynamic category/topic chips (pass `providerParam` as the `category` filter). Groups come first; `group=<key>` lists one group's sub-filters. |
 | `get_stock_asset` | Get one asset with all download variants, author, license, and attribution. |
 | `analyze_script_for_stock` | AI: turn a script into b-roll search terms (`queries[]`, `mediaType`, `keywords`). |
 | `import_stock_asset` | Copy a stock asset into the media library (CDN copy, stable URL). Free. |

@@ -221,9 +221,9 @@ Desktop (MCP Apps / SEP-1865). Full design: `docs/APPS-DESIGN.md`. Rules:
   page of square `.k-tile`s (12; 6 when the payload is mostly audio rows) with a
   `.k-pager` — chevrons + dot pills — underneath, so the card keeps a constant
   height whatever the result count. `list` uses the same pager at 8 rows. Titles ride
-  a gradient scrim INSIDE the tile (`.k-tile-cap`), never a text block under it, and
-  like Use/Download it shows on hover only (`@media (hover:none)` pins them on for touch
-  hosts). Card style (v1.105, modelled on Higgsfield's widget): title left + Kolbo mark
+  a gradient scrim INSIDE the tile (`.k-tile-cap`), never a text block under it, and are
+  always visible; only Use/Download wait for hover (`@media (hover:none)` pins them on
+  for touch hosts). Prices, Purchased and Hidden are badges on the tile. Card style (v1.105, modelled on Higgsfield's widget): title left + Kolbo mark
   right, no header rule, no "Powered by" footer (footer shows only the credit cost),
   one quiet chip line, media in an inset `--panel`, lightbox with a filmstrip.
   No backdrop-filter on the scrim — a dozen blurred strips over a dozen images forces
@@ -236,7 +236,8 @@ Desktop (MCP Apps / SEP-1865). Full design: `docs/APPS-DESIGN.md`. Rules:
   page's `next_args`; none means last page and the Next control retires itself. A
   tool with no server pagination ships everything (cap 300). Before 1.87.8 only
   `list_media` said how to page, so every other grid rendered a Load more that did
-  nothing. Guarded by `pagerFollowsNextArgs` in `check-widget-render.js`. In Kolbo
+  nothing. Only `list_media` may page from `query` alone: any other tool must send
+  `next_args`, or Next stops at the loaded rows. Guarded by `pagerFollowsNextArgs` in `check-widget-render.js`. In Kolbo
   Code the bridge forwards any widget `tools/call` to `POST /mcp/kolbo/call` (2.4.30+).
 - **Never show a raw id on a card.** Generation cards identify the model and the
   voice by their CLEAN catalog name + icon/portrait. `modelInfo()` / `voiceInfo()`
@@ -257,7 +258,13 @@ Desktop (MCP Apps / SEP-1865). Full design: `docs/APPS-DESIGN.md`. Rules:
   automatic: kolbo-api `src/jobs/modelIconsCdnSync.js` runs on every startup.
 - **Downloads**: widget Download buttons route through
   `GET api.kolbo.ai/mcp/download?url=` (forces Content-Disposition attachment — plain
-  CDN URLs open media inline). Per-item hover ⬇ button on every media cell.
+  CDN URLs open media inline). Per-item hover ⬇ button on every media cell. Kolbo hosts
+  only: a provider's own file opens directly, because the proxy refuses it. A new Kolbo
+  storage host goes in `PROXY_HOSTS` (`src/apps/html.js`) AND kolbo-api `download.js`.
+- **Picking an item** (Use, a row, a tile) goes through the shared `toChat()` in
+  `src/apps/html.js`: insert-text where the host supports it, otherwise a chat message for
+  an explicit Use button and a visible line to copy for a plain click. Never call
+  `insertText` alone; claude.ai and ChatGPT do not have it.
 - **Lightbox / fullscreen**: EVERY media click opens the shared lightbox (`openPeek`
   in `src/apps/html.js`) — mark a node `data-peek` (via `peekAttrs()`) and one
   delegated listener opens it, paging through the other `data-peek` items in the
@@ -406,7 +413,7 @@ Every generation tool below also accepts an optional `project_id` arg that route
 | `media_upload_widget` | `POST /v1/media/upload-ticket` → widget POSTs files to `/mcp/upload` | Renders an in-chat upload card (MCP App) for claude.ai users to upload local files — remote MCP can't read chat attachments. Ticket-auth (short-lived, upload-only); supports image/video/audio/document, multi-file. On text hosts it returns the minted ticket instead of a dead end, so the agent can upload directly. |
 | `create_upload_ticket` | `POST /v1/media/upload-ticket` → caller POSTs to `/mcp/upload` | Same ticket, **no card and no user interaction**. For agents that have BOTH a local file and shell access (Claude Code, Codex, Cursor, CI) but reach Kolbo over a remote connector, where a local path is unreachable and base64 costs context proportional to file size. POST multipart field `file` + `Authorization: Bearer <token>`; CDN URL comes back at `media.url`. |
 | `upload_media` | `POST /v1/media/upload` (multipart) | Upload a local file (path or URL re-host), or inline `source_base64` + `filename`, and get a stable Kolbo CDN URL |
-| `list_media` | `GET /v1/media` | Filters: `project_id`, `folder_id`, `session_id` (use without `project_id`), `type`, `category` (ai / uploaded / edited / favorites / training-lab), `source_type`, `sort`, `page`, `page_size`, `search` |
+| `list_media` | `GET /v1/media` | Filters: `project_id`, `folder_id`, `session_id` (use without `project_id`), `type`, `category` (ai / uploaded / edited / favorites / training-lab), `source_type`, `sort`, `page`, `page_size`, `search`, `trashed` (also accepted as `include_deleted`) |
 | `list_media_folders` | `GET /v1/media/folders` | List the user's media folders (owned + shared) |
 | `create_media_folder` | `POST /v1/media/folders` | Create a folder (name + optional description / color / icon) |
 | `update_media_folder` | `PUT /v1/media/folders/:id` | Update name / description / color / icon (owner only) |
@@ -428,7 +435,7 @@ Every generation tool below also accepts an optional `project_id` arg that route
 | `bulk_delete_media` | `POST /v1/media/bulk/delete` | Soft-delete ≤1000 |
 | `bulk_restore_media` | `POST /v1/media/bulk/restore` | Restore ≤1000 |
 | `bulk_permanently_delete_media` | `POST /v1/media/bulk/permanent` | Hard-delete ≤1000 |
-| `bulk_move_media` | `POST /v1/media/bulk/move` | Move ≤1000 (atomic) |
+| `bulk_move_media` | `POST /v1/media/bulk/move` | Move ≤500; items that cannot move are skipped and come back in `rejected` |
 | `move_folder_contents` | `POST /v1/media/folders/:id/move-contents` | Move all items in a folder |
 | `get_media_stats` | `GET /v1/media/stats` | Counts + total bytes (optionally per project) |
 
@@ -465,7 +472,7 @@ Every generation tool below also accepts an optional `project_id` arg that route
 **Color DNA** (`src/tools/color_palettes.js`) — sticky, account-wide: the single ACTIVE palette strict-grades EVERY generation automatically (generate_image/_edit/video/video_from_image) until deactivated. Per-call opt-out: `skip_color_palette` on those generation tools.
 | Tool | Route | Notes |
 |------|-------|-------|
-| `list_color_palettes` | `GET /v1/color-palettes` | Personal + org, paginated |
+| `list_color_palettes` | `GET /v1/color-palettes` | Personal + org + Kolbo presets, paginated (`page`/`limit`); `active_palette` names the active one |
 | `analyze_color_palette` | `POST /v1/color-palettes/analyze` | Free local pixel analysis of 1-5 image URLs → colors. Does NOT save. |
 | `create_color_palette` | `POST /v1/color-palettes` | name + colors[] (1-10); `is_active` defaults true → auto-activates, unsets any other active palette |
 | `update_color_palette` | `PUT /v1/color-palettes/:id` | Rename / replace colors, owner only |
@@ -496,10 +503,10 @@ Every generation tool below also accepts an optional `project_id` arg that route
 |------|-------|-------|
 | `search_stock_media` | `GET /v1/stock/search` | Unified search; `source=all` interleaves providers. Free. Distinct from `generate_image`/`generate_video`. |
 | `get_stock_sources` | `GET /v1/stock/sources` | Enabled sources + supported media types/filters. |
-| `get_stock_categories` | `GET /v1/stock/categories` | Dynamic category chips; pass `providerParam` as `category`. |
+| `get_stock_categories` | `GET /v1/stock/categories` | Groups first; `group=<key>` opens one, `offset` pages. Pass `providerParam` as `category`. |
 | `get_stock_asset` | `GET /v1/stock/asset/:source/:id` | One asset + download variants + author/license/attribution. |
 | `analyze_script_for_stock` | `POST /v1/stock/analyze-script` | Script → `{ queries[], mediaType, keywords }` via cheap LLM call. |
-| `get_stock_collections` | see `src/tools/stock_library.js` | Stock music collections/albums. |
+| `get_stock_collections` | see `src/tools/stock_library.js` | Sound packs, categories and music collections. |
 | `import_stock_asset` | `POST /v1/stock/import` | Copy asset → media library (CDN copy). Free. Music not importable here. |
 
 **Blender Bridge** (`src/tools/blender.js`)
