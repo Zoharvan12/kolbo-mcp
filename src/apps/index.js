@@ -853,6 +853,9 @@ const TOOL_WIDGETS = {
   // iframe from the tool DECLARATION (claude.ai reads tools/list, not the result)
   // never saw it as widget-carrying. Result-level _meta alone isn't enough.
   list_color_palettes: UI.mediaGrid,
+  list_trends: UI.mediaGrid,
+  list_trend_runs: UI.mediaGrid,
+  list_avatars: UI.mediaGrid,
   // upload widget
   media_upload_widget: UI.upload,
   font_upload_widget: UI.fontUpload,
@@ -864,6 +867,7 @@ const TOOL_WIDGETS = {
   list_session_generations: UI.list,
   list_project_context: UI.list,
   list_agents: UI.list,
+  list_skills: UI.list,
   list_docs: UI.list,
   list_media_folders: UI.list,
   list_visual_dna_folders: UI.list,
