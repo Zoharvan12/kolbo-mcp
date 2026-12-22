@@ -512,12 +512,13 @@ function wireVideoExpand(root) {
 }
 // Some outputs cannot be decoded by a browser: 10/12-bit HEVC (Bytedance
 // Upscaler Pro, Seedance 1080p masters) either errors or plays sound over a
-// black frame. Detect both and replace the dead player with a clear note and
+// black frame. An error can also mean the file is gone: the browser reports both
+// the same way. Replace the dead player with a clear note and
 // a Download button instead of leaving the user staring at nothing.
 function guardPlayback(v) {
   if (!v || v.getAttribute('data-guard')) return;
   v.setAttribute('data-guard', '1');
-  function fail() {
+  function fail(blackPicture) {
     if (v.getAttribute('data-unplayable') || !v.parentNode) return;
     v.setAttribute('data-unplayable', '1');
     try { v.pause(); } catch (e) {}
@@ -525,8 +526,10 @@ function guardPlayback(v) {
     var note = document.createElement('div');
     note.className = 'k-vnote';
     note.innerHTML = '<div class="k-vnote-t"></div><div class="k-vnote-s"></div><button type="button" class="k-btn primary"></button>';
-    note.querySelector('.k-vnote-t').textContent = "This video can't play in the browser";
-    note.querySelector('.k-vnote-s').textContent = 'It uses a high-quality format (HEVC, 10/12-bit) most browsers do not decode. Download it and open it in a video player.';
+    note.querySelector('.k-vnote-t').textContent = blackPicture ? "This video can't play in the browser" : 'This video could not be played here';
+    note.querySelector('.k-vnote-s').textContent = blackPicture
+      ? 'It uses a high-quality format (HEVC, 10/12-bit) most browsers do not decode. Download it and open it in a video player.'
+      : 'The browser may not support its format, or the file is no longer available.';
     var dl = note.querySelector('button');
     dl.innerHTML = ICONS.download + ' Download video';
     dl.onclick = function (e) { e.stopPropagation(); window.kolbo.openLink(downloadUrl(url)); };
@@ -542,7 +545,7 @@ function guardPlayback(v) {
   v.addEventListener('timeupdate', function () {
     if (v.currentTime < 1.2 || v.getAttribute('data-unplayable')) return;
     var q = v.getVideoPlaybackQuality ? v.getVideoPlaybackQuality() : null;
-    if ((q && q.totalVideoFrames === 0) || (v.readyState >= 2 && v.videoWidth === 0)) fail();
+    if ((q && q.totalVideoFrames === 0) || (v.readyState >= 2 && v.videoWidth === 0)) fail(true);
   });
 }
 // Every inline <audio controls> becomes: play button + waveform + time. The
@@ -609,6 +612,7 @@ function wireAudioSkin(root) {
     var decoded = false;
     function toggle() {
       if (a.paused) {
+        if (a.error) { a.load(); paint(); } // a failed file is not fetched again by play()
         var r = a.play(); if (r && r.catch) r.catch(function () {});
         if (!decoded) { decoded = true; try { realPeaks(src, N).then(draw).catch(function () {}); } catch (e) {} }
       } else a.pause();
@@ -616,6 +620,7 @@ function wireAudioSkin(root) {
     btn.onclick = function (e) { e.stopPropagation(); toggle(); };
     a.addEventListener('play', state); a.addEventListener('pause', state); a.addEventListener('ended', state);
     a.addEventListener('timeupdate', paint); a.addEventListener('loadedmetadata', paint);
+    a.addEventListener('error', function () { state(); time.textContent = 'Could not load this audio'; });
     function seekTo(e) {
       var r = bars.getBoundingClientRect(), p = Math.min(1, Math.max(0, (e.clientX - r.left) / (r.width || 1)));
       if (a.duration > 0) { a.currentTime = p * a.duration; paint(); }
