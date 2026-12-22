@@ -11,7 +11,7 @@ const { z } = require('zod');
 
 const LAYERS = ['story', 'cast', 'look', 'staging', 'process'];
 const text = (value) => ({ content: [{ type: 'text', text: JSON.stringify(value, null, 2) }] });
-const ruleView = (r) => ({ id: r.id, rule: r.content, layer: r.layer || null, pinned: !!r.pinned, ...(r.learned ? { learned: true } : {}), ...(r.dnaIds?.length ? { cast_ids: r.dnaIds } : {}) });
+const ruleView = (r) => ({ id: r.id, rule: r.content, layer: r.layer || null, pinned: !!r.pinned, ...(r.learned ? { learned: true } : {}), ...(r.editable === false ? { read_only: true } : {}), ...(r.dnaIds?.length ? { cast_ids: r.dnaIds } : {}) });
 // Brain routes answer { status, success, data }.
 const unwrap = (r) => (r && typeof r === 'object' && 'data' in r ? r.data : r);
 const ruleBase = (projectId) => (projectId ? `/v1/brain/projects/${encodeURIComponent(projectId)}/rules` : '/v1/brain/me/rules');
@@ -19,7 +19,7 @@ const ruleBase = (projectId) => (projectId ? `/v1/brain/projects/${encodeURIComp
 function registerBrainTools(server, client) {
   server.tool(
     'get_project_brain',
-    'Read the project brain: the rules Kolbo\'s agent follows in this project (project rules, sorted into story / cast / look / staging / process), the "about you" rules it follows in every project, the project profile and its cast. Learned rules (learned: true) were picked up from the user\'s own feedback. Use it before working in a project, and when the user asks what Kobi knows or remembers.',
+    'Read the project brain: the rules Kolbo\'s agent follows in this project (project rules, sorted into story / cast / look / staging / process), the "about you" rules it follows in every project, the project profile and its cast. Learned rules (learned: true) were picked up from the user\'s own feedback. Rules with read_only: true cannot be changed or removed with these tools: never offer that. When can_edit is true, offer to add a rule that says otherwise instead. Use it before working in a project, and when the user asks what Kobi knows or remembers.',
     { project_id: z.string().describe('Project ObjectId (from list_projects).') },
     async ({ project_id }) => {
       const b = unwrap(await client.get(`/v1/brain/projects/${encodeURIComponent(project_id)}`)) || {};
@@ -47,7 +47,7 @@ function registerBrainTools(server, client) {
 
   server.tool(
     'update_brain_rule',
-    'Change one brain rule: its wording, layer or pin. Pass project_id for a project rule; omit it for an "about you" rule. Rule ids come from get_project_brain.',
+    'Change one brain rule: its wording, layer or pin. Pass project_id for a project rule; omit it for an "about you" rule. Rule ids come from get_project_brain; a rule marked read_only cannot be changed.',
     {
       rule_id: z.string().describe('Rule id from get_project_brain.'),
       project_id: z.string().optional().describe('Project ObjectId for a project rule. Omit for an "about you" rule.'),
@@ -64,7 +64,7 @@ function registerBrainTools(server, client) {
 
   server.tool(
     'delete_brain_rule',
-    'Remove one brain rule so Kobi stops following it. Pass project_id for a project rule; omit it for an "about you" rule. Confirm with the user first.',
+    'Remove one brain rule so Kobi stops following it. Pass project_id for a project rule; omit it for an "about you" rule. A rule marked read_only cannot be removed: offer to add one that says otherwise (add_brain_rule). Confirm with the user first.',
     {
       rule_id: z.string().describe('Rule id from get_project_brain.'),
       project_id: z.string().optional().describe('Project ObjectId for a project rule. Omit for an "about you" rule.'),
