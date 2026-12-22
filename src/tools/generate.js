@@ -1948,8 +1948,8 @@ function registerGenerateTools(server, client, options = {}) {
     'motion graphic, global image/video edit, creative director). Use when the user says ' +
     '"stop", "cancel that", "never mind" while something is still running, or to clear a ' +
     'stuck generation. Returns how many credits came back. A generation that already ' +
-    'finished or failed cannot be cancelled — you get a 409 with its current status, which ' +
-    'is not an error worth retrying. For Shorts Creator jobs use shorts_cancel instead.',
+    'finished or failed cannot be cancelled, and neither can one the provider is already ' +
+    'rendering in some models: you get cancelled=false with the reason and what to tell the user. For Shorts Creator jobs use shorts_cancel instead.',
     {
       generation_id: z.string().describe('The generation id to cancel, as returned by any generate_* tool or get_generation_status.')
     },
@@ -1968,9 +1968,14 @@ function registerGenerateTools(server, client, options = {}) {
           }]
         };
       } catch (err) {
-        // 409 = already terminal. That is an answer, not a failure — report it
-        // plainly so the model does not retry or apologise for a non-problem.
+        // A refusal is an answer, not a failure: say which one, so the model does not
+        // retry a finished job or call a job that is still rendering finished.
         const conflict = err.status === 409 || /cannot cancel/i.test(err.message || '');
+        const hint = {
+          PROVIDER_ALREADY_RUNNING: 'It is still rendering and cannot be stopped any more. It will finish, is charged as usual and lands in the media library. Tell the user that, do not retry the cancel, and collect it with get_generation_status (wait=true).',
+          PROVIDER_ALREADY_COMPLETED: 'It finished before the cancel arrived, so it was charged. Fetch it with get_generation_status and tell the user it is ready.',
+          CANCELLATION_SETTLEMENT_PENDING: 'The generation is cancelled; only the return of its credits is still being settled. Tell the user it stopped. Do not cancel it again; check_credits shows the balance once it is settled.',
+        }[err.code];
         return {
           content: [{
             type: 'text',
@@ -1978,9 +1983,11 @@ function registerGenerateTools(server, client, options = {}) {
               generation_id,
               cancelled: false,
               reason: err.message,
-              _hint: conflict
+              _hint: hint || (conflict
                 ? 'This generation already reached a final state, so there was nothing to cancel. Tell the user it had already finished — do not retry.'
-                : 'Cancel failed. Check the generation_id is correct via get_generation_status.'
+                : err.status >= 500
+                ? 'Kolbo could not stop it just now, so it may still be running. Try cancel_generation once more; if that fails too, tell the user and check it with get_generation_status.'
+                : 'Cancel failed. Check the generation_id is correct via get_generation_status.')
             }, null, 2)
           }]
         };
