@@ -76,3 +76,13 @@ test('a large search page says how to read the rows the text leaves out', async 
   const lastShown = Number([...text.matchAll(/^\[kolbo-ai:a(\d+)\]/gm)].at(-1)[1]);
   assert.ok(rest.includes(`[kolbo-ai:a${lastShown + 1}]`), 'the named page starts at or before the first hidden row');
 });
+
+test('a stock collection keeps its name and kind in the text', async (t) => {
+  // Shape of kolbo-api sdk/controller.js stockCollections.
+  const pack = { id: 'col0', slug: 'trailer-hits', title: 'Trailer Hits', title_he: null, description: 'Big impacts', coverUrl: null, kind: 'pack', categoryKey: null, mediaType: 'sfx', order_index: 0 };
+  const { call } = realServer(t, { 'GET /v1/stock/collections': { success: true, collections: [pack], count: 1 } });
+  const [row] = json(await call('get_stock_collections', {})).items;
+  assert.equal(row.title, 'Trailer Hits');
+  assert.equal(row.kind, 'pack');
+  assert.equal(row.id, 'col0');
+});

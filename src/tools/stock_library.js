@@ -178,7 +178,7 @@ function registerStockLibraryTools(server, client, options = {}) {
   // ─── get_stock_collections ────────────────────────────────────
   server.tool(
     'get_stock_collections',
-    'List Kolbo\'s own SFX collections — the category collections AND the curated themed packs (kind="pack": e.g. Trailer Hits, Horror & Tension, Gaming FX, Foley Essentials). Use the returned `id` as `packId` or `collectionId` in search_stock_media to browse one pack/collection. Each has a cover image.',
+    'List Kolbo\'s own SFX collections — the category collections AND the curated themed packs (kind="pack": e.g. Trailer Hits, Horror & Tension, Gaming FX, Foley Essentials). Use the returned `id` in search_stock_media, as `packId` when kind is "pack" and as `collectionId` when kind is "category", to browse one pack/collection. Each has a cover image.',
     {
       mediaType: z.string().optional().describe('Media type (default "sfx").'),
       kind: z.enum(['category', 'pack']).optional().describe('Filter to category collections or themed packs only.')
@@ -187,7 +187,7 @@ function registerStockLibraryTools(server, client, options = {}) {
       const q = buildQuery(args);
       const result = await client.get(`/v1/stock/collections${q ? '?' + q : ''}`);
       const text = compactList(result.collections, {
-        fields: ['id', 'name', 'slug', 'mediaType', 'source', 'itemCount'],
+        fields: ['id', 'title', 'name', 'kind', 'slug', 'mediaType', 'source', 'itemCount'],
         cap: 60,
         total: result.count,
       });
