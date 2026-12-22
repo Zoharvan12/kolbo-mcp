@@ -82,7 +82,8 @@ const oneLine = (s, max) => {
   const flat = String(s || '').replace(/\s+/g, ' ').trim();
   return flat.length > max ? `${flat.slice(0, max - 1).trimEnd()}…` : flat;
 };
-const ruleLines = (rules) => [...(rules || [])]
+// note: true marks what the background analysis wrote down by itself. Nobody saved it, so it is not a rule.
+const ruleLines = (rules) => (rules || []).filter((r) => !r.note)
   .sort((a, b) => Number(!!b.pinned) - Number(!!a.pinned))
   .map((r) => oneLine(r.content, MAX_RULE_CHARS)).filter(Boolean).slice(0, MAX_RULES).map((r) => `- ${r}`);
 

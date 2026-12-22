@@ -92,6 +92,30 @@ test('an account with nothing saved, or without the brain, gets only the convent
   assert.doesNotMatch(contextOf(r), /saved preferences, for every project/);
 });
 
+test('automatic notes never reach an agent as rules', async (t) => {
+  // The API lists what its background analysis noted next to the rules people saved, marked note: true.
+  const rules = [{ id: 'r1', content: 'Logo bottom right' }, { id: 'n1', content: 'Targets teenagers', note: true, learned: true }];
+  const { call, hits } = await connect(t, { over: { '/v1/brain/projects/p-acme': brain('p-acme', 'Acme', { rules }) } });
+  for (const [name, args] of [['get_project', {}], ['list_models', { type: 'text_to_img' }]]) {
+    const ctx = contextOf(await call(name, { ...args, project_id: 'p-acme' }));
+    assert.match(ctx, /Logo bottom right/);
+    assert.doesNotMatch(ctx, /Targets teenagers/);
+  }
+  const read = JSON.parse((await call('get_project_brain', { project_id: 'p-acme' })).content[0].text);
+  assert.deepEqual(read.rules.map((r) => r.id), ['r1']);
+  assert.deepEqual(read.background_notes, ['Targets teenagers']);
+  // sort=0: no brain read waits for the AI sort of new rules.
+  const reads = hits.filter((h) => h.startsWith('/v1/brain/projects/'));
+  assert.ok(reads.length >= 2 && reads.every((h) => h.endsWith('?sort=0')), reads.join(' '));
+});
+
+test('a brain without automatic notes reads as before', async (t) => {
+  const { call } = await connect(t);
+  const read = JSON.parse((await call('get_project_brain', { project_id: 'p-acme' })).content[0].text);
+  assert.deepEqual(read.rules.map((r) => r.rule), ['Warm light', 'Logo bottom right']);
+  assert.ok(!('background_notes' in read));
+});
+
 test('a slow brain never holds up the tool', async (t) => {
   const { call } = await connect(t, { over: { '/v1/brain/projects/p-default': () => {} } });
   const start = Date.now();
