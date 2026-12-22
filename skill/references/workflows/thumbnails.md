@@ -145,27 +145,16 @@ Lock the host with a **character Visual DNA** (`workflows/visual-dna.md`) so eve
 thumbnail in a series is the same person — and check you are using the DNA of the person
 *as themselves*, not a costumed character DNA built for a film shoot.
 
-## Kolbo brand-asset kit — reuse these, do not rediscover them
+## The user's own face and real logos
 
-Learned the hard way (Time Machine tutorial thumbnail, Aug 2026): re-deriving logo
-files and the right Visual DNA from scratch every session, then patching AI mis-draws
-with HTML overlays, is slow and produces a worse result than just generating natively
-with the right references from the start. Check this list before generating anything
-with a Kolbo or model logo, or with Zohar's likeness, in it.
+For "me" or "my face", use the user's own character from `list_visual_dnas`; if there is none, ask for a photo.
 
-| Asset | Where | Status |
-|---|---|---|
-| Kolbo K icon — **THE reference to use** | `Graphics\Logo\kolbo-ai-new-icon-black2.jpg` (white K on black) | ✅ verified real mark. **Always pass THIS file as the generation reference**, never a transparent cutout: the black background gives the model contrast to lock onto and it reproduces the K correctly. Proven tricks that keep the geometry exact fully in-model: (a) print it as a white chest logo on a black t-shirt, (b) render it inside a small dark-navy rounded chip next to a live-typed 'Kolbo.AI' wordmark — both mirror the reference's white-on-dark context |
-| Kolbo K icon, clean cutout | `Youtube\מכונת הזמן\Exports\Thumbnail\assets\k-icon-clean.png` | ⚠️ white-on-transparent — fine for HTML/PIL compositing, but as a *generation reference* on a light background it gives zero contrast and the model redraws the K wrong. Use the black-background source above instead |
-| Kolbo lockup (K + wordmark) | `Youtube\מכונת הזמן\Exports\Thumbnail\assets\kolbo-lockup.png` | ⚠️ this is the **stacked t-shirt lockup** (K on top, small wordmark below) — do not use for a horizontal corner mark, it misreads or gets redrawn wrong when scaled |
-| ByteDance icon | `kolbo-api\assets\Bytedance icon.png` | ❌ **wrong file** — a generic blue bar-chart icon, not ByteDance's real mark. Confirmed by hash, pre-existing bug (not from any recent edit). Filed as `task_f3fab040`. Do not composite this into a "real logo" claim; if a real ByteDance mark is needed, source and verify one first |
-| Zohar — real likeness Visual DNA | id `6a64b8fa5bd226f7e763367b`, name **`zohar`** (single token, so `@zohar` binds) | ✅ correct — use this whenever the ask is "me"/"my face" |
-| Zohar — costumed character DNA | `@zohar_salon` and similar | ⚠️ these are **film-character** DNAs from specific shoots, not his real likeness — never substitute for a "me presenting" thumbnail |
+A logo passed as a reference needs contrast: the real file on a solid background, such as a white mark on
+black. A white or transparent cutout on a light background gets redrawn wrong.
 
-**DNA naming rule that bit us:** the `@Name` prompt tag only binds if it exactly
-matches the DNA's stored `name` field as one token. A DNA named "Zohar (Copy)" can
-never bind via `@zohar` — rename the DNA (`update_visual_dna`) once, don't work around
-it per-prompt.
+**DNA naming:** the `@Name` prompt tag only binds if it exactly matches the DNA's stored `name` field as one
+token. A DNA named "Dana (Copy)" can never bind via `@dana`: rename the DNA (`update_visual_dna`) once, don't
+work around it per-prompt.
 
 ## Routing in Kolbo
 
@@ -327,8 +316,8 @@ the thumbnail outright.
 - **Model:** `gpt-image-2.5-sunburst/edit`, 2K high, 15 cr.
 - **Widths:** the model overshoots stated widths by roughly 25–35%. A logo asked at 50% came back about 76% wide. Ask for ~40%, or fix with a zoom-out (`image-apps-v2/outpaint`, 6 cr) that compresses toward the centre. Never shift the stack down.
 - **Safety filter:** a frame of a person hanging over a drop was flagged as sensitive twice, even with friendly wording. Choose a non-peril frame of the same beat.
-- **Cast (Zohar, 2026-10-21):** show Roy and the game's hero together, both faces large and clearly readable. Pass a face close-up of each, taken from the 4K finals, as extra source images next to the beat frame. This supersedes "2 of 3 covers without Roy's face".
+- **Cast (Zohar, 2026-10-21):** show the presenter and the game's hero together, both faces large and clearly readable. Pass a face close-up of each, taken from the 4K finals, as extra source images next to the beat frame.
 - **Title legibility (Zohar, 2026-10-21):** if the game's logo doesn't read at phone size (Icy Tower's graffiti failed three rounds), set the name as a custom readable title in the game world's material, e.g. chunky ice-block letters with snow caps, icicles, a dark outline and a rim glow in the game logo's colour. Keep "LIVE ACTION" under it.
-- **Likeness:** pass the talent's real photos (`_shared/cast/roi-harel/photos/face_smile.jpg`, `face_front_neutral.jpg`) as face references, not AI film frames, and say "use ONLY for face and identity, ignore the t-shirt and background".
+- **Likeness:** pass the talent's real photos (one smiling, one neutral, both facing the camera) as face references, not AI film frames, and say "use ONLY for face and identity, ignore the t-shirt and background".
 - **Action:** use the film's biggest action beat (a combo spin, a leap toward the lens, a slip with GAME OVER), not a standing pose.
 - **Model:** GPT Image 2.5 Sunburst edit at 2K high. Nano Banana 2.1 was rejected on these covers ("it look bad").

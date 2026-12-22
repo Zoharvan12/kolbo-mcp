@@ -9,7 +9,7 @@ description: Use when creating new skills, editing existing skills, or verifying
 
 **Writing skills IS Test-Driven Development applied to process documentation.**
 
-**Personal skills live in agent-specific directories (`~/.claude/skills` for Claude Code, `~/.agents/skills/` for Codex)** 
+**Kobi's skills live in `~/.kolbo/skills/` (every project) and in a project's own `.kolbo/skills/` (that project only)**
 
 You write test cases (pressure scenarios with subagents), watch them fail (baseline behavior), write the skill (documentation), watch tests pass (agents comply), and refactor (close loopholes).
 
@@ -55,7 +55,7 @@ The entire skill creation process follows RED-GREEN-REFACTOR.
 **Don't create for:**
 - One-off solutions
 - Standard practices well-documented elsewhere
-- Project-specific conventions (put in CLAUDE.md)
+- Project-specific conventions (add them to the instructions file the project already has, AGENTS.md or CLAUDE.md; create an AGENTS.md only when it has neither)
 - Mechanical constraints (if it's enforceable with regex/validation, automate it—save documentation for judgment calls)
 
 ## Skill Types
@@ -71,26 +71,30 @@ API docs, syntax guides, tool documentation (office docs)
 
 ## Where to Write the Skill (REQUIRED)
 
-**Personal skills MUST be written to the user's global skills directory so every Kobi Code session — across every project — can discover them.**
-
-Default target (do this unless the user explicitly asks for project-scope):
+**A skill for every project (the default) goes to the user's own skills folder:**
 
 ```
-~/.claude/skills/<skill-name>/SKILL.md
+~/.kolbo/skills/<skill-name>/SKILL.md
 ```
 
-Kobi Code's skill loader scans `~/.claude/skills/**/SKILL.md` and `~/.agents/skills/**/SKILL.md` on every session init. Anything written there is globally available. Anything written inside the project's working directory (e.g. `./skills/...` or the repo's `.claude/skills/`) only applies to that one project and will NOT be available in other repos.
+**A skill for one project, only when the user asks for that, goes to:**
+
+```
+<project>/.kolbo/skills/<skill-name>/SKILL.md
+```
 
 **Rules:**
-- Never create a `skills/` directory inside the user's project unless they explicitly ask for a project-scoped skill.
-- If you've already written the file under the project by mistake, `mv` it to `~/.claude/skills/<skill-name>/` and tell the user where it ended up.
-- After writing, call `POST /skill/reload` on the local Kolbo server (or instruct the user to do so via the UI) so the current session picks the new skill up without a restart.
+- Kobi does not load `~/.claude/skills` (Claude Code) or `~/.agents/skills` (Codex). Never save a skill for Kobi there.
+- If you've already written the file somewhere else by mistake, move it to the right folder and tell the user where it ended up.
+- There is nothing to call. The app picks up `~/.kolbo/skills` within a few minutes while the user is signed in to Kolbo, otherwise at the next start. Do not tell the user the skill is active before it is in your skill list.
+- An older Kobi Code does not read a project's `.kolbo/skills`. If a project skill is still not in your list after the app restarts, say so and offer an app update or the user's own folder.
+- While the user is signed in to Kolbo, `~/.kolbo/skills` also syncs with their skills on the web. Only text files travel; scripts stay on this computer. Project skills stay in the project.
 
 ## Directory Structure
 
 
 ```
-~/.claude/skills/
+~/.kolbo/skills/
   skill-name/
     SKILL.md              # Main reference (required)
     supporting-file.*     # Only if needed

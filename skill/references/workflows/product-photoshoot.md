@@ -53,13 +53,13 @@ The mode determines which Kolbo MCP tool to call and what defaults to use.
 | `closeup_product_with_person` | `generate_image` | Nano Banana 3 | `1:1` or `4:5` | 1 |
 | `moodboard_pin` | `generate_image` | Nano Banana 3 | **`2:3`** (Pinterest native) | 1 or `num_images: 3` |
 | `hero_banner` | `generate_image` | GPT Image 2.6 Sunburst (large format + brand text) | `16:9` or `3:1` | 1 |
-| `social_carousel` | **`generate_creative_director`** with `scene_count: 3–10` | Nano Banana 3 | `1:1` (IG) or `4:5` | `scene_count` |
+| `social_carousel` | **`generate_creative_director`** with `scene_count: 3–8` per call, a second call for slides 9 and 10 | Nano Banana 3 | `1:1` (IG) or `4:5` | `scene_count` |
 | `ad_creative_pack` | **`generate_creative_director`** with `scene_count: 4–8` | GPT Image 2.6 or Nano Banana 3 | Mixed per ad placement (`1:1`, `9:16`, `1.91:1`) — fire one director call per aspect | `scene_count` |
 | `virtual_model_tryout` | `generate_image_edit` with character Visual DNA + product source | Nano Banana Pro (identity-sensitive edits) | `1:1`, `4:5`, or `9:16` | 1–3 |
 | `conceptual_product` | `generate_image` | Nano Banana 3 or GPT Image 2.6 | `1:1` or `2:3` | 1–4 |
 | `restyle` | `generate_image_edit` with `source_images: [existing]` | Same model that produced the original (or Nano Banana 3 for safe re-render) | Inherit from source | 1–3 |
 
-**For multi-output modes** (`social_carousel`, `ad_creative_pack`), always use `generate_creative_director` — never fire ≥2 `generate_image` calls in a loop. See `models/creative-director.md`.
+**For multi-output modes** (`social_carousel`, `ad_creative_pack`): one open brief → `generate_creative_director`. Slides or ads whose text or prompts are already written → one `generate_image` call with `prompts` (up to 8). Both make at most 8 per call: for more, make a second call with the same references, Visual DNA and style wording. Never one call per image. See `models/creative-director.md`.
 
 **Always validate** `aspect_ratio` and `resolution` against the chosen model's `supported_aspect_ratios` / `supported_resolutions` via `list_models` — see `references/workflows/cost-and-validation.md`.
 
@@ -134,14 +134,14 @@ For `count > 1` on a single-output mode (`product_shot`, `lifestyle_scene`, `clo
 
 For `social_carousel` / `ad_creative_pack` (multi-output by design):
 
-- Use `generate_creative_director` with `scene_count: N`.
+- One open brief: `generate_creative_director` with `scene_count: N` (3–8 per call, a second call for more). Prompts already written: `prompts` on `generate_image`.
 - Each scene gets its **own intentional prompt** (different angle / framing / mood / palette) — not paraphrased copies of one scene.
 - Pass the same `visual_dna_ids` and `reference_images` across all scenes to lock product identity.
 
 ## Output Discipline
 
 - Call the chosen MCP tool — single command, no preamble.
-- For multi-output: `generate_creative_director` returns N URLs; share them as individual lines (do NOT build an HTML grid artifact — the canvas already shows the gallery).
+- For multi-output: the call returns N URLs; share them as individual lines (do NOT build an HTML grid artifact — the canvas already shows the gallery).
 - For single-output: one image URL.
 - After the user approves a result, log only that URL + model + resolution + mode into `.kolbo/production.md` under `### <Mode>`.
 

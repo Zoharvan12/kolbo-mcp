@@ -171,7 +171,7 @@ Sources: [Audio Tags 101](https://elevenlabs.io/blog/v3-audiotags), [character p
 
 1. Listen to source acting and retain user intent. A facial expression alone cannot establish vocal intensity.
 2. Choose emotion, delivery and optionally pace independently. `[angry] [shouts]` targets angry projection; `[angry]` can remain quiet. Do not apply shouting to every angry character.
-3. Keep canonical dialogue immutable. Tags live in a separate field. Preserve speaker bindings, language and locale. Hebrew uses minimal disambiguating niqqud, not phonetic respelling or full pointing.
+3. Keep canonical dialogue immutable. Tags live in a separate field. Preserve speaker bindings, language and locale. Hebrew is plain text by default. Add niqqud or a phonetic spelling only to a word the model says wrong, in the speech text only: captions keep the real spelling.
 4. Design voices capable of the intended range. Do not force every voice to be calm/conversational. A clean recording is compatible with strong projection.
 5. Natural stability 0.5 remains the default. Creative 0 is used for the user-approved screaming delivery; other cues retain the configured default. It increases variation and is not a universal quality improvement. Robust 1 is less responsive to direction. Do not raise volume and call it screaming.
 6. Compare raw takes before EQ, mixing or time stretching. Check words, pronunciation, intensity, artifacts and measured timing separately. ASR correctness does not prove good acting.

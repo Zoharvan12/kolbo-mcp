@@ -14,7 +14,7 @@ Marketplace listings need a **specific, compliance-aware visual system** that's 
 
 ## The 4 Bundle Scopes
 
-When the user asks for a common bundle, fire one call per scope:
+When the user asks for a common bundle, make the assets of its scope with the calls in "Kolbo MCP Routing" below:
 
 | Scope | Creates |
 |---|---|
@@ -45,11 +45,19 @@ Use a **custom subset** of the asset list below when the user wants a non-standa
 
 ## Kolbo MCP Routing
 
-For **bundles** (`product-images`, `aplus`, `full-set`): use `generate_creative_director` with `scene_count` = number of assets in the bundle. Pass the product image as `reference_images[0]` so it appears consistently across every asset. Each scene's prompt encodes one asset type.
+One call has one shape and one model and makes at most 8 images, so split a **bundle** (`product-images`, `aplus`, `full-set`) by shape and model. Each row is one `generate_image` call with `prompts`, one prompt per asset type; send the rows together. `full-set` uses all three:
 
-For **single `main` image** or **custom subset** of ≤ 2 assets: `generate_image` per asset, fired in parallel (single response, multiple tool calls).
+| Call | Images in `full-set` | `aspect_ratio` | Model |
+|---|---|---|---|
+| `main_image` + the 5 photos of "Secondary Image Strategy" below | 6 | `1:1` | Nano Banana 3 |
+| A+ modules | 6 | `16:9` | GPT Image 2.6 Sunburst |
+| `aplus_hero_banner`, alone | 1 | `3:1` | GPT Image 2.6 Sunburst |
 
-For **multi-angle** specifically: this is one image with a 4-up grid composition — use `generate_image` with a prompt describing the 2×2 layout, NOT `generate_creative_director`. (Or alternatively, fire 4 separate `generate_image` calls and composite the grid yourself — depends on user preference.)
+An `infographic` takes the place of one of the 5 photos and is its own call (GPT Image 2.6 Sunburst), so the first call drops to 5 and the set stays 13: never make it twice. A `4:5` image, or an `aplus_endorsement` with a person in it (Nano Banana 3), is its own call in the same way. Pass the product image as `reference_images[0]` in every call so it stays the same across the set. Not `generate_creative_director`: it writes its own scene prompts, and these need exact compliance wording.
+
+For a **single `main` image** or a **custom subset**: the same split, only the rows you need.
+
+For **multi-angle** specifically: this is one image with a 4-up grid composition — use `generate_image` with a prompt describing the 2×2 layout, NOT `generate_creative_director`. (Or pass the 4 views as 4 `prompts` in one call and composite the grid yourself — depends on user preference.)
 
 **Always pass the product photo** as `reference_images` for every call. `@image1` references it in the prompt. If the user gave a URL instead of a photo, run `workflows/research-first.md` first.
 
@@ -116,7 +124,7 @@ Skip questions whose answer is obvious from the request.
 
 ## Output Discipline
 
-- For bundles: `generate_creative_director` returns N URLs. Present them in chat as a numbered list, one URL per line, with the asset name as label:
+- For bundles: collect the URLs of all the calls and present them in chat as one numbered list, one URL per line, with the asset name as label:
   ```
   Marketplace cards ready:
   1. Main image: https://...
@@ -142,5 +150,5 @@ If the user already has an approved `main_image` from a prior session and wants 
 2. **Strict compliance prompts on main_image** — explicit NO text / NO props / NO models / NO borders.
 3. **Always reuse brand kit** — Read `.kolbo/brand-kits/<slug>.md` first; pass palette + fonts to every A+ module.
 4. **Recommend GPT Image 2.6 Sunburst + 2K/4K for dense-text A+ modules** — Nano Banana renders text well but GPT Image wins at multi-line technical layouts.
-5. **For bundles, always use `generate_creative_director`** — never fire 13 parallel `generate_image` calls.
+5. **For bundles, one `generate_image` call with `prompts` per shape and model** — 8 or fewer each, never 13 single calls.
 6. **After approval, log the approved cards to `.kolbo/production.md`** — pending and rejected variants stay out; approved listings can then be reused.

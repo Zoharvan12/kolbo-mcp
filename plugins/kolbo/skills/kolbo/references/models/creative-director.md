@@ -6,7 +6,7 @@
 
 Load this file when the user wants **2–8 related outputs from one brief** — storyboards, ad campaigns, character lookbooks, multi-angle/multi-pose sets, scene variations. For single-image work see `models/gpt-image.md` / `models/nano-banana.md`. For single-clip video see `models/seedance.md` / `models/veo.md`.
 
-**Kolbo MCP routing:** always call `generate_creative_director` (NEVER fire ≥2 `generate_image` calls in a loop). Pass `scene_count: 1–8`, optional `visual_dna_ids`, `reference_images`, `moodboard_id`, `workflow_type: "video"` for clips, `model` to pin a specific image/video model.
+**Kolbo MCP routing:** `generate_creative_director` is for one open brief, or when the user asks for it by name. Different prompts already written (by the user or by you) → one `generate_image` call with `prompts` (up to 8), never a loop. More than 8 scenes, a second shape or a second model = another call. Pass `scene_count: 1–8`, optional `visual_dna_ids`, `reference_images`, `moodboard_id`, `workflow_type: "video"` for clips, `model` to pin a specific image/video model.
 
 ## What the Creative Director Tool Is
 

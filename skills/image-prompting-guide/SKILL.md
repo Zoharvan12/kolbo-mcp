@@ -2,7 +2,7 @@
 name: image-prompting-guide
 description: >
   MUST load before generate_image or generate_image_edit. Production image prompting:
-  visual consistency, hero reference, Visual DNA stills, FLUX resolution, batch generation,
+  visual consistency, hero reference, Visual DNA stills, batch generation,
   style-specific patterns. Do NOT write an image prompt from memory and skip this skill.
   Keywords: image prompt, flux, dall-e, gpt image, nano banana, generate_image,
   image generation, consistency, visual style, hero image, reference, batch, resolution
@@ -10,19 +10,13 @@ description: >
 
 # Image Generation — Production Prompting Guide
 
-This skill extends the `kolbo` skill's image prompting rules with production-grade techniques for maintaining visual consistency across multiple images.
+**Read the model's own page in the `kolbo` skill now: `references/models/gpt-image.md` or `references/models/nano-banana.md` (any other model: `references/models/prompt-copilot.md`). Where it differs from this guide, the model page wins**, including on text inside the image and on how long a prompt may be.
 
-## Resolution for Video Frames
+This guide adds what those pages do not cover: keeping a set of images consistent, and scene detail.
 
-When generating images for use as video frames:
+## Aspect Ratio and Resolution
 
-| Target | Recommended Resolution | Notes |
-|--------|----------------------|-------|
-| YouTube 16:9 | 1920x1088 | FLUX requires multiples of 16 |
-| YouTube 4K | 3840x2160 | Premium models only |
-| TikTok/Reels 9:16 | 1088x1920 | FLUX multiples of 16 |
-| Square 1:1 | 1024x1024 | Standard |
-| Thumbnail | 1280x720 | |
+Both are tool parameters (`aspect_ratio`, `resolution`), never words or pixel sizes in the prompt. 16:9 for YouTube frames and thumbnails, 9:16 for TikTok and Reels, 1:1 for square. Read the values a model supports from `list_models`.
 
 ## Maintaining Visual Consistency
 
@@ -50,10 +44,6 @@ Frame 1: Text-to-image with detailed prompt → hero.png
 Frame 2: Image-to-image with hero as reference + "Same style, camera pans right..."
 Frame 3: Image-to-image with hero as reference + "Same style, zoomed in on..."
 ```
-
-### Strategy 3 — Seed Locking
-
-Use the same seed parameter across generations with similar prompts. Produces similar compositions but fragile to prompt changes — supplement, not primary strategy.
 
 ## Prompt Construction — 3-Part Approach
 
@@ -84,7 +74,6 @@ Muted earth tones, soft shadows.
 Beekeeper in white protective gear lifting a frame dripping with honey,
 late afternoon sun catching golden droplets, lavender field blurred
 in the background. Film grain, warm amber tones.
-16:9 aspect ratio.
 ```
 
 ## Style-Specific Prompt Patterns
@@ -107,11 +96,9 @@ in the background. Film grain, warm amber tones.
 
 ## Common Pitfalls
 
-1. **Text in images** — AI generators are unreliable with text. Add text as overlays in post
-2. **Hands and fingers** — Still problematic. Avoid prompts requiring detailed hand poses
-3. **Inconsistent characters** — Without references, same character looks different each time. Use Visual DNA
-4. **Over-prompting** — Long, complex prompts produce unpredictable results. Keep to 2-3 sentences
-5. **Over-unifying prompts** — Same style phrase in every prompt makes scenes samey. Let each scene express its own subject and mood within the visual system
+1. **Hands and fingers** — Still problematic. Avoid prompts requiring detailed hand poses
+2. **Inconsistent characters** — Without references, same character looks different each time. Use Visual DNA
+3. **Over-unifying prompts** — Same style phrase in every prompt makes scenes samey. Let each scene express its own subject and mood within the visual system
 
 ---
 
@@ -122,13 +109,13 @@ in the background. Film grain, warm amber tones.
 | Text-to-image | `generate_image` | Apply 3-part prompt construction above |
 | Image editing | `generate_image_edit` | Describe the CHANGE, not the whole image |
 | Multi-scene batch | `generate_creative_director` | 1-8 coordinated scenes, one brief |
-| Style consistency | `create_visual_dna` type="style" | Create from reference images |
-| Character consistency | `create_visual_dna` type="character" | Max 4 reference images |
+| Style consistency | `create_visual_dna` with `dna_type: "style"` | Up to 10 images, all in one art direction |
+| Character consistency | `create_visual_dna` with `dna_type: "character"` | Up to 10 images of that one person; a few clean ones beat many mixed ones |
 | Discover models | `list_models` type="image" | Always check before generating |
 | Style templates | `list_moodboards` / `get_moodboard` | Pre-made style directions |
 
 **Workflow for consistent image sets:**
-1. `create_visual_dna` with 2-4 reference images → get `visual_dna_id`
+1. `create_visual_dna` with a few clean reference images (10 at most) → get `visual_dna_id`
 2. Generate hero image: `generate_image` + `visual_dna_ids` + detailed prompt that includes `@ExactStoredName`
 3. Generate remaining frames: same `visual_dna_ids` + adapted prompts per scene — keep the same `@ExactStoredName` in every prompt
 4. Or use `generate_creative_director` for automatic multi-scene coordination

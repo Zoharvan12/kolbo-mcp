@@ -25,6 +25,14 @@ A person who has a Visual DNA can talk on camera in his own recorded voice, with
    - Correlation alone does not prove the lips. The take with the wide grin still scored 0.99. Look at a face strip at 6 fps over the last sentence.
 5. **One take per environment.** Generate each environment natively, with the same CAST, chair, pose and camera block and only the [LOCATION] and light changed. Do not key a talking take onto new backgrounds: the chair and floor shadow broke the key and it read as fake.
 
+## Speech in a scene: which route
+
+Scene dialogue is **never** `generate_speech` or `generate_lipsync` on a Seedance shoot. Seedance 2 / 2.5 perform quoted lines written into the shot beat — English or Latin transliteration of Hebrew (`"shalom"`), never Hebrew script. English dialogue only on Seedance.
+
+Hebrew talking person / UGC / avatar (founder flow, 2026-11-02): make the Hebrew audio FIRST (`generate_speech`, Cartesia Hebrew voice by default, ElevenLabs V3/V4 for directed reads; never DeepDub), pad it to the whole-second clip length, then `generate_elements` on `happy-wan-elements` (founder, 2026-12-08: the first choice for a new talking take; `wan3.0-elements` is the backup, 15 s max per take) with the person (DNA + real face photos) and that audio as `@Audio1` in `reference_audio_urls`. Happy Wan may speak the line again in its own pace: check the take against the recording (`references/models/happy-wan.md`). Wan 3 drives the lips from the real audio (0.95-0.99 envelope correlation); Seedance 2.5 re-generates its own speech (0.30), so alone it never carries Hebrew speech.
+
+**Exact recordings in a scene with people talking, in Hebrew or any language Seedance cannot speak: when `list_models` shows `seedance-2-5-lipsync`, use it, and offer it unasked whenever the user works in Hebrew or another language Seedance cannot speak.** `generate_elements` with `model: "seedance-2-5-lipsync"`, the recordings in spoken order in `reference_audio_urls` (library URLs: upload first), `visual_dna_ids` for the speakers and the location, `aspect_ratio`, `resolution` (480p is the draft tier) and no `duration`. The prompt is direction only: who is who ("@Audio1 is @talia"), what is really going on between them, the place. Never the lines, spelling, timings or shot times: the model reads the words itself, directs each shot, builds the carriers and lays the recording back over the kept background.
+
 ## Prompt shape (Locked Intro)
 
 ```
@@ -66,8 +74,8 @@ natural blinks, head within a 10 degree arc. Camera does not move, no zoom, no c
 | Retake of one environment | 61–76 cr |
 
 ## Update 2026-10-29 (short02 hook, studio)
-- **Script in the prompt.** Put each spoken line in a [PERFORMANCE] block as ordered beats: "First, "TRANSLITERATED" (meaning): one muscle or hand action. Then ...". Without the words, the acting does not match what he says.
-- **Never put time ranges on the lines** (0.1-1.7s ...). Wan reads them as a shot list and cuts wide/medium at every sentence. Ordered beats without times gave one continuous take (sync 0.99).
+- **No script in the prompt when a recording is attached** (replaces the older "Script in the prompt" advice, measured 2026-11-16). Written lines, quoted or transliterated, make the model say them again in a cloned voice. Time the gestures by seconds inside one continuous shot instead: skeleton and take check in the `elements-prompting` skill, "Talking avatar from a real recording".
+- **If Wan cuts between gestures**, drop the times and keep the order: it can read time ranges as a shot list and cut wide/medium. Ordered beats without times gave one continuous take (sync 0.99).
 - **References:**
   - 3 recent real photos as identity (neutral, current look).
   - 1 real photo of the room as location only ("ignore the table and laptop in front of him").

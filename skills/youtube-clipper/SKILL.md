@@ -32,7 +32,7 @@ python3 -c "import pysrt; print('ok')"
 ```
 
 **If missing**:
-- yt-dlp: `brew install yt-dlp` or `pip install yt-dlp`
+- yt-dlp: ask the user for the video file and skip Phase 2 (`transcribe_audio` makes the subtitles). Install it (`brew install yt-dlp` or `pip install yt-dlp`) only if they ask for that
 - FFmpeg without libass (macOS): `brew install ffmpeg-full`
 - Python deps: `pip install pysrt`
 

@@ -11,7 +11,7 @@ Load this file for any narrative film, drama, dialogue scene or story short on *
 - **Observed selection rates** (films that rolled many times; not our practice): 3% (Red Flag), 7% (Listen to Meh), 14% (CUPID), 16% (Tortoise) of takes reached the film.
 - **Density matters more than length.** Median prompt: Tortoise 6,500 characters (used takes about 11,000), Listen to Meh 4,700 (used about 6,300), Red Flag about 2,400 in Chinese (used about 3,500, denser per character). Tortoise wrote about 680 characters per second of video; our failed films wrote about 250. A 15-30 s scene typically needs 6,000-11,000 characters. Long thin prompts with 15+ shots still fail (our 17 shots / 30 s calls): add depth per shot, not more shots.
 - **Seedance is also a sound engine:** takes generated only for their audio (an unseen monster voice, whispers multiplying 1 → hundreds) laid under other picture (Tortoise).
-- **Kolbo rules stay in force:** no music unless asked; no famous names or IP; exact `@DNA` tags in CAST and every shot; Hebrew only as Latin transliteration; Kolbo's own productions pass Visual DNAs + prompt + `@Audio` only, never storyboard or video frames as references (production-director A17). The films used turnaround sheets + an environment plate as refs, never storyboard frames, which agrees with that rule.
+- **Kolbo rules stay in force:** no music unless asked; no famous names or IP; exact `@DNA` tags in CAST and every shot; Hebrew only as Latin transliteration; Kolbo's own productions pass Visual DNAs + prompt + `@Audio` only, never storyboard or video frames as references. The films used turnaround sheets + an environment plate as refs, never storyboard frames, which agrees with that rule.
 
 ## 2. The document (map onto the Locked Intro)
 
@@ -130,12 +130,12 @@ Red Flag never shows its fight: grab → hard cut → he is already on the floor
 **When the fight is the payoff (Last Call v2, Zohar 2026-11-02):** a fight shown in medium wides read as "pretty stupid". A small shove threw a man into a dumpster; a bottle broke on an arm and nobody reacted. When the fight must be shown, build it from a few signature moves, each with its own coverage:
 - the threat gets an insert (a medium close-up from the waist as the switchblade opens, then an over-the-shoulder);
 - the hero's move is one mechanism with a cause (take the bottle, twist the arm, release, hit);
-- the hit gets a close-up, in slow motion if Zohar asks for it (this one beat may break the film-wide slow-motion ban);
+- the hit gets a close-up, in slow motion if the user asks for it (this one beat may break the film-wide slow-motion ban);
 - the victim's reaction matches the force, and he stays down, finished.
 
 ## 8. Last Call v2 evidence: what the document still has to carry (2026-11-02)
 
-Six calls, 31 shots, all reviewed shot by shot (`Youtube/global-channel/v2-last-shift/film_lastcall_v2/SHOT_QC.md`) and given 37 notes by Zohar (`REVIEW_v2_NOTES.md`; catalog section I).
+Six calls, 31 shots, all reviewed shot by shot and given 37 notes by Zohar.
 - **What held:** every scripted line was word-exact and in its slot; no music; DNA faces in S2–S6; the colour and light laws; the diegetic club bass.
 - **What failed, and the block that now carries it:**
   - Escalation with no reason (he grabs her wrist when she did nothing; "Outside." straight away) → the **script gate** below.
@@ -166,7 +166,7 @@ Six calls, 31 shots, all reviewed shot by shot (`Youtube/global-channel/v2-last-
 - "One short 4-8 s call per beat" (old F35 and similar): long multi-shot takes were selected 2-4× more often in every film; short calls caused Last Call's continuity resets.
 - "Positive phrasing only" as a universal law: the winners carried a median of 10 targeted DO NOT lines per prompt; keep positive phrasing for objects and the name-next-to-forbidden-prop limit (section 4).
 - "Lens in degrees/mm in every shot": the winners described the frame by its purpose; numbers stay useful for scale, distance and timing.
-- "Grab a frame of the previous take as the next part's reference": replaced by the 0.3 s master inside the same take and by longer takes (and it breaks A17 in Kolbo's own productions).
+- "Grab a frame of the previous take as the next part's reference": replaced by the 0.3 s master inside the same take and by longer takes (and Kolbo's own productions never use video frames as references).
 
 ## Repair rounds that worked and failed (Last Call v5, 2026-11-03)
 - **Short repair calls are fine when they restate state.** 2-6 shots, 6-14 s, with [START STATE], who lies where, wardrobe, and props per shot: 26 of 32 shots passed. This refines the note above about "short calls cause continuity resets": the resets came from calls with no restated state.

@@ -1,22 +1,19 @@
 ---
 name: music-prompting
 description: >
-  MUST load before generate_music. BPM by video type, key/mood mapping, background-score
-  structure, duration matching, looping. Do NOT write a music prompt from memory and skip
-  this skill. Keywords: music, BPM, tempo, key, mood, instrumental, background music, suno,
+  MUST load before generate_music. BPM by video type, key/mood mapping, and the rules for a
+  background bed under narration: instrumental, level, duration matching, looping. Songs, lyrics
+  and jingles follow references/models/music.md in the kolbo skill. Do NOT write a music prompt
+  from memory and skip this skill. Keywords: music, song, BPM, tempo, key, mood, instrumental, background music, suno,
   generate_music, score, soundtrack
 ---
 
 # Music Generation — Prompting Guide
 
-## Quick Reference
+**Read `references/models/music.md` in the `kolbo` skill now, for every track.** It owns the tool arguments, the `style` and `lyrics` fields, song structure and the current models, and it wins over this guide.
 
-```
-INSTRUMENTAL:     Always force_instrumental=true for video background
-PROMPT ORDER:     genre/style → BPM → key/mood → instruments → energy → purpose
-KEY RULE:         Music must be 18-20 dB below narration (see sound-design skill)
-ALWAYS INCLUDE:   "background" or "underscore" in every prompt
-```
+- **A song, vocals, lyrics, a jingle, or music that is the piece itself:** follow that page. Do not make it instrumental, call it "background" or keep it quiet unless the user asked for that.
+- **A bed under narration or speech:** also follow "Background bed under narration" below.
 
 ## BPM Selection by Video Type
 
@@ -48,7 +45,7 @@ ALWAYS INCLUDE:   "background" or "underscore" in every prompt
 [GENRE/STYLE], [BPM], [KEY/MOOD], [INSTRUMENTS], [ENERGY LEVEL], [PURPOSE]
 ```
 
-### Examples
+### Examples (beds under narration)
 
 **Educational explainer:**
 ```
@@ -70,11 +67,19 @@ bass, contemplative and focused, background music for technical explanation
 
 ## Prompting Rules
 
-1. **Always include "background" or "underscore"** — tells the model to stay dynamically even
-2. **Always use instrumental mode** — lyrics compete with narration
-3. **Specify BPM explicitly** — don't rely on genre to set tempo
-4. **Avoid "bright hi-hats" or "prominent vocals"** — high-frequency busy elements compete with speech in the 2-4 kHz intelligibility band
-5. **Include energy direction** — "steady energy" for explainers, "building gradually" for reveals
+1. **Specify BPM explicitly** — don't rely on genre to set tempo
+2. **Include energy direction** — "steady energy" for explainers, "building gradually" for reveals
+
+## Background bed under narration
+
+Only for music that plays under a voice. None of this applies to a song.
+
+1. **Instrumental:** pass `instrumental: true` — lyrics compete with narration
+2. **Say "background" or "underscore" in the prompt** — tells the model to stay dynamically even
+3. **Avoid "bright hi-hats" or "prominent vocals"** — high-frequency busy elements compete with speech in the 2-4 kHz intelligibility band
+4. **Level:** 18-20 dB below the narration during speech (see the `sound-design` skill)
+5. **EQ:** cut 2-4 kHz on the music bed to clear the speech band
+6. **Test on phone speakers** — if narration disappears behind music, duck more
 
 ## Duration Matching
 
@@ -107,9 +112,6 @@ Better approach: generate at the exact video duration to avoid loop artifacts.
 
 ## Integration with Video
 
-- Duck music 18-20 dB below narration during speech
-- Cut 2-4 kHz on the music bed to clear speech intelligibility band
-- Test on phone speakers — if narration disappears behind music, duck more
 - One track per video — avoid switching styles mid-video unless clear narrative shift
 - Music should start at video start and fade out 2-3 seconds before end
 
@@ -120,16 +122,16 @@ Better approach: generate at the exact video duration to avoid loop artifacts.
 | Task | Kolbo MCP Tool | Notes |
 |------|---------------|-------|
 | Generate music | `generate_music` | Use prompt structure above |
-| Instrumental | `generate_music` instrumental=true | Always for video background |
-| With lyrics | `generate_music` lyrics="..." | Pass actual lyric text |
+| Bed under narration | `generate_music` with `instrumental: true` | See "Background bed under narration" |
+| Song with vocals | `generate_music` with `style` + `lyrics` | Follow `references/models/music.md` |
 | Discover models | `list_models` type="music" | Check available music models |
 | Sound effects | `generate_sound` | For whooshes, impacts, ambience |
 
 **Workflow:**
 1. `list_models` type="music" → pick model or auto-select
 2. Write prompt using the BPM/key/mood tables above
-3. `generate_music` with `instrumental: true`, style tags, duration
-4. Download the result and mix with narration using FFmpeg (see `sound-design` skill)
+3. `generate_music` with `prompt` and `style`; `duration_seconds` when the length matters (a bed that must match a video, or a length the user asked for); `instrumental: true` for a bed, or when the user wants no vocals
+4. For a bed: download the result and mix with narration using FFmpeg (see `sound-design` skill)
 
 ---
 

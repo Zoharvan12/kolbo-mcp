@@ -97,11 +97,6 @@ ffmpeg -i input.mp4 -vf "subtitles=C\\:/Users/path/subs.srt" output.mp4
 
 RTL subtitles are tricky. These patterns are battle-tested in Kolbo's video production pipeline.
 
-**Reference implementations (bundled in `./reference/`):**
-- `reference/burn_to_video.py` — Full burn pipeline with RTL progress bar (`geq` filter), chapter compositing, NVENC encoding
-- `reference/export_srts.py` — SRT generation with chapter divider offset accounting
-- `reference/gen_srt.py` — Word-level SRT from transcript JSON (8-word grouping, 1.5s gap detection)
-
 ### Option 1: SRT with Simple Burn-in (easiest, works for most cases)
 
 Plain SRT files work for Hebrew/Arabic if you use the right font and let FFmpeg's libass handle bidi:

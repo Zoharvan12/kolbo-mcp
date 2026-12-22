@@ -68,7 +68,7 @@ Continuity can intentionally break for ellipsis, montage, dream logic, or a reve
 
 ## Staging/layout references
 
-Use a staging reference when prose cannot reliably hold multi-character geometry. **Not for Kolbo's own Seedance productions:** those pass Visual DNAs + prompt + `@Audio` only (production-director A17, Zohar 2026-10-28); put the staging into BLOCKING words and the 0.3 s master instead.
+Use a staging reference when prose cannot reliably hold multi-character geometry. **Not for Kolbo's own Seedance productions:** those pass Visual DNAs + prompt + `@Audio` only (Zohar 2026-10-28); put the staging into BLOCKING words and the 0.3 s master instead.
 
 ### Diagram construction
 
