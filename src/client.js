@@ -317,6 +317,9 @@ class KolboClient {
         ? opts.allowBrowserLogin
         : !process.env.KOLBO_CALLER_SESSION_ID;
 
+    // Below the shortest host limit (60s), so the user gets the link, not a timeout.
+    this._loginWaitMs = 40000;
+
     if (!this.apiKey && !this._allowBrowserLogin) {
       throw new Error(
         'Kolbo API key not found. Sign in to Kolbo to continue. [KOLBO_AUTH_MISSING]'
@@ -347,16 +350,29 @@ class KolboClient {
       : '';
   }
 
-  /** Browser login, single-flight: concurrent calls share one login window. */
+  /**
+   * Browser login, single-flight: concurrent calls share one login window. A call stops
+   * waiting after _loginWaitMs and hands over the link; the sign-in itself goes on, and
+   * the next call joins it or uses its key.
+   */
   async _login() {
     const auth = this._auth;
     if (!auth.login) {
       const { browserLogin } = require('./auth');
-      auth.login = browserLogin({ apiBase: this.baseUrl })
+      auth.loginUrl = null;
+      auth.login = browserLogin({ apiBase: this.baseUrl, onUrl: (url) => { auth.loginUrl = url; } })
         .then((key) => { auth.key = key; auth.source = 'login'; })
         .finally(() => { auth.login = null; });
     }
-    await auth.login;
+    let timer;
+    const waited = new Promise((resolve) => { timer = setTimeout(resolve, this._loginWaitMs, true); });
+    try {
+      // race() also takes a refusal that comes after this call gave up.
+      if (!await Promise.race([auth.login, waited])) return;
+    } finally { clearTimeout(timer); }
+    throw new KolboApiError(auth.loginUrl
+      ? `Kolbo is waiting for you to sign in. Open this link in your browser, click Allow, then ask again: ${auth.loginUrl}`
+      : 'The Kolbo sign-in page is taking too long to load. Ask again in a moment.', { code: 'LOGIN_PENDING' });
   }
 
   /**

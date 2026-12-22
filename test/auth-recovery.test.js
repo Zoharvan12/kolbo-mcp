@@ -163,3 +163,37 @@ test('a 401 from somewhere behind the API does not open a sign-in window', async
   await assert.rejects(new KolboClient({ apiBase }).get('/v1/stock/search'), /Stock provider/);
   assert.equal(logins(), 0);
 });
+
+test('a sign-in nobody approved yet hands over the link, and finishing it makes the next call work', async (t) => {
+  store(null);
+  const keys = api(t, ['fresh']);
+  const link = 'https://example.test/oauth/authorize?state=s1';
+  const real = auth.browserLogin;
+  t.after(() => { auth.browserLogin = real; });
+  const unhandled = [];
+  const onUnhandled = (e) => unhandled.push(e);
+  process.on('unhandledRejection', onUnhandled);
+  t.after(() => process.off('unhandledRejection', onUnhandled));
+  let opened = 0, finish, fail;
+  auth.browserLogin = ({ onUrl }) => { opened++; onUrl?.(link); return new Promise((resolve, reject) => { finish = resolve; fail = reject; }); };
+  const client = new KolboClient({ apiBase });
+  client._loginWaitMs = 30;
+  const call = () => Promise.race([client.get('/v1/models'), new Promise((resolve) => setTimeout(resolve, 1000, 'still hanging'))]);
+  const pending = (e) => e.code === 'LOGIN_PENDING' && e.message.includes(link) && /click Allow, then ask again/.test(e.message);
+  await assert.rejects(call(), pending);
+  await assert.rejects(call(), pending, 'a second call joins the same sign-in');
+  assert.equal(opened, 1);
+  finish('fresh');
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal((await client.get('/v1/models')).ok, true);
+  assert.deepEqual(keys, ['fresh']);
+
+  // Refused after every caller gave up: nothing crashes, and the next call starts over.
+  client.apiKey = null;
+  await assert.rejects(call(), pending);
+  fail(new Error('login denied: access_denied'));
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.deepEqual(unhandled, []);
+  await assert.rejects(call(), pending);
+  assert.equal(opened, 3);
+});

@@ -74,8 +74,9 @@ function donePage(ok) {
  * Run the interactive browser login. Resolves with the kolbo_live_ key.
  * @param {object} opts
  * @param {string} opts.apiBase  e.g. https://api.kolbo.ai/api
+ * @param {(url: string) => void} [opts.onUrl]  gets the sign-in link (it carries no secret)
  */
-async function browserLogin({ apiBase }) {
+async function browserLogin({ apiBase, onUrl }) {
   // The OAuth endpoints live at the host root, not under /api.
   const oauthBase = apiBase.replace(/\/api\/?$/, '');
   let apiHost = 'api.kolbo.ai';
@@ -130,6 +131,7 @@ async function browserLogin({ apiBase }) {
       // an authorize/token request without it ("invalid_target").
       `&resource=${encodeURIComponent(resource)}`;
     openBrowser(authUrl);
+    if (onUrl) onUrl(authUrl);
     process.stderr.write(
       `\n[kolbo] Connect your Kolbo account in the browser. If it didn't open, visit:\n${authUrl}\n\n`
     );
