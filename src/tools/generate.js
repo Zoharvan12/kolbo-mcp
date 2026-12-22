@@ -2312,7 +2312,7 @@ function registerGenerateTools(server, client, options = {}) {
       reference_image_url: z.string().url().optional().describe('Avatar 6 reference-video mode only: optional still of the same animated or illustrated character.'),
       stock_avatar: z.string().max(150).optional().describe('Avatar 6 identity-to-video only: the exact name of a stock presenter look marked lipsync_tool in list_avatar_stock_presenters, for example Abigail Sofa Front.'),
       resolution: z.enum(['1080p', '2k']).optional().describe('Avatar 6 output resolution. Defaults to 1080p.'),
-      aspect_ratio: z.enum(['16:9', '9:16', '1:1', '4:5', '5:4']).optional().describe('Avatar 6 stock presenters only: output framing.'),
+      aspect_ratio: z.enum(['16:9', '9:16', '1:1', '4:5', '5:4']).optional().describe('Avatar 6 stock presenters only, and 16:9 is the only shape they come in here; any other value is made in 16:9. For a vertical or square stock presenter use create_avatar_video (look_source stock): there the chosen look sets the shape.'),
       text_prompt: z.string().optional().describe('Optional text prompt (for performance-capable models). For Sync-3 this is the free-text emotion/acting prompt, e.g. "speaking with excitement, calm and serious". For OmniHuman 2.0 (model "bytedance/omnihuman-2.0", lipsync-image: one photo + 4-300s of audio, native 720p) it directs the scene, gestures and camera, e.g. "she sings on a small stage, slow push-in, hands on the mic".'),
       model: z.string().optional().describe('Model identifier. Use list_models type="lipsync-image" or type="lipsync-video" to see options. Pick a SPECIFIC model — do NOT omit (omitting = Smart Select auto-pick, which we avoid); call list_models for this type and choose the model that best fits the user\'s intent.'),
       bounding_box_target: z.array(z.number()).optional().describe('Optional bounding box [x, y, w, h] for multi-face inputs (Hedra Character3 style). Leave empty for single-face.'),
@@ -2347,6 +2347,13 @@ function registerGenerateTools(server, client, options = {}) {
       const stockMode = /^heygen\/avatar-6\/(?:turbo\/)?identity-to-video$/.test(model || '');
       if (!stockMode) model = await canonicalModelId(client, model, ['lipsync-image', 'lipsync-video']);
       const avatar6Video = /^heygen\/avatar-6\/(?:turbo\/)?ref-video-to-video$/.test(model || '');
+      const askedShape = aspect_ratio;
+      aspect_ratio = await resolveCatalogAspectRatio(client, model, aspect_ratio, ['lipsync-video', 'lipsync-image']);
+      // Hidden from the catalog, so the line above cannot know it: the API takes 16:9 only.
+      if (stockMode && aspect_ratio) aspect_ratio = '16:9';
+      const shapeWarning = stockMode && askedShape !== aspect_ratio
+        ? `Made in 16:9, not ${askedShape}: stock presenters in generate_lipsync come in 16:9 only. Tell the user. A vertical or square presenter is made with create_avatar_video (look_source stock).`
+        : undefined;
       if (stockMode ? (source || !stock_avatar) : !source) throw new Error(stockMode ? 'Choose a stock avatar instead of providing reference media.' : 'source is required (URL or absolute local path to image/video)');
       const seedDubbing = /^seed-audio-1\.5-(dub|translate)$/.test(model || '');
       if (!audio && !seedDubbing) throw new Error('audio is required (URL or absolute local path to audio file)');
@@ -2433,17 +2440,21 @@ function registerGenerateTools(server, client, options = {}) {
 
       if (returnsImmediately()) return submittedResult({
         tool: 'generate_lipsync', kind: 'video', gen: startResponse, client, model,
-        prompt: text_prompt, settings: { mode: 'lipsync' }, ...lipsyncRefs,
+        prompt: text_prompt, settings: { mode: 'lipsync' }, ...lipsyncRefs, warning: shapeWarning,
       });
 
       const poll = await pollOrTimedOut(client, startResponse.generation_id, {
         interval: (startResponse.poll_interval_hint || 8) * 1000,
         timeout: 150000
       });
-      if (poll.timedOut) return poll.timedOut;
+      if (poll.timedOut) {
+        if (shapeWarning) poll.timedOut.content.push({ type: 'text', text: shapeWarning });
+        return poll.timedOut;
+      }
       const result = poll.result;
+      const warning = [shapeWarning, result.result?.warning].filter(Boolean).join(' ');
 
-      return uiCompleted({
+      const out = await uiCompleted({
         tool: 'generate_lipsync', kind: 'video', gen: startResponse, client, model,
         prompt: text_prompt, settings: { mode: 'lipsync' }, ...lipsyncRefs,
         urls: result.result?.urls || [],
@@ -2459,10 +2470,12 @@ function registerGenerateTools(server, client, options = {}) {
         thumbnail_url: result.result?.thumbnail_url || null,
         duration: result.result?.duration || null,
         model: result.result?.model || null,
-        ...(result.result?.warning && { warning: result.result.warning }),
+        ...(warning && { warning }),
         ...(result.result?.subtitles_url && { subtitles_url: result.result.subtitles_url }),
         ...(result.result?.source_subtitles_url && { source_subtitles_url: result.result.source_subtitles_url })
       }, null, 2));
+      if (warning) out.structuredContent.warning = warning;
+      return out;
     }
   );
 
