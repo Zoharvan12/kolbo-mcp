@@ -59,6 +59,15 @@ test('list_models brings the conventions and the saved preferences, in text and 
   assert.equal(r.structuredContent.widget, 'catalog');
 });
 
+test('the Kobi app gets the same context without the pointer to the skill tool', async (t) => {
+  const other = contextOf(await (await connect(t)).call('list_models', { type: 'text_to_img' }));
+  const kobi = contextOf(await (await connect(t, { opts: { autoContext: true, host: 'kobi' } })).call('list_models', { type: 'text_to_img' }));
+  assert.match(other, /read_kolbo_skill/);
+  assert.ok(!kobi.includes('read_kolbo_skill'));
+  assert.equal(kobi, other.split('\n').filter((line) => !line.includes('read_kolbo_skill')).join('\n'));
+  assert.match(kobi, /Always answer in Hebrew/);
+});
+
 test('project_id on list_models adds that project, pinned rules first', async (t) => {
   const { call } = await connect(t);
   const ctx = contextOf(await call('list_models', { type: 'text_to_img', project_id: 'p-acme' }));

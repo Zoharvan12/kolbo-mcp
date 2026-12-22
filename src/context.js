@@ -14,7 +14,9 @@
  *  - generate_* (project_id)   that project's rules, at most once per CALL_REPEAT_MS
  *
  * Opt-in per server (`createServer({ autoContext: true })`): the stdio entrypoint and the hosted
- * connector turn it on. Hosts that embed the tools in Kobi leave it off, Kobi loads its memory itself.
+ * connector turn it on. Kobi web embeds the tools and leaves it off, it loads its memory itself. The
+ * Kobi app runs the stdio entrypoint and keeps it on: with no linked project, these replies are the
+ * only place it gets the user's own rules.
  *
  * It must never break or hold up a tool: every lookup is capped at WAIT_MS, and any failure (no
  * brain on the account, a USD key, a slow API) means the reply goes out without that part.
@@ -30,14 +32,17 @@ const MAX_RULES = 30;
 const MAX_RULE_CHARS = 300;
 const MAX_PROJECT_CHARS = 5000;
 
+const SKILL_POINTER = '- Prompt rules differ per model and workflow: read_kolbo_skill returns the index, then the file that matches.';
 const CONVENTIONS = [
   'How Kolbo prompts work:',
   '- Visual DNA: pass visual_dna_ids AND write each one in the prompt as @Name. Moodboards: #Name.',
   '- References: write @Image1, @Image2, @Video1, @Audio1 in the prompt, by position in the array, and say what each one is for. An untagged reference is ignored but still billed.',
   '- Project: pass the same project_id on every call for that project. Without it the work lands in the default project.',
   '- Follow-ups and batches: pass back the session_id you received, so one task stays in one session.',
-  '- Prompt rules differ per model and workflow: read_kolbo_skill returns the index, then the file that matches.',
+  SKILL_POINTER,
 ].join('\n');
+// The Kobi app loads the same guides itself, as skills.
+const KOBI_CONVENTIONS = CONVENTIONS.replace(`\n${SKILL_POINTER}`, '');
 
 const cache = new Map(); // owner|path -> { at, value }
 const sentOnCall = new Map(); // owner|project -> at
@@ -141,7 +146,7 @@ const CARRIERS = new Set(['list_models', 'list_projects', 'get_project', 'list_s
 const EDITS_BRAIN = /^(add|update|delete|move|restore|save)_brain_|^learn_from_feedback$/;
 
 /** The tool result with the context added, or the result untouched. */
-async function withContext(name, params, client, result) {
+async function withContext(name, params, client, result, host) {
   if (EDITS_BRAIN.test(name)) { forget(client); return result; }
   if (!(CARRIERS.has(name) || name.startsWith('generate_'))) return result;
   if (!client.apiKey || !result || result.isError || !Array.isArray(result.content)) return result;
@@ -149,7 +154,7 @@ async function withContext(name, params, client, result) {
   const late = new Promise((resolve) => { timer = setTimeout(() => resolve([]), WAIT_MS); });
   const found = await Promise.race([blocksFor(name, params, client, result).catch(() => []), late]);
   clearTimeout(timer);
-  const blocks = [...(name === 'list_models' ? [CONVENTIONS] : []), ...found].filter(Boolean);
+  const blocks = [...(name === 'list_models' ? [host === 'kobi' ? KOBI_CONVENTIONS : CONVENTIONS] : []), ...found].filter(Boolean);
   if (!blocks.length) return result;
   const text = `KOLBO CONTEXT (added by Kolbo: saved preferences and conventions for the creative work, separate from the answer above)\n\n${blocks.join('\n\n')}`;
   return {

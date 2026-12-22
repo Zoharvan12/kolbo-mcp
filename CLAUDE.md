@@ -80,7 +80,7 @@ This package is consumed in three ways:
 2. **Kolbo Code CLI** — `kolbo-code/packages/opencode/src/mcp/wire.ts` writes a stdio MCP config that runs `npx -y @kolbo/mcp` on `kolbo auth login`.
 3. **Manual setup** — Claude Desktop / Cursor / vanilla Claude Code users who edit `claude_desktop_config.json` by hand (see README).
 4. **MCP resources** — since v1.52 the skill tree is ALSO synced into this repo's `skill/` dir (by the kolbo-code skill-sync bot) and served as `kolbo://skill/` MCP resources via `src/skillResources.js`. Edit the skill in kolbo-code, NEVER in `skill/` directly (it's a generated mirror). The same bot mirrors every other skill in `kolbo-code/packages/opencode/skills/` into `skills/` (the Kobi Code app skill set, which the app loads from the @kolbo/mcp it serves, so they update with the MCP) and the kolbo skill into `plugins/kolbo/skills/kolbo/`. Never edit `skills/` or `plugins/kolbo/skills/` here either.
-   **Automatic context** (since v1.162): agents rarely read the resources or call `get_project_brain` (2-3% of generation days), so `src/context.js` adds the user's saved rules, the project brain and the prompt conventions to the replies of `list_models`, `get_project`, `list_sessions`, a one-match `list_projects` and `generate_*`. Opt-in with `createServer({ autoContext: true })`: on for stdio and the hosted connector, off where Kobi embeds the tools. It adds a SECOND text block plus `structuredContent.kolbo_context`; never change `content[0]`. `read_kolbo_skill` serves the same skill files as a tool, for hosts whose model cannot open resources.
+   **Automatic context** (since v1.162): agents rarely read the resources or call `get_project_brain` (2-3% of generation days), so `src/context.js` adds the user's saved rules, the project brain and the prompt conventions to the replies of `list_models`, `get_project`, `list_sessions`, a one-match `list_projects` and `generate_*`. Opt-in with `createServer({ autoContext: true })`: on for stdio (the Kobi app included) and the hosted connector, off where Kobi web embeds the tools. It adds a SECOND text block plus `structuredContent.kolbo_context`; never change `content[0]`. `read_kolbo_skill` serves the same skill files as a tool, for hosts whose model cannot open resources.
 
 **When adding, renaming, or changing tool behavior here, you MUST update the skill tree at `kolbo-code/packages/opencode/skills/kolbo/`** — the canonical skill loaded by both the Kolbo Code binary AND the Claude Code plugin. That tree is the only place that teaches the LLM how to route to your tool. As of skill v0.4.0 the tree uses progressive disclosure:
 
@@ -688,6 +688,7 @@ Two-step spend: the first call returns a USD quote and charges nothing; the same
 | `KOLBO_API_KEY` | Yes | — |
 | `KOLBO_API_URL` | No | `https://api.kolbo.ai/api` |
 | `KOLBO_GENERATION_NOTICE` | No | off; `1` = send `{"generation_id":"..."}` as a progress message right after submit (set by Kobi's plugin; Claude Code drops the connection on it) |
+| `KOLBO_HOST` | No | `kobi` = running inside the Kobi app (set by its plugin): sends the short `KOBI_INSTRUCTIONS` block instead of the full one in `src/index.js`. A rule changed in one block must be changed in the other |
 
 ## Security
 

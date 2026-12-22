@@ -97,6 +97,26 @@ const { registerApps, attachToolWidgetMeta } = require('./apps');
 const { attachToolAnnotations } = require('./toolAnnotations');
 
 /**
+ * The instruction block for the Kobi app (KOLBO_HOST=kobi). Kobi's own prompt already covers
+ * uploads, fonts, sign-in, the skill guides, saving rules and starting batches together; the
+ * full block below contradicts it on the last three. This keeps only what Kobi does not say.
+ * When one of these rules changes in the full block, change it here too.
+ */
+const KOBI_INSTRUCTIONS = [
+  'KOLBO CONTEXT: before the first generation call `list_models` with the type you need, plus `project_id` when there is one. Its reply also carries the user\'s saved preferences and the project\'s rules and cast. Apply them to every prompt.',
+  'PROMPT TAGS (they change the output): write every Visual DNA you pass in `visual_dna_ids` in the prompt as `@Name`, and every moodboard as `#Name`. Tag every reference by its position in the array: `@Image1`, `@Image2` (reference_images / source_images), `@Video1`, `@Audio1`, and say what each one is for. An untagged reference is ignored but still billed. Add new references at the end, never in the middle.',
+  'PROJECT: pass the `project_id` selected for this chat on every generate_*, upload_media, chat_send_message and create_doc call; it is never remembered, and without it the work lands in the default "API Generations" project. When the user names another project, find it once with `list_projects` and `search`, then use that id. With no project, omit it and do not ask. A `session_id` is not a project id. Work in the wrong project is moved (`move_session`, `move_media`), never generated again.',
+  'SESSIONS: one part of the plan (cast, locations, a scene) is one session. Pass its `session_id` back on every later call for that part: follow-ups, retries and more items. Leave it out only for a new part or an unrelated task.',
+  'TIMEOUTS: `_timed_out:true` is not a failure, the job is still running or already done. Keep checking with `get_generation_status` (that `generation_id`, `wait=true`), or `get_creative_director_status` for Creative Director. Never run the same generation again after it: the user pays twice.',
+  'MODEL: always pass `model`, unless the user asks for automatic choice. A model the user named, now or earlier, is locked for the task, also when the tool changes (text-to-video to image-to-video); if it has no variant for the job, ask. Otherwise read the summaries in `list_models` and take the cheapest one that covers the task, unless the user wants top quality. [NEW], [RECOMMENDED] and a high price are not reasons. "Named-only" models are used only when the user names them. `chat_send_message` bills per token: use a mid-tier model for ordinary chat.',
+  'IMAGE EDITING: every content change to an existing picture is `generate_image_edit`, with the latest GPT Image or Nano Banana 3 unless the user named a model. `image_tools` is only for upscale, expand, background removal and retouch. To widen a picture and keep it as it is, use its operation "zoom_out"; "reframe" makes a new picture.',
+  'PRESETS: when the user asks for a preset, call `list_presets` with the matching type ("image" or "image_edit") and pass the returned `id` as `preset_id`. Never invent an id or say a preset was used without it.',
+  'DRAFT ("draft", "480 draft", Hebrew "טיוטה") is a tier, not a resolution: pass `draft: true` with the same model. `resolution: "480p"` is a full-price render. Only models whose `supported_resolutions` list "480p-draft" have it; if the model does not, say so.',
+  'VIDEO UPSCALE with specific quality (6K/8K, Pro, 10/12-bit, film restoration): `video_tools` operation "upscale", model "bytedance-upscaler/upscale/video". Pro costs 10x and takes up to 30 s of video. Say the credit cost before Pro or 6K/8K.',
+  'LESSONS: when the user corrects a result in a project, call `learn_from_feedback` with their own words. A standing rule ("always", "never") goes through `propose_rule` instead.',
+].join('\n');
+
+/**
  * Build a fully-configured Kolbo MCP server (all tool groups registered)
  * WITHOUT connecting a transport. This is the reusable core shared by:
  *   - the stdio entrypoint below (npx / Kolbo Code), and
@@ -115,8 +135,10 @@ const { attachToolAnnotations } = require('./toolAnnotations');
  *                                 (accounts without the feature; its routes 404).
  * @param {boolean} [opts.autoContext] Add the user's saved rules, the project brain and the
  *                                 prompt conventions to the replies agents already read
- *                                 (src/context.js). Off by default: Kobi embeds this server
+ *                                 (src/context.js). Off by default: Kobi web embeds this server
  *                                 and loads its own memory.
+ * @param {string} [opts.host]     'kobi' = running inside the Kobi app: the short instruction
+ *                                 block. Anything else gets the full one. stdio reads KOLBO_HOST.
  * @returns {McpServer} a server ready to `.connect(transport)`.
  */
 function createServer(opts = {}) {
@@ -134,7 +156,7 @@ function createServer(opts = {}) {
     // Server-level instructions surfaced to the host model on initialize.
     // The single most common failure mode is project confusion — spell out
     // the project contract here so every client gets it without a skill file.
-    instructions: [
+    instructions: opts.host === 'kobi' ? KOBI_INSTRUCTIONS : [
       // First on purpose: some hosts cut this block (Claude Code ended it inside rule 3b).
       'START HERE, before the first generation in a conversation: (1) If the work belongs to a project, find it with `list_projects` and `search`, and pass its id as `project_id` on every call. (2) Call `list_models` with the type you need, plus `project_id` when there is one. Its reply also carries KOLBO CONTEXT: the user\'s saved preferences, the project\'s rules and cast, and the prompt conventions. Apply them to every prompt and plan. (3) Before writing prompts for a model or workflow, open its guide with `read_kolbo_skill`. (4) When the user corrects a result or says how they want things done in a project, call `learn_from_feedback` with their words.',
       'PERSONAL FONTS: use list_fonts/get_font, upload_font for local stdio, create_font_upload_ticket for remote shell, or font_upload_widget for browser uploads. Never use media upload for fonts. Poll get_font_upload_status until ready, then pass up to three family IDs as font_ids to image creation/editing or image-mode Creative Director. Verify supports_custom_fonts in model discovery. The backend prepares private specimens; never render or attach specimens yourself.',
@@ -184,7 +206,7 @@ function createServer(opts = {}) {
       try {
         const result = await handler(params, extra);
         if (!toolOptions.remote && usd.refusal(result) && await usd.isUsd(client)) return usd.call(args[0], params, client);
-        return opts.autoContext === true ? await withContext(args[0], params, client, result) : result;
+        return opts.autoContext === true ? await withContext(args[0], params, client, result, opts.host) : result;
       } catch (err) {
         if (!toolOptions.remote && usd.refusal(err) && await usd.isUsd(client)) return usd.call(args[0], params, client);
         // Running out of credits is the one refusal with an obvious next step,
@@ -311,7 +333,7 @@ const RENAMED_TOOLS = {
 };
 
 async function main() {
-  const server = createServer({ allowLocalFiles: true, autoContext: true });
+  const server = createServer({ allowLocalFiles: true, autoContext: true, host: process.env.KOLBO_HOST });
 
   // Node kills the process on an unhandled rejection / uncaught exception. In a
   // long-lived stdio server that is not a stack trace the user ever sees — the
