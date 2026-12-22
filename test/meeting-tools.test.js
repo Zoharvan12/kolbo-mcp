@@ -13,6 +13,7 @@ const MEETING_TOOLS = [
   'import_meetings', 'get_meeting_import', 'stop_meeting_import',
   'update_meeting', 'share_meeting', 'unshare_meeting', 'rename_meeting_speakers', 'delete_meeting',
   'get_notes_settings', 'update_notes_settings', 'toggle_calendar_meeting', 'get_meeting_minutes',
+  'get_meeting_storage', 'save_meeting_to_storage', 'list_dropbox_folders',
   'draft_from_meeting',
   'get_booking_page', 'check_booking_handle', 'update_booking_profile', 'update_booking_availability',
   'update_booking_branding', 'list_booking_calendars', 'list_booking_event_types', 'create_booking_event_type',
@@ -65,6 +66,14 @@ test('every meeting tool calls its SDK route with snake_case bodies', async () =
     ['update_notes_settings', { auto_join: 'manual', email_recap: false }, ['put', '/v1/meetings/settings', { auto_join: 'manual', email_recap: false }]],
     ['toggle_calendar_meeting', { event_id: 'ev/1', enabled: false, start: '2026-12-14T09:00:00Z' },
       ['post', '/v1/meetings/upcoming/ev%2F1/toggle', { enabled: false, start: '2026-12-14T09:00:00Z' }]],
+    ['toggle_calendar_meeting', { event_id: 'e1', reminders: true, start: 's' }, ['post', '/v1/meetings/upcoming/e1/toggle', { reminders: true, start: 's' }]],
+    ['update_notes_settings', { reminders: { minutes: [1440, 120] }, sync_dropbox_folder: null }, ['put', '/v1/meetings/settings', { reminders: { minutes: [1440, 120] }, sync_dropbox_folder: null }]],
+    ['update_meeting', { meeting_id: id, save_to_storage: false }, ['patch', `/v1/meetings/${enc}`, { sync: false }]],
+    ['get_meeting_storage', {}, ['get', '/v1/meetings/sync']],
+    ['save_meeting_to_storage', { meeting_id: id }, ['post', `/v1/meetings/${enc}/sync`, {}]],
+    ['save_meeting_to_storage', { past: true }, ['post', '/v1/meetings/sync/past', {}]],
+    ['list_dropbox_folders', {}, ['get', '/v1/meetings/sync/dropbox/folders']],
+    ['list_dropbox_folders', { path: '/A b' }, ['get', '/v1/meetings/sync/dropbox/folders?path=%2FA+b']],
     ['get_meeting_minutes', {}, ['get', '/v1/meetings/minutes']],
     ['draft_from_meeting', { meeting_id: id, kind: 'follow_up_email' }, ['post', `/v1/meetings/${enc}/drafts`, { kind: 'follow_up_email' }]],
   ];
@@ -117,7 +126,11 @@ test('inputs are checked before any request', async () => {
   await assert.rejects(run('rename_meeting_speakers', { meeting_id: 'm1', names: {} }), /speaker/);
   await assert.rejects(run('create_meeting_from_upload', {}), /exactly one of upload_id or media_url/);
   await assert.rejects(run('create_meeting_from_upload', { upload_id: 'u1', media_url: 'https://cdn.kolbo.ai/a.mp4' }), /exactly one/);
+  await assert.rejects(run('toggle_calendar_meeting', { event_id: 'e', start: 's' }), /enabled, reminders/);
+  await assert.rejects(run('save_meeting_to_storage', {}), /either/);
+  await assert.rejects(run('save_meeting_to_storage', { meeting_id: 'm1', past: true }), /either/);
   assert.equal(calls.length, 0);
+  assert.equal(tools.get('update_notes_settings').schema.reminders.safeParse({ minutes: [15, 30, 60, 120] }).success, false);
   assert.equal(tools.get('draft_from_meeting').schema.kind.safeParse('invoice').success, false);
   assert.equal(tools.get('update_notes_settings').schema.bot_name.safeParse('x'.repeat(61)).success, false);
   assert.equal(tools.get('update_notes_settings').schema.auto_join.safeParse('always').success, false);

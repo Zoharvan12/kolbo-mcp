@@ -26,6 +26,8 @@ const LANGUAGE = 'Notes are written in the language the meeting was held in (the
 const SOURCES = ['bot', 'extension', 'phone', 'upload', 'import'];
 const IMPORT_SOURCES = ['fathom', 'fireflies', 'timeless'];
 const DRAFT_KINDS = ['quote', 'creative_directions', 'fixes', 'follow_up_email'];
+/** Same list as kolbo-api services/meetings/reminderTimes.js. */
+const REMINDER_MINUTES = [15, 30, 60, 120, 180, 720, 1440, 2880, 10080];
 const LIVE = new Set(['scheduled', 'joining', 'waiting_room', 'in_call', 'processing']);
 const STATUS_LABEL = {
   scheduled: 'Scheduled', joining: 'Joining', waiting_room: 'Waiting room', in_call: 'Recording',
@@ -116,6 +118,7 @@ const EVENT_TYPE_FIELDS = (creating) => {
     notetaker: opt(z.enum(['follow', 'always', 'never']).describe('follow = the user\'s auto-join setting; always / never for these bookings.')),
     project_id: opt(z.string().max(64).nullable().describe('Project the meetings and notes go to.')),
     prep_brief: opt(z.boolean().describe('Kobi writes a prep brief before each call.')),
+    reminder_minutes: opt(z.array(z.number().int()).max(3).nullable().describe(`When the reminder emails of this event type go out, in minutes before the call: up to 3 of ${REMINDER_MINUTES.join(', ')}. null = the times in the user's settings, [] = none.`)),
     hidden: opt(z.boolean()),
     active: opt(z.boolean()),
     guest_can_cancel: opt(z.boolean()),
@@ -229,7 +232,7 @@ function registerMeetingTools(server, client) {
 
   server.tool(
     'list_upcoming_meetings',
-    `List the user's calendar meetings with a video link in the next 7 days and whether the ${PRODUCT} notetaker will join each one (enabled), with the event_id and start to pass to toggle_calendar_meeting. connected:false means no calendar is connected yet (the user connects Google Calendar in the Kolbo app). ${PRICING}`,
+    `List the user's calendar meetings with a video link in the next 7 days and whether the ${PRODUCT} notetaker will join each one (enabled), whether its guests get reminder emails (reminders: available, on, minutes), with the event_id and start to pass to toggle_calendar_meeting. connected:false means no calendar is connected yet (the user connects Google Calendar in the Kolbo app). ${PRICING}`,
     {},
     async () => text(await call(() => client.get('/v1/meetings/upcoming')))
   );
@@ -339,15 +342,16 @@ function registerMeetingTools(server, client) {
   // ─── editing ────────────────────────────────────────────────
   server.tool(
     'update_meeting',
-    `Rename a ${PRODUCT} meeting or change its project: pass a project_id to link it (also how to accept Kobi's suggested_project), null to unlink it.`,
+    `Rename a ${PRODUCT} meeting, change its project (project_id links it, also how to accept Kobi's suggested_project; null unlinks it), or keep it out of the user's Google Drive / Dropbox (save_to_storage: false).`,
     {
       meeting_id: meetingId,
       title: z.string().min(1).max(200).optional().describe('New title.'),
       project_id: z.string().max(64).nullable().optional().describe('Project id from list_projects to link, or null to unlink.'),
+      save_to_storage: z.boolean().optional().describe('false = never save this meeting to the Drive / Dropbox (a copy already there stays); true = save it again.'),
     },
-    async ({ meeting_id, title, project_id }) => {
-      const body = { ...(title !== undefined ? { title } : {}), ...(project_id !== undefined ? { project_id } : {}) };
-      if (!Object.keys(body).length) throw new Error('Pass title and/or project_id.');
+    async ({ meeting_id, title, project_id, save_to_storage }) => {
+      const body = { ...(title !== undefined ? { title } : {}), ...(project_id !== undefined ? { project_id } : {}), ...(save_to_storage !== undefined ? { sync: save_to_storage } : {}) };
+      if (!Object.keys(body).length) throw new Error('Pass title, project_id or save_to_storage.');
       const r = await call(() => client.patch(`/v1/meetings/${enc(meeting_id)}`, body)) || {};
       return text({ meeting: meetingView(r.meeting || r) });
     }
@@ -395,19 +399,27 @@ function registerMeetingTools(server, client) {
   // ─── settings and minutes ───────────────────────────────────
   server.tool(
     'get_notes_settings',
-    `Read the user's ${PRODUCT} settings: bot_name (the name the notetaker shows in calls), auto_join (all = every calendar meeting with a video link, organizer = only meetings they organize, manual = only when sent), email_recap, drive_sync (a Google Doc per meeting), save_to_memory (Kobi's memory) and suggest_project.`,
+    `Read the user's ${PRODUCT} settings: bot_name (the name the notetaker shows in calls), auto_join (all = every calendar meeting with a video link, organizer = only meetings they organize, manual = only when sent), email_recap, save_to_memory (Kobi's memory), suggest_project, reminders (the emails before a call: minutes, email_me, calendar_meetings), and where meetings are saved: drive_sync, dropbox_sync, sync_include and the picked folders. get_meeting_storage tells how the saving is going.`,
     {},
     async () => text(await call(() => client.get('/v1/meetings/settings')))
   );
 
   server.tool(
     'update_notes_settings',
-    `Change the user's ${PRODUCT} settings; pass only what changes. auto_join decides which calendar meetings the notetaker joins on its own (all, organizer or manual), and every joined meeting uses minutes: ${PRICING} Confirm a change to auto_join with the user.`,
+    `Change the user's ${PRODUCT} settings; pass only what changes. auto_join decides which calendar meetings the notetaker joins on its own (all, organizer or manual), and every joined meeting uses minutes: ${PRICING} Confirm with the user before changing auto_join, and before turning on reminders.calendar_meetings: it emails other people.`,
     {
       bot_name: z.string().min(1).max(60).optional().describe(`Name the notetaker shows in the call (plain text, max 60). Default "${DEFAULT_BOT_NAME}".`),
       auto_join: z.enum(['all', 'organizer', 'manual']).optional().describe('all = every calendar meeting with a video link; organizer = only meetings the user organizes; manual = only when sent with send_notetaker.'),
       email_recap: z.boolean().optional().describe('Email the user a recap after each meeting.'),
-      drive_sync: z.boolean().optional().describe('Save a Google Doc per meeting to the user\'s Google Drive (needs the Drive connection).'),
+      drive_sync: z.boolean().optional().describe('Save every new meeting as a Google Doc in the user\'s Google Drive, in a folder per project (needs the Drive connection, made in the Kolbo app).'),
+      dropbox_sync: z.boolean().optional().describe('Save every new meeting as a Word file in the user\'s Dropbox, in a folder per project (needs the Dropbox connection, made in the Kolbo app).'),
+      sync_dropbox_folder: z.object({ path: z.string().max(1000) }).nullable().optional().describe('Dropbox folder to save into, e.g. {"path": "/Work/Calls"} (list them with list_dropbox_folders; "" = the top). null = a "Kolbo Meetings" folder. The Google Drive folder is picked in the Kolbo app, because Google only opens folders picked there.'),
+      sync_include: z.object({ transcript: z.boolean().optional(), summary: z.boolean().optional(), recording: z.boolean().optional() }).optional().describe('What a saved meeting holds; at least one stays on. Default: the full transcript only.'),
+      reminders: z.object({
+        minutes: z.array(z.number().int()).max(3).optional().describe(`Minutes before the call, up to 3 of ${REMINDER_MINUTES.join(', ')} (1440 = a day). [] = no reminders. Default [1440, 60].`),
+        email_me: z.boolean().optional().describe('The user gets the reminders too (default true).'),
+        calendar_meetings: z.boolean().optional().describe('Also email the guests of other calendar meetings the user organizes that have a video link (default false). Calls booked through the booking page are always reminded.'),
+      }).optional().describe('Email reminders to the guests, and to the user, before a call.'),
       save_to_memory: z.boolean().optional().describe('Save every finished meeting to Kobi\'s memory (and the project brain when a project is linked).'),
       suggest_project: z.boolean().optional().describe('Let Kobi suggest a project for each meeting.'),
     },
@@ -420,13 +432,45 @@ function registerMeetingTools(server, client) {
 
   server.tool(
     'toggle_calendar_meeting',
-    `Turn the ${PRODUCT} notetaker on or off for one upcoming calendar meeting, overriding the auto_join setting for that meeting only. Pass event_id and start exactly as list_upcoming_meetings returns them. ${PRICING}`,
+    `Change one upcoming calendar meeting: whether the ${PRODUCT} notetaker joins it (enabled), overriding auto_join, and whether its guests get reminder emails (reminders). Pass event_id and start exactly as list_upcoming_meetings returns them, and at least one of the two. Turning reminders on emails the guests, so confirm it with the user. ${PRICING}`,
     {
       event_id: z.string().min(1).max(1024).describe('event_id from list_upcoming_meetings.'),
-      enabled: z.boolean().describe('true = the notetaker joins this meeting, false = it skips it.'),
+      enabled: z.boolean().optional().describe('true = the notetaker joins this meeting, false = it skips it.'),
+      reminders: z.boolean().optional().describe('true = email its guests before the meeting at the times in the settings, false = do not. Only for a meeting whose reminders.available is true.'),
       start: z.string().min(1).max(40).describe('The event start (ISO 8601) from list_upcoming_meetings.'),
     },
-    async ({ event_id, enabled, start }) => text(await call(() => client.post(`/v1/meetings/upcoming/${enc(event_id)}/toggle`, { enabled, start })))
+    async ({ event_id, enabled, reminders, start }) => {
+      if (enabled === undefined && reminders === undefined) throw new Error('Pass enabled, reminders or both.');
+      return text(await call(() => client.post(`/v1/meetings/upcoming/${enc(event_id)}/toggle`, { ...(enabled === undefined ? {} : { enabled }), ...(reminders === undefined ? {} : { reminders }), start })));
+    }
+  );
+
+  // ─── saving to the user's own Google Drive / Dropbox ─────────
+  server.tool(
+    'get_meeting_storage',
+    `Where the user's ${PRODUCT} meetings are saved: for drive and dropbox whether it is connected and on, the folder, how many are saved, pending, failed or not saved yet (past), and a problem only the user can fix (reconnect, storage full, folder gone). Turn a place on with update_notes_settings.`,
+    {},
+    async () => text(await call(() => client.get('/v1/meetings/sync')))
+  );
+
+  server.tool(
+    'save_meeting_to_storage',
+    `Save finished ${PRODUCT} meetings to the Google Drive and / or Dropbox that is switched on: pass meeting_id for one meeting (this also brings back a file the user deleted), or past: true for every finished meeting that is not saved yet (can be hundreds of files, so confirm with the user). Runs in the background; follow it with get_meeting_storage.`,
+    {
+      meeting_id: z.string().min(1).max(64).optional().describe('One meeting.'),
+      past: z.literal(true).optional().describe('Every finished meeting that is not saved yet.'),
+    },
+    async ({ meeting_id, past }) => {
+      if (!meeting_id === !past) throw new Error('Pass either meeting_id or past: true.');
+      return text(await call(() => client.post(past ? '/v1/meetings/sync/past' : `/v1/meetings/${enc(meeting_id)}/sync`, {})));
+    }
+  );
+
+  server.tool(
+    'list_dropbox_folders',
+    `List the folders inside one folder of the user's connected Dropbox, to pick where ${PRODUCT} saves meetings (update_notes_settings sync_dropbox_folder).`,
+    { path: z.string().max(1000).optional().describe('The folder to look in, e.g. "/Work". Omit for the top.') },
+    async ({ path }) => text(await call(() => client.get(`/v1/meetings/sync/dropbox/folders${query({ path })}`)))
   );
 
   server.tool(
