@@ -1100,9 +1100,19 @@ function preferOwnedUrls(urls) {
   return ours.length ? ours : (list.length ? list : urls);
 }
 
+// A clip some browsers cannot decode has an H.264 copy at the same index of the API's
+// playback_urls. Returns that list for the urls that were kept, or undefined when none has one.
+function playbackFor(kept, urls, copies) {
+  if (!Array.isArray(copies) || !Array.isArray(kept)) return undefined;
+  const list = kept.map((url) => copies[(urls || []).indexOf(url)] || null);
+  return list.some(Boolean) ? list : undefined;
+}
+
 async function uiCompleted(p, textPayload, extraContent) {
   const chip = await modelChipFields(p.client, p.model, p.settings && p.settings.mode);
   const settings = p.settings ? await decorateSettings(p.client, p.settings) : undefined;
+  const urls = preferOwnedUrls(p.urls);
+  const playback = playbackFor(urls, p.urls, p.playback_urls);
   const structured = {
     phase: 'completed',
     widget: 'generation',
@@ -1123,7 +1133,9 @@ async function uiCompleted(p, textPayload, extraContent) {
         : {}),
     moodboards: await resolveMoodboards(p.client, moodboardIds(settings)),
     ...mediaRefs(p),
-    urls: preferOwnedUrls(p.urls),
+    urls,
+    // Omitted when no clip has a copy: a live card merges this payload over its own.
+    ...(playback ? { playback_urls: playback } : {}),
     thumbnail_url: p.thumbnail_url,
     title: p.title,
     duration: p.duration,
@@ -1407,6 +1419,7 @@ module.exports = {
   uiGenerating,
   asyncGenerating,
   uiCompleted,
+  playbackFor,
   insufficientCreditsResult,
   appsEnabled,
 };

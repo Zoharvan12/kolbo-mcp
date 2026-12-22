@@ -6,7 +6,7 @@
 const { z } = require('zod');
 const FormData = require('form-data');
 const { pollUntilDone, waitWindowMs, failureReason } = require('../polling');
-const { resolveToBuffer, pollOrTimedOut, INLINE_WAIT_MS, creditFields, projectIdField, sessionIdField, inlineImageBlocks, linkFields, uiGenerating, asyncGenerating, uiCompleted, appsEnabled } = require('./_shared');
+const { resolveToBuffer, pollOrTimedOut, INLINE_WAIT_MS, creditFields, projectIdField, sessionIdField, inlineImageBlocks, linkFields, uiGenerating, asyncGenerating, uiCompleted, playbackFor, appsEnabled } = require('./_shared');
 const { ownedUrl } = require('./owned-url');
 const { UI, uiResult, canonicalModelId, assertModelSupportsType, modelInfo, voiceInfo, resolveCatalogAspectRatio } = require('../apps');
 const { modelTypeForEditOperation, assertExecutableEditModel } = require('./editModelCatalog');
@@ -138,6 +138,7 @@ async function pollBatch(client, batch, { interval, timeout }, toolName, submitt
       title: g.prompt,
       url: Array.isArray(g.urls) ? g.urls[0] : undefined,
       urls: Array.isArray(g.urls) ? g.urls : undefined,
+      playback_urls: playbackFor(g.urls, g.urls, g.playback_urls),
       credits_used: g.credits_used,
     })),
   }, text);
@@ -1760,6 +1761,7 @@ function registerGenerateTools(server, client, options = {}) {
           // failed generation surfaced as a bare "failed" with no way to act on it.
           error: single.state === 'failed' ? single.error : undefined,
           urls: done ? urls : undefined,
+          playback_urls: done ? playbackFor(urls, res.urls, res.playback_urls) : undefined,
           thumbnail_url: res.thumbnail_url,
           // Music: the real song title and per-track covers. Without these the
           // finished card fell back to the tool label ("Generations — Track 1")
@@ -1803,6 +1805,7 @@ function registerGenerateTools(server, client, options = {}) {
             error: single.state === 'failed' ? single.error : undefined,
             title: res.prompt_used || res.prompt || undefined,
             url: Array.isArray(res.urls) ? res.urls[0] : undefined,
+            playback_urls: playbackFor(res.urls, res.urls, res.playback_urls),
           }],
         }, singleText, extraContent);
       }
@@ -1875,6 +1878,7 @@ function registerGenerateTools(server, client, options = {}) {
             // A live batch card reads these from structuredContent (its only
             // view of this response) to fill each cell and repaint its chips.
             urls: Array.isArray(res.urls) ? res.urls : undefined,
+            playback_urls: playbackFor(res.urls, res.urls, res.playback_urls),
             credits_used: creditFields(r).credits_used,
             model: res.model, model_name: res.model_name, model_icon: res.model_icon,
             reference_images: res.reference_images,
@@ -2129,6 +2133,7 @@ function registerGenerateTools(server, client, options = {}) {
         reference_videos: urlsOf('video'),
         reference_audio: urlsOf('audio'),
         urls: result.result?.urls || [],
+        playback_urls: result.result?.playback_urls,
         thumbnail_url: result.result?.thumbnail_url || null,
         duration: result.result?.duration || null,
         credits_used: creditFields(result).credits_used,
@@ -2136,6 +2141,7 @@ function registerGenerateTools(server, client, options = {}) {
         ...creditFields(result),
         session_id: startResponse.session_id,
         urls: result.result?.urls || [],
+        playback_urls: result.result?.playback_urls,
         thumbnail_url: result.result?.thumbnail_url || null,
         duration: result.result?.duration || null,
         model: result.result?.model || null
@@ -2228,6 +2234,7 @@ function registerGenerateTools(server, client, options = {}) {
         settings: videoSettings({ duration, resolution, draft, aspect_ratio, enhance_prompt, visual_dna_ids }),
         reference_images: [firstSource, lastSource].filter(isUrlSource),
         urls: result.result?.urls || [],
+        playback_urls: result.result?.playback_urls,
         thumbnail_url: result.result?.thumbnail_url || null,
         duration: result.result?.duration || null,
         credits_used: creditFields(result).credits_used,
@@ -2235,6 +2242,7 @@ function registerGenerateTools(server, client, options = {}) {
         ...creditFields(result),
         session_id: startResponse.session_id,
         urls: result.result?.urls || [],
+        playback_urls: result.result?.playback_urls,
         thumbnail_url: result.result?.thumbnail_url || null,
         duration: result.result?.duration || null,
         model: result.result?.model || null
@@ -2387,6 +2395,7 @@ function registerGenerateTools(server, client, options = {}) {
         tool: 'generate_lipsync', kind: 'video', gen: startResponse, client, model,
         prompt: text_prompt, settings: { mode: 'lipsync' }, ...lipsyncRefs,
         urls: result.result?.urls || [],
+        playback_urls: result.result?.playback_urls,
         thumbnail_url: result.result?.thumbnail_url || null,
         duration: result.result?.duration || null,
         credits_used: creditFields(result).credits_used,
@@ -2394,6 +2403,7 @@ function registerGenerateTools(server, client, options = {}) {
         ...creditFields(result),
         session_id: startResponse.session_id,
         urls: result.result?.urls || [],
+        playback_urls: result.result?.playback_urls,
         thumbnail_url: result.result?.thumbnail_url || null,
         duration: result.result?.duration || null,
         model: result.result?.model || null,
@@ -2542,6 +2552,7 @@ function registerGenerateTools(server, client, options = {}) {
           ...(reference_videos || [])
         ],
         urls: result.result?.urls || [],
+        playback_urls: result.result?.playback_urls,
         thumbnail_url: result.result?.thumbnail_url || null,
         duration: result.result?.duration || null,
         credits_used: creditFields(result).credits_used,
@@ -2549,6 +2560,7 @@ function registerGenerateTools(server, client, options = {}) {
         ...creditFields(result),
         session_id: startResponse.session_id,
         urls: result.result?.urls || [],
+        playback_urls: result.result?.playback_urls,
         thumbnail_url: result.result?.thumbnail_url || null,
         duration: result.result?.duration || null,
         model: result.result?.model || null
@@ -3323,12 +3335,14 @@ function registerGenerateTools(server, client, options = {}) {
         settings: cardSettings,
         ...editRefs,
         urls: result.result?.urls || [],
+        playback_urls: result.result?.playback_urls,
         duration: result.result?.duration || null,
         credits_used: creditFields(result).credits_used,
       }, JSON.stringify({
         ...creditFields(result),
         session_id: gen.session_id,
         urls: result.result?.urls || [],
+        playback_urls: result.result?.playback_urls,
         download_url: result.result?.download_url || null,
         edit_type: result.result?.edit_type || null,
         duration: result.result?.duration || null,

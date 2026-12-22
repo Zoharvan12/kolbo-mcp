@@ -6,7 +6,8 @@ const { registerGenerateTools } = require('../src/tools/generate');
 
 const SCRIPT = widgetHtml(UI.generation).split('<script>').slice(2).map((s) => s.split('</script>')[0]).join('\n');
 const wire = (v) => JSON.parse(JSON.stringify(v)); // what survives the trip to the host
-const flush = async () => { for (let i = 0; i < 40; i++) await new Promise((r) => setImmediate(r)); };
+let pending = 0; // tool calls a card has made and not been answered yet
+const flush = async () => { for (let i = 0; i < 40 || (pending && i < 2000); i++) await new Promise((r) => setImmediate(r)); };
 
 // api: { 'GET /v1/x': body | (path, body, nth) => body }, matched exactly, then by /regex/.
 function fakeApi(api) {
@@ -42,7 +43,7 @@ function node(cells) {
     addEventListener(t, f) { (n.on[t] = n.on[t] || []).push(f); }, removeEventListener() {},
     focus() {}, pause() {}, load() {}, play() { n.played++; return Promise.resolve(); },
     querySelector: (sel) => (cells && /^\[data-cell=/.test(sel) ? (cells[sel] = cells[sel] || node()) : null),
-    querySelectorAll: () => [], appendChild: (c) => c, parentNode: { insertBefore: (c) => c, removeChild: (c) => c }, nextSibling: null,
+    querySelectorAll: () => [], appendChild: (c) => c, parentNode: { insertBefore: (c) => c, removeChild: (c) => c, querySelector: () => null }, nextSibling: null,
   };
   return n;
 }
@@ -54,7 +55,7 @@ function mount({ call = async () => ({}), storage = new Map() } = {}) {
   let now = 1e12, onResult, onInput, seq = 0;
   const document = {
     documentElement: node(), body: node(), head: node(), createElement: () => node(), addEventListener() {},
-    getElementById: (id) => ids[id] || (ids[id] = node(id === 'stage' ? cells : undefined)), querySelector: () => node(), querySelectorAll: () => [],
+    getElementById: (id) => ids[id] || (ids[id] = Object.assign(node(id === 'stage' ? cells : undefined), { id })), querySelector: () => node(), querySelectorAll: () => [],
   };
   const localStorage = {
     get length() { return storage.size; }, key: (i) => [...storage.keys()][i] ?? null,
@@ -65,7 +66,7 @@ function mount({ call = async () => ({}), storage = new Map() } = {}) {
     MutationObserver, localStorage,
     kolbo: {
       ready: (f) => f(null), onToolResult(f) { onResult = f; }, onToolInput(f) { onInput = f; }, onThemeChange() {}, notifySize() {},
-      callTool: (name, args) => { log.calls.push({ at: now, name, args }); return Promise.resolve(call(name, args)).then(wire); },
+      callTool: (name, args) => { log.calls.push({ at: now, name, args }); pending++; return Promise.resolve(call(name, args)).then(wire).finally(() => { pending--; }); },
       sendMessage: (t) => log.messages.push(t), updateModelContext: (t) => log.contexts.push(t), openLink: (u) => log.links.push(u),
       insertText: () => Promise.resolve(), copyText: () => Promise.resolve(), requestDisplayMode: () => Promise.resolve({}),
     },

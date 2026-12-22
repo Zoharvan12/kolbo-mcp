@@ -760,6 +760,7 @@ function itemsToGens(items) {
       generation_id: it.id, state: it.state, error: it.error, credits_used: it.credits_used,
       result: {
         urls: Array.isArray(it.urls) ? it.urls : (it.url ? [it.url] : []),
+        playback_urls: it.playback_urls,
         model: it.model, model_name: it.model_name, model_icon: it.model_icon,
         reference_images: it.reference_images
       }
@@ -1129,7 +1130,9 @@ function handleBatchStatus(sc, st) {
       scene_number: cellIndex(g, i) + 1,
       title: capAt(sc, cellIndex(g, i)),
       image_urls: sc.kind === 'video' ? [] : urls,
-      video_urls: sc.kind === 'video' ? urls : []
+      video_urls: sc.kind === 'video' ? urls : [],
+      playback_urls: r.playback_urls,
+      generation_id: g.generation_id
     });
   });
   var stopped = ended.filter(function (x) { return x.state === 'cancelled'; }).length;
@@ -1186,8 +1189,9 @@ function fillBatchCell(sc, i, g) {
   // the user is meant to watch, and without it the tile was a muted poster with
   // no way to play, seek or unmute until the whole batch finished and repainted.
   cell.innerHTML = (g.state !== 'completed' ? endedTileHTML(g.state, g.error) : sc.kind === 'video'
-    ? '<video class="k-cell-fill" src="' + esc(playableAt(r, r.urls || [], 0)) + '"' + (r.thumbnail_url ? ' poster="' + esc(r.thumbnail_url) + '"' : '') + ' controls playsinline preload="metadata"></video>'
+    ? '<video class="k-cell-fill"' + playSrc(playableAt(r, r.urls || [], 0), u) + (r.thumbnail_url ? ' poster="' + esc(r.thumbnail_url) + '"' : '') + ' controls playsinline preload="metadata"></video>'
     : '<img class="k-cell-fill" src="' + esc(u) + '" alt="">') + cap;
+  keepMasters();
   window.kolbo.notifySize();
 }
 
@@ -1272,6 +1276,44 @@ function playableAt(src, urls, i) {
   var proxies = (src && src.playback_urls) || [];
   return proxies[i] || (urls || [])[i];
 }
+// src plus, when that is only the copy, the master the lightbox must download.
+function playSrc(play, master) {
+  return ' src="' + esc(play) + '"' + (master && play !== master ? ' data-master="' + esc(master) + '"' : '');
+}
+// The shared player (html.js, added by an observer) builds each tile's expand button from
+// the video's src; hand it the master, once it is there.
+function keepMasters() {
+  setTimeout(function () {
+    Array.prototype.forEach.call(el('stage').querySelectorAll('video[data-master]'), function (v) {
+      var exp = v.parentNode.querySelector('.k-vexp');
+      if (exp) exp.setAttribute('data-peek-dl', v.getAttribute('data-master'));
+    });
+  }, 0);
+}
+// The copy is made AFTER a generation completes, so a card that finished first does not
+// have it. When the master turns out not to play here (html.js marks it), look once more:
+// play the copy if there is one by now, else leave the "cannot play" note.
+function playCopyWhenNeeded(v, gid, master, i, keep) {
+  if (!v || !gid || !window.MutationObserver) return;
+  var watch = new MutationObserver(function () {
+    if (!v.getAttribute('data-unplayable')) return;
+    watch.disconnect();
+    window.kolbo.callTool('get_generation_status', { generation_id: gid, wait: false }).then(function (res) {
+      var copies = (structured(res) || {}).playback_urls;
+      if (!copies || !copies[i]) return;
+      keep(copies);
+      cacheDone(state);
+      var box = v.parentNode, note = box && box.querySelector('.k-vnote');
+      if (note) box.removeChild(note);
+      v.removeAttribute('data-unplayable');
+      v.setAttribute('src', copies[i]);
+      var exp = v.id === 'main-video' ? el('pl-expand') : box && box.querySelector('.k-vexp');
+      if (exp) { exp.setAttribute('data-peek', copies[i]); exp.setAttribute('data-peek-dl', master); }
+      window.kolbo.notifySize();
+    }).catch(function () {});
+  });
+  watch.observe(v, { attributes: true, attributeFilter: ['data-unplayable'] });
+}
 
 function renderVideo(sc, urls) {
   // preload="none" behind a poster: the card shows the still until the user
@@ -1279,8 +1321,9 @@ function renderVideo(sc, urls) {
   // PLAY the proxy when there is one; the download button below keeps urls[0] (master).
   // No native controls: the host iframe cannot honour them (fullscreen is dead) and
   // they cannot be styled. The bar below is ours: thick track, a clear playhead.
-  var src = playableAt(sc, urls, 0);
-  el('stage').innerHTML = '<div class="k-viewer"><video id="main-video" src="' + esc(src) + '"' +
+  var at = Math.max(0, (sc.urls || []).indexOf(urls[0]));
+  var src = playableAt(sc, sc.urls || urls, at);
+  el('stage').innerHTML = '<div class="k-viewer"><video id="main-video"' + playSrc(src, urls[0]) +
     (sc.thumbnail_url ? ' poster="' + esc(sc.thumbnail_url) + '" preload="none"' : ' preload="metadata"') + ' playsinline></video>' +
     dlBtnHTML(urls[0]) + '</div>' +
     '<div class="k-player" id="player">' +
@@ -1289,10 +1332,11 @@ function renderVideo(sc, urls) {
     '<div class="k-track-fill" id="pl-fill"></div><div class="k-track-head" id="pl-head"></div></div>' +
     '<span class="k-ptime" id="pl-time">0:00 / 0:00</span>' +
     '<button type="button" class="k-pbtn" id="pl-mute" aria-label="Mute">' + ICONS.sound + '</button>' +
-    '<button type="button" class="k-pbtn" id="pl-expand" aria-label="Expand video"' + peekAttrs(src, 'video', sc.title || '') + '>' + ICONS.expand + '</button>' +
+    '<button type="button" class="k-pbtn" id="pl-expand" aria-label="Expand video"' + peekAttrs(src, 'video', sc.title || '') + ' data-peek-dl="' + esc(urls[0]) + '">' + ICONS.expand + '</button>' +
     '</div>';
   wireDlButtons(el('stage'));
   wirePlayer(el('main-video'));
+  if (src === urls[0]) playCopyWhenNeeded(el('main-video'), sc.generation_id || (sc.items && sc.items[0] && sc.items[0].id), urls[0], at, function (copies) { sc.playback_urls = copies; });
 }
 function fmtClock(t) {
   t = isFinite(t) ? Math.max(0, Math.floor(t)) : 0;
@@ -1482,7 +1526,7 @@ function sceneItems(sc) {
       ? (scene.title || 'Prompt ' + scene.scene_number)
       : 'Scene ' + scene.scene_number + (scene.title ? ' — ' + scene.title : '');
     (scene.image_urls || []).forEach(function (u) { items.push({ url: u, type: 'image', label: label, n: scene.scene_number }); });
-    (scene.video_urls || []).forEach(function (u) { items.push({ url: u, type: 'video', label: label, n: scene.scene_number }); });
+    (scene.video_urls || []).forEach(function (u, i) { items.push({ url: u, play: playableAt(scene, scene.video_urls, i), at: i, scene: scene, type: 'video', label: label, n: scene.scene_number }); });
   });
   return items;
 }
@@ -1506,10 +1550,15 @@ function renderBatchGrid(sc) {
       return '<div class="k-skel done ' + shape + '" data-focus="' + i + '"' +
         (it.label ? ' title="' + esc(it.label) + '"' : '') + '>' +
         (it.type === 'video'
-          ? '<video class="k-cell-fill" src="' + esc(it.url) + '" controls playsinline preload="metadata"></video>'
+          ? '<video class="k-cell-fill"' + playSrc(it.play, it.url) + ' controls playsinline preload="metadata"></video>'
           : '<img class="k-cell-fill k-peek-hit" src="' + esc(it.url) + '" alt="" loading="lazy"' + peekAttrs(it.url, 'image', it.label) + '>') +
         cap + dlBtnHTML(it.url) + '</div>';
     }).join('') + '</div>';
+  keepMasters();
+  items.forEach(function (it, i) {
+    if (it.type !== 'video' || it.play !== it.url) return;
+    playCopyWhenNeeded(el('stage').querySelector('[data-focus="' + i + '"] video'), it.scene.generation_id, it.url, it.at, function (copies) { it.scene.playback_urls = copies; });
+  });
   wireDlButtons(el('stage'));
   renderActions(sc);
   window.kolbo.notifySize();
@@ -1542,7 +1591,7 @@ function renderStatusGrid(sc) {
         return '<div class="k-skel done ' + shape + '" data-focus="' + i + '"' +
           (it.title ? ' title="' + esc(it.title) + '"' : '') + '>' +
           (it.kind === 'video'
-            ? '<video class="k-cell-fill" src="' + esc(it.url) + '" controls playsinline preload="metadata"></video>'
+            ? '<video class="k-cell-fill"' + playSrc(playableAt(it, [it.url], 0), it.url) + ' controls playsinline preload="metadata"></video>'
             : it.kind === 'audio'
               ? '<div class="k-cell-fill" style="display:flex;align-items:center;justify-content:center">' + ICONS.sound + '</div>'
               : '<img class="k-cell-fill k-peek-hit" src="' + esc(it.url) + '" alt="" loading="lazy"' + peekAttrs(it.url, 'image', it.title) + '>') +
@@ -1553,6 +1602,7 @@ function renderStatusGrid(sc) {
       }
       return '<div class="k-skel square"><span class="k-gen-badge"><span class="k-spin"></span>' + esc(it.state || 'processing') + '</span>' + cap + '</div>';
     }).join('') + '</div>';
+  keepMasters();
   wireDlButtons(el('stage'));
   renderActions(sc);
   window.kolbo.notifySize();
