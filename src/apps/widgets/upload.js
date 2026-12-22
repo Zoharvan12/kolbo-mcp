@@ -169,6 +169,11 @@ function boot(sc) {
     el('accept-hint').textContent = kinds.join(' · ') + (maxN === 1 ? ' — one file' : ' — up to ' + maxN + ' files');
   }
   if (expired()) return showExpired();
+  startActions();
+}
+
+function startActions() {
+  var mobile = isMobileHost();
   // Always offer the external path — desktop users may be inside a host that
   // also sandboxes file inputs; mobile uses it as the primary CTA.
   el('actions').style.display = '';
@@ -264,7 +269,8 @@ function addFiles(list) {
   var maxFiles = state.max_files || 20;
   var skipped = 0;
   for (var i = 0; i < list.length; i++) {
-    if (items.length >= maxFiles) { skipped++; continue; }
+    // A rejected file never uploads, so it must not take a slot.
+    if (items.filter(function (x) { return !x.fatal; }).length >= maxFiles) { skipped++; continue; }
     var f = list[i];
     var kind = classify(f);
     var it = { file: f, kind: kind, status: 'queued', pct: 0, url: null, err: null, id: nextItemId++, thumb: null };
@@ -383,6 +389,9 @@ function rowHtml(it) {
   else if (it.status === 'uploading') right = '<span style="color:var(--text-muted)">' + it.pct + '%</span>';
   else if (it.status === 'done') right = '<span style="color:#4ade80">' + ICONS.check + ' uploaded</span>';
   else right = '<span class="k-error" style="padding:0;border:0;background:none">' + ICONS.x + ' ' + esc(it.err || 'failed') + '</span>' + (it.fatal ? '' : ' <a href="#" data-retry="' + it.id + '" style="font-size:11px">retry</a>');
+  // On its way or done: nothing to take back here.
+  var remove = it.status === 'queued' || it.status === 'error'
+    ? '<button type="button" class="k-btn icon ghost" data-remove="' + it.id + '" aria-label="Remove ' + esc(filenameFor(it)) + '" title="Remove">' + ICONS.x + '</button>' : '';
   var bar = it.status === 'uploading'
     ? '<div style="height:3px;border-radius:2px;background:var(--surface);margin-top:5px;overflow:hidden"><div id="bar-' + it.id + '" style="height:100%;width:' + it.pct + '%;background:var(--accent,#7c6cff);transition:width .2s"></div></div>'
     : '';
@@ -390,11 +399,11 @@ function rowHtml(it) {
     ? '<img data-thumb="' + it.id + '" src="' + it.thumb + '" alt="" style="width:34px;height:34px;object-fit:cover;border-radius:7px;flex:none;border:1px solid var(--border);background:var(--surface)">'
     : '<span style="width:34px;height:34px;display:inline-flex;align-items:center;justify-content:center;border-radius:7px;background:var(--surface);border:1px solid var(--border);color:var(--text-muted)">' + icon + '</span>';
   return '<div id="row-' + it.id + '" style="padding:8px 10px;border:1px solid var(--border);border-radius:10px;margin-bottom:6px;background:var(--surface)">' +
-    '<div style="display:flex;align-items:center;gap:8px;font-size:12.5px">' +
+    '<div style="display:flex;align-items:center;gap:8px;min-height:36px;font-size:12.5px">' +
     left +
     '<span style="flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="' + esc(filenameFor(it)) + '">' + esc(filenameFor(it)) + '</span>' +
     '<span style="color:var(--text-muted);font-size:11px">' + fmtSize(it.file.size) + '</span>' +
-    '<span id="status-' + it.id + '" style="font-size:11.5px">' + right + '</span>' +
+    '<span id="status-' + it.id + '" style="font-size:11.5px">' + right + '</span>' + remove +
     '</div>' + bar + '</div>';
 }
 
@@ -427,6 +436,13 @@ function render() {
       }
       render();
       pump();
+    };
+  });
+  Array.prototype.forEach.call(el('rows').querySelectorAll('[data-remove]'), function (b) {
+    b.onclick = function () {
+      var id = Number(b.getAttribute('data-remove'));
+      items = items.filter(function (i) { return i.id !== id; });
+      render();
     };
   });
   var done = items.filter(function (i) { return i.status === 'done'; });
@@ -487,7 +503,9 @@ function render() {
     };
     el('btn-external').onclick = function (e) { e.preventDefault(); openExternalUploader(); };
   } else if (!items.length) {
-    // keep boot() actions (external / inline)
+    // Every row was removed: back to the first screen.
+    if (expired()) el('actions').innerHTML = '';
+    else startActions();
   } else if (done.length && !busy) {
     el('actions').innerHTML = handoverNote;
   } else {

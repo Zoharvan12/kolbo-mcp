@@ -151,3 +151,32 @@ test('a file the card rejected cannot be pushed through with retry', () => {
   assert.equal(card.$$('[data-retry]').length, 1, 'a failed upload can still be retried');
   assert.equal(card.xhrs.length, 1);
 });
+
+test('a wrong file does not use up the only slot, and rows can be removed', async () => {
+  const card = open({ max_files: 1, kinds: ['document'] });
+  card.drop([file('photo.png')]);
+  assert.match(card.text('rows'), /Unsupported file type/);
+  card.drop([file('brief.pdf')]);
+  assert.deepEqual(card.xhrs.map((x) => x.name), ['brief.pdf']);
+  assert.equal(card.$$('[data-remove]').length, 1, 'a file on its way has no remove button');
+  await card.click('[data-remove]');
+  card.xhrs[0].ok();
+  assert.equal(card.text('rows'), 'brief.pdf 1KB uploaded');
+  assert.equal(card.text('count-chip'), '1/1 uploaded');
+});
+
+test('removing a waiting file frees its slot, and removing the last row brings the first screen back', async () => {
+  const card = open({ max_files: 3 });
+  card.drop(pngs(3));
+  assert.equal(card.$('[data-remove]').getAttribute('aria-label'), 'Remove p3.png');
+  await card.click('[data-remove]');
+  card.drop([file('late.png')]);
+  finishAll(card);
+  assert.deepEqual(card.xhrs.map((x) => x.name), ['p1.png', 'p2.png', 'late.png']);
+
+  const empty = open();
+  empty.drop([file('virus.exe')]);
+  await empty.click('[data-remove]');
+  assert.equal(empty.text('rows'), '');
+  assert.equal(empty.text('actions'), 'Open full-screen uploader');
+});
