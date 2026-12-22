@@ -779,26 +779,36 @@ var DONE_KEEP = 40;
 function doneKey(sc) {
   var ids = sc && sc.generation_ids;
   var id = (sc && sc.generation_id) || (ids && ids[0]);
-  return id ? DONE_PREFIX + id + (ids && ids.length > 1 ? ':' + ids.length : '') : '';
+  return id ? DONE_PREFIX + (ids && ids.length > 1 ? ids.join(',') : id) : '';
 }
-function cacheDone(done) {
+function cacheDone(done) { remember(DONE_PREFIX, DONE_KEEP, doneKey(done), { t: Date.now(), d: done }); }
+// Stores a row and drops the oldest of its kind. False when this app keeps nothing.
+function remember(prefix, keep, key, row) {
   try {
-    var key = doneKey(done);
-    var raw = key && JSON.stringify({ t: Date.now(), d: done });
-    if (!raw || raw.length > 200000) return;
+    var raw = key && JSON.stringify(row);
+    if (!raw || raw.length > 200000) return false;
     localStorage.setItem(key, raw);
     var rows = [];
     for (var i = 0; i < localStorage.length; i++) {
       var k = localStorage.key(i);
-      if (k && k.indexOf(DONE_PREFIX) === 0) {
+      if (k && k.indexOf(prefix) === 0) {
         var t = 0;
         try { t = JSON.parse(localStorage.getItem(k)).t || 0; } catch (e) {}
         rows.push({ k: k, t: t });
       }
     }
     rows.sort(function (x, y) { return y.t - x.t; });
-    rows.slice(DONE_KEEP).forEach(function (r) { localStorage.removeItem(r.k); });
-  } catch (e) {}
+    rows.slice(keep).forEach(function (r) { localStorage.removeItem(r.k); });
+    return true;
+  } catch (e) { return false; }
+}
+// The assistant hears about a failure once, not again each time the chat is opened. Where
+// nothing can be stored, only a card that saw the job run may tell it.
+var TOLD_PREFIX = 'kolbo:told:';
+function tellFailure(sc, text) {
+  var key = doneKey(sc).replace(DONE_PREFIX, TOLD_PREFIX);
+  try { if (localStorage.getItem(key)) return; } catch (e) {}
+  if (remember(TOLD_PREFIX, 200, key, { t: Date.now() }) || sawRunning) tellModel(text);
 }
 function cachedDone(sc) {
   try {
@@ -809,8 +819,21 @@ function cachedDone(sc) {
     // Older cards stored a Creative Director batch as finished on its first check.
     // No media and no final items is not a finished result: keep polling.
     var settled = d.items && d.items.length && d.items.every(function (it) { return isTerminal(it.state); });
-    return (d.urls && d.urls.length) || (d.scenes && d.scenes.length) || settled ? d : null;
+    return (d.urls && d.urls.length) || (d.scenes && d.scenes.length) || (d.ended && d.ended.length) || settled ? d : null;
   } catch (e) { return null; }
+}
+// Another card about the same job may have stored the result last, and a status check does
+// not know what was asked for: that stays as this card has it.
+function withDone(sc, d) {
+  var done = Object.assign({}, sc, d, {
+    tool: sc.tool || d.tool, prompt: sc.prompt || d.prompt,
+    settings: Object.assign({}, d.settings, sc.settings),
+    open_url: sc.open_url || d.open_url, session_id: sc.session_id || d.session_id, project_id: sc.project_id || d.project_id,
+    _caps: undefined
+  });
+  if ((sc.prompts || []).some(Boolean)) done.prompts = sc.prompts;
+  if (!modelLabel(d)) { done.model = sc.model; done.model_name = sc.model_name; done.model_icon = sc.model_icon; }
+  return done;
 }
 function isTerminal(s) { return s === 'completed' || s === 'failed' || s === 'cancelled'; }
 function liveFromStatus(sc) {
@@ -822,14 +845,23 @@ function liveFromStatus(sc) {
     });
   }
   if (!sc || sc.phase !== 'completed' || !Array.isArray(sc.items) || !sc.items.length) return sc;
+  if (sc.tool === 'get_creative_director_status' && isTerminal(sc.state)) {
+    // The server leaves a scene of a stopped set on "processing": it ended with the set.
+    return Object.assign({}, sc, { items: sc.items.map(function (it) {
+      return sc.state === 'completed' || isTerminal(it.state) ? it : Object.assign({}, it, { state: sc.state });
+    }) });
+  }
   var ids = sc.items.map(function (it) { return it && it.id; });
   if (ids.some(function (id) { return !id; })) return sc;
   if (!sc.items.some(function (it) { return !isTerminal(it.state); })) return sc;
-  // The tool that checks says nothing about what it checked; the files that are there do.
+  // The files that are there say what the jobs make, and before there is one, their type or
+  // the tool that made them. A plain status check with unknown or mixed types: no label.
   var kind = sc.kind;
   if (kind === 'status' || !kind) {
     var there = sc.items.filter(function (it) { return it.url; })[0];
-    kind = kindFromTool(sc.tool, { urls: [there && there.url] });
+    var kinds = sc.items.map(function (it) { return kindFromType(it.type); });
+    kind = kinds.every(function (k) { return k === kinds[0]; }) ? kinds[0] : 'status';
+    if (there || (kind === 'status' && sc.tool !== 'get_generation_status')) kind = kindFromTool(sc.tool, { urls: [there && there.url] });
   }
   var live = Object.assign({}, sc, {
     phase: 'generating', kind: kind, items: undefined,
@@ -869,7 +901,7 @@ function renderGenerating(sc) {
   // not "Generating" until a poll gets through the host's queue.
   var hit = cachedDone(sc);
   if (hit) {
-    state = hit;
+    state = hit = withDone(sc, hit);
     el('credits').textContent = hit.credits_used != null ? fmtCredits(hit.credits_used) : '';
     renderResult(hit);
     return;
@@ -900,7 +932,11 @@ function paintGenerating(sc) {
 /* ---------- silent host ----------
    Claude's desktop app often accepts a card's tools/call and never answers it. Say so
    instead of spinning for hours; polling goes on, and any answer brings the card back. */
-var SILENT_HOST_MS = 30000, hostSilent = false;
+var SILENT_HOST_MS = 30000, hostSilent = false, silentTimer = null;
+function watchForSilence(sc) {
+  clearTimeout(silentTimer);
+  silentTimer = setTimeout(function () { showSilentHost(sc); }, SILENT_HOST_MS);
+}
 function showSilentHost(sc) {
   if (cancelRequested || !state || state.phase === 'completed' || state.phase === 'failed') return;
   hostSilent = true;
@@ -972,7 +1008,7 @@ function stopNow(sc, spec) {
     ? Promise.all(spec.batch.map(function (id) {
         return window.kolbo.callTool('cancel_generation', { generation_id: id }, SILENT_HOST_MS)
           .then(function (r) { return structured(r) || {}; })
-          .catch(function () { return {}; });
+          .catch(function (e) { return { silent: noAnswer(e) }; });
       })).then(function (sts) {
         var refund = 0;
         sts.forEach(function (s) { if (s.credits_refunded) refund += s.credits_refunded; });
@@ -983,6 +1019,7 @@ function stopNow(sc, spec) {
           return s.cancelled !== true && !(cell && cell.getAttribute('data-done'));
         });
         return {
+          silent: sts.every(function (s) { return s.silent; }),
           kept: kept.length,
           reason: kept.map(function (s) { return s.reason; }).filter(Boolean)[0],
           cancelled: gone.length > 0,
@@ -995,24 +1032,31 @@ function stopNow(sc, spec) {
       if (!st || st.cancelled !== true) {
         // Empty host ack used to land here as {} and the card painted
         // cancelled while the job kept running. Only an explicit cancel counts.
-        return resumeAfterStop(sc, 'Could not stop it', (st || {}).reason);
+        return resumeAfterStop(sc, 'Could not stop it', (st || {}).reason, (st || {}).silent);
       }
       if (st.some) {
         tellModel('The user cancelled ' + st.some.join(', ') + '.' + (st.credits_refunded ? ' ' + st.credits_refunded + ' credits refunded.' : '') +
           ' Do not poll or retry those. The rest of the set had finished or is still running, and the card keeps following it.');
         return resumeAfterStop(sc, st.kept ? 'Could not stop all of them' : '', st.reason);
       }
-      renderCancelled(st.credits_refunded);
-  }).catch(function () { resumeAfterStop(sc, 'Could not stop it'); });
+      if (sc.poll_tool !== 'get_creative_director_status') return renderCancelled(st.credits_refunded);
+      return window.kolbo.callTool(sc.poll_tool, { generation_id: sc.generation_id, wait: false }, SILENT_HOST_MS)
+        .then(function (r) { return structured(r) || {}; }, function () { return {}; })
+        .then(function (now) { renderStopped(sc, now, st.credits_refunded); });
+  }).catch(function (e) { resumeAfterStop(sc, 'Could not stop it', '', noAnswer(e)); });
 }
-// Nothing was cancelled. A status read still in flight after the whole stop attempt
-// means the host is not answering; its own reply, if any, resumes the polling.
-function resumeAfterStop(sc, what, why) {
+function noAnswer(e) { return !!e && e.code === 'KOLBO_HOST_TIMEOUT'; }
+// Nothing was cancelled. silent: the app did not answer the Stop, so a status read that is
+// still open will not be answered either. After an answer that read gets its own time again;
+// its reply resumes the polling and leaves the reason on the card.
+function resumeAfterStop(sc, what, why, silent) {
   cancelRequested = false;
   why = plainReason(why);
   renderStopButton(sc, what && (why ? what + ': ' + why : what + '. It may still be running.'));
   window.kolbo.notifySize();
-  if (pollInFlight) showSilentHost(sc); else schedulePoll(sc);
+  if (!pollInFlight) schedulePoll(sc);
+  else if (silent) showSilentHost(sc);
+  else watchForSilence(sc);
 }
 
 // found: a status check said so. A card that never saw the job run is an old one that was
@@ -1028,12 +1072,34 @@ function renderCancelled(creditsRefunded, found) {
     var what = (state && TOOL_TITLES[state.tool]) || 'generation';
     return window.kolbo.sendMessage('Run that ' + what.toLowerCase() + ' again — I cancelled the previous one.');
   }, true);
-  // Tell the model, so it does not go on to report the generation as running.
-  if (!found || sawRunning) {
-    var ids = (state && (state.generation_ids || [state.generation_id]).filter(Boolean).join(', ')) || '';
-    tellModel((found ? 'Generation ' + ids + ' was cancelled.' : 'The user cancelled generation ' + ids + '.') + note +
-      ' Do not poll it or report it as in progress.');
-  }
+  tellCancelled(note, found, '');
+  window.kolbo.notifySize();
+}
+// Tell the model, so it does not go on to report the generation as running.
+function tellCancelled(note, found, kept) {
+  if (found && !sawRunning) return;
+  var ids = (state && (state.generation_ids || [state.generation_id]).filter(Boolean).join(', ')) || '';
+  tellModel((found ? 'Generation ' + ids + ' was cancelled.' : 'The user cancelled generation ' + ids + '.') + note + kept +
+    ' Do not poll it or report it as in progress.');
+}
+// A stopped Creative Director set keeps the scenes it had finished: they are paid for.
+function renderStopped(sc, st, creditsRefunded, found) {
+  var scenes = [], ended = [], urls = [];
+  (st.scenes || []).forEach(function (x) {
+    var title = x.title || 'Scene ' + x.scene_number;
+    var files = (x.image_urls || []).concat(x.video_urls || []);
+    urls = urls.concat(files);
+    if (files.length) scenes.push(Object.assign({}, x, { title: title }));
+    // The server leaves a scene it never finished on "processing".
+    else ended.push({ scene_number: x.scene_number, title: title, error: x.error, state: x.status === 'failed' ? 'failed' : 'cancelled' });
+  });
+  if (!scenes.length) return renderCancelled(creditsRefunded, found);
+  state = Object.assign({}, sc, { phase: 'completed', kind: 'scenes', batch: true, scenes: scenes, ended: ended, urls: [] });
+  cacheDone(state);
+  renderResult(state);
+  var note = creditsRefunded ? ' ' + creditsRefunded + ' credits refunded.' : '';
+  el('refused').innerHTML = note && '<div>' + esc(note) + '</div>';
+  tellCancelled(note, found, ' Finished before that:\\n' + urls.join('\\n') + '\\n');
   window.kolbo.notifySize();
 }
 
@@ -1127,14 +1193,13 @@ function poll(sc) {
     delete args.generation_ids;
   }
   pollInFlight = true;
-  var answered = false;
-  var silentTimer = setTimeout(function () { if (!answered) showSilentHost(sc); }, SILENT_HOST_MS);
+  watchForSilence(sc);
   // A result may only choose between the two status reads. It names a tool that runs with
   // no click, so any other name (delete_media, transfer_project) must not reach the app.
   var tool = sc.poll_tool === 'get_creative_director_status' ? sc.poll_tool : 'get_generation_status';
   window.kolbo.callTool(tool, args).then(function (res) {
     pollInFlight = false;
-    answered = true; clearTimeout(silentTimer);
+    clearTimeout(silentTimer);
     hostAnswered(sc);
     if (cancelRequested || (state && (state.phase === 'completed' || state.phase === 'failed'))) return;
     var st = structured(res) || {};
@@ -1195,11 +1260,11 @@ function poll(sc) {
           (done.credits_used != null ? '\\nCredits used: ' + done.credits_used : ''));
       } catch (e) {}
     } else if (stateName === 'cancelled') {
-      renderCancelled(st.credits_refunded, true);
+      renderStopped(sc, st, st.credits_refunded, true);
     } else if (stateName === 'failed' || stateName === 'error') {
       var reason = st.error || 'Generation ' + stateName;
       renderError(reason);
-      tellModel('Generation ' + (sc.generation_id || '') + ' did not finish: ' + reason + ' Do not poll it again.');
+      tellFailure(sc, 'Generation ' + (sc.generation_id || '') + ' did not finish: ' + reason + ' Do not poll it again.');
     } else {
       pollErrors = refusals = 0; // a valid in-progress response resets the failure streak
       sawRunning = true;
@@ -1208,7 +1273,7 @@ function poll(sc) {
     }
   }).catch(function (error) {
     pollInFlight = false;
-    answered = true; clearTimeout(silentTimer);
+    clearTimeout(silentTimer);
     if (cancelRequested || (state && (state.phase === 'completed' || state.phase === 'failed'))) return;
     if (++pollErrors >= MAX_POLL_ERRORS) return renderTrackingIssue('Tracking paused after repeated connection errors. The generation may still be running.');
     schedulePoll(sc);
@@ -1256,7 +1321,7 @@ function handleBatchStatus(sc, st) {
     var r = g.result || g;
     var urls = (r && r.urls) || [];
     if (g.state !== 'completed' || !urls.length) {
-      ended.push({ scene_number: cellIndex(g, i) + 1, title: capAt(sc, cellIndex(g, i)), state: g.state, error: g.error });
+      ended.push({ scene_number: cellIndex(g, i) + 1, title: capAt(sc, cellIndex(g, i)), state: g.state, error: g.error, generation_id: g.generation_id });
       return;
     }
     allUrls = allUrls.concat(urls);
@@ -1283,13 +1348,15 @@ function handleBatchStatus(sc, st) {
   });
   var stopped = ended.filter(function (x) { return x.state === 'cancelled'; }).length;
   var unchecked = lost ? open.length : 0;
-  var failedCount = ended.length - stopped - unchecked;
+  // A transcript, a chat answer or MIDI: finished and paid for, only without a file to draw.
+  var ready = ended.filter(function (x) { return x.state === 'completed'; });
+  var failedCount = ended.length - stopped - unchecked - ready.length;
   var reason = ended.map(function (x) { return x.error; }).filter(Boolean)[0];
   if (!scenes.length && stopped === gens.length) return renderCancelled(0, true);
-  if (!scenes.length) {
+  if (!scenes.length && !ready.length) {
     var allFailed = (stopped ? failedCount + ' failed, ' + stopped + ' cancelled' : 'All ' + gens.length + ' generations failed') + (reason ? ': ' + reason : '');
     renderError(allFailed);
-    if (!sc.generations) tellModel(allFailed + '\\nIds: ' + (sc.generation_ids || []).join(', ') + '. Do not poll them again.');
+    if (!sc.generations) tellFailure(sc, allFailed + '\\nIds: ' + (sc.generation_ids || []).join(', ') + '. Do not poll them again.');
     return;
   }
 
@@ -1301,13 +1368,12 @@ function handleBatchStatus(sc, st) {
   if (!lost) cacheDone(done); // a reopened card checks the missing ones again
   el('credits').textContent = done.credits_used != null ? fmtCredits(done.credits_used) : '';
   renderResult(done);
-  // After renderResult — it resets the chip, so setting this first erased it.
-  setPhaseChip([failedCount && failedCount + ' failed', stopped && stopped + ' cancelled', unchecked && unchecked + ' not checked'].filter(Boolean).join(', '), false);
   if (sc.generations) return; // arrived finished: the model already has these urls
   try {
     window.kolbo.updateModelContext(
-      'Batch generation completed (' + (sc.tool || '') + '): ' + scenes.length + ' of ' + gens.length + ' succeeded.' +
-      '\\nOutput URLs:\\n' + allUrls.join('\\n') +
+      'Batch generation completed (' + (sc.tool || '') + '): ' + (scenes.length + ready.length) + ' of ' + gens.length + ' succeeded.' +
+      (allUrls.length ? '\\nOutput URLs:\\n' + allUrls.join('\\n') : '') +
+      (ready.length ? '\\nFinished without a media file (get_generation_status has the result): ' + ready.map(function (x) { return x.generation_id; }).join(', ') : '') +
       (failedCount ? '\\nFailed: ' + failedCount + (reason ? ' (' + reason + ')' : '') : '') +
       (stopped ? '\\nCancelled: ' + stopped : '') +
       (unchecked ? '\\nCould not be checked: ' + unchecked + (reason ? ' (' + reason + ')' : '') : '') +
@@ -1317,6 +1383,7 @@ function handleBatchStatus(sc, st) {
 
 // A tile that will never hold media says what happened, and why, in its place.
 function endedTileHTML(st, error) {
+  if (st === 'completed') return '<span class="k-gen-badge">' + ICONS.check + 'Ready</span>';
   return '<span class="k-gen-badge">' + ICONS.x + esc(st === 'cancelled' ? st : st === 'unknown' ? 'not checked' : 'failed') + '</span>' +
     (error ? '<span class="k-fail-why" dir="auto" title="' + esc(error) + '">' + esc(error) + '</span>' : '');
 }
@@ -1336,13 +1403,12 @@ function fillBatchCell(sc, i, g) {
   if (!cell || cell.getAttribute('data-done')) return;
   var r = g.result || g;
   var u = (r.urls || [])[0];
-  if (!u && g.state === 'completed') return;
   cell.setAttribute('data-done', '1');
   cell.classList.add('done');
   if (g.state === 'failed') cell.classList.add('fail');
   var cap = captionHTML(capAt(sc, i), sc.prompts && sc.prompts[i]);
   if (sc.prompts && sc.prompts[i]) cell.title = sc.prompts[i];
-  cell.innerHTML = (g.state !== 'completed' ? endedTileHTML(g.state, g.error)
+  cell.innerHTML = (g.state !== 'completed' || !u ? endedTileHTML(g.state, g.error)
     : tileMediaHTML(fileKind(u, sc.kind), u, playableAt(r, r.urls, 0), capAt(sc, i), r.thumbnail_url)) + cap;
   keepMasters();
   window.kolbo.notifySize();
@@ -1357,7 +1423,7 @@ function renderResult(sc) {
   // voice that actually ran, so the finished card must not keep the guess.
   renderChips(sc);
   setPhaseChip('', false);
-  if (sc.batch && sc.scenes && sc.scenes.length) return renderBatchGrid(sc);
+  if (sc.batch && ((sc.scenes && sc.scenes.length) || (sc.ended && sc.ended.length))) return renderBatchGrid(sc);
   if (sc.kind === 'scenes' && sc.scenes && sc.scenes.length) return renderScenes(sc);
   var urls = preferKolbo(sc.urls || []);
   // Key the per-item grid on items[], not on kind === 'status': a host bridge
@@ -1684,7 +1750,7 @@ function sceneItems(sc) {
   (sc.scenes || []).forEach(function (scene) {
     // Batch sets carry the raw user prompt as title — no "Scene N" framing.
     var label = sc.batch
-      ? (scene.title || 'Prompt ' + scene.scene_number)
+      ? (capAt(sc, scene.scene_number - 1) || scene.title || 'Prompt ' + scene.scene_number)
       : 'Scene ' + scene.scene_number + (scene.title ? ' — ' + scene.title : '');
     (scene.image_urls || []).forEach(function (u) { items.push({ url: u, type: fileKind(u, sc.kind), label: label, n: scene.scene_number }); });
     (scene.video_urls || []).forEach(function (u, i) { items.push({ url: u, play: playableAt(scene, scene.video_urls, i), at: i, scene: scene, type: 'video', label: label, n: scene.scene_number }); });
@@ -1696,18 +1762,26 @@ function sceneItems(sc) {
 // showed, each tile still captioned with the prompt that produced it. Downloads
 // are per-tile (a batch has no single "current" url); click a tile to focus it.
 function renderBatchGrid(sc) {
+  // What is missing, live and in a chat that was opened again.
+  var ended = (sc.ended || []).map(function (x) {
+    return x.state === 'unknown' ? 'not checked' : x.state === 'cancelled' || x.state === 'completed' ? x.state : 'failed';
+  });
+  setPhaseChip(['failed', 'cancelled', 'not checked'].map(function (what) {
+    var n = ended.filter(function (st) { return st === what; }).length;
+    return n && n + ' ' + what;
+  }).filter(Boolean).join(', '), false);
   var items = sceneItems(sc);
-  if (!items.length) return renderError('No completed results received');
   var type = widestKind(items.map(function (it) { return it.type; }));
   var shape = type === 'video' ? 'video' : 'square';
   // The ones that did not make it keep their place in the grid.
   items = items.concat((sc.ended || []).map(function (x) {
-    return { ended: x.state || 'failed', error: x.error, label: x.title, n: x.scene_number };
+    return { ended: x.state || 'failed', error: x.error, label: capAt(sc, x.scene_number - 1) || x.title, n: x.scene_number };
   })).sort(function (a, b) { return a.n - b.n; });
+  if (!items.length) return renderError('No completed results received');
   el('stage').innerHTML = '<div class="k-gen-grid n' + gridCols(items.length, type) + '">' +
     items.map(function (it, i) {
       var cap = captionHTML(it.label);
-      if (it.ended) return '<div class="k-skel done ' + (it.ended === 'cancelled' ? '' : 'fail ') + shape + '">' + endedTileHTML(it.ended, it.error) + cap + '</div>';
+      if (it.ended) return '<div class="k-skel done ' + (it.ended === 'cancelled' || it.ended === 'completed' ? '' : 'fail ') + shape + '">' + endedTileHTML(it.ended, it.error) + cap + '</div>';
       return '<div class="k-skel done ' + shape + '" data-focus="' + i + '"' +
         (it.label ? ' title="' + esc(it.label) + '"' : '') + '>' +
         tileMediaHTML(it.type, it.url, it.play, it.label) +
@@ -1742,7 +1816,10 @@ function renderStatusGrid(sc) {
   items.forEach(function (it) {
     if (it.state === 'completed' && it.url) it.kind = fileKind(it.url, 'image');
   });
-  el('stage').innerHTML = '<div class="k-gen-grid n' + gridCols(items.length, widestKind(items.map(function (it) { return it.kind; }))) + '">' +
+  // n1 is the canvas of a running job, with the prompt and the chips written over it. One
+  // finished tile has its own label, so the chips stay below it.
+  var lone = items.length === 1 && isTerminal(items[0].state);
+  el('stage').innerHTML = '<div class="' + (lone ? 'k-gen-grid one' : 'k-gen-grid n' + gridCols(items.length, widestKind(items.map(function (it) { return it.kind; })))) + '">' +
     items.map(function (it, i) {
       var cap = captionHTML(it.title);
       if (it.state === 'completed' && it.url) {
@@ -1754,7 +1831,7 @@ function renderStatusGrid(sc) {
       }
       // MIDI, a chat answer or a transcript: finished, with nothing to draw here.
       if (it.state === 'completed') {
-        return '<div class="k-skel done square"><span class="k-gen-badge">' + ICONS.check + 'Ready</span>' + cap + '</div>';
+        return '<div class="k-skel done square">' + endedTileHTML(it.state) + cap + '</div>';
       }
       if (it.state === 'failed' || it.state === 'cancelled') {
         return '<div class="k-skel done ' + (it.state === 'failed' ? 'fail ' : '') + 'square">' + endedTileHTML(it.state, it.error) + cap + '</div>';
@@ -2054,6 +2131,13 @@ function bootPre(toolName, args) {
   window.kolbo.notifySize();
 }
 
+// The API's own names: video_from_image, voice_change, three_d.
+function kindFromType(type) {
+  type = String(type || '');
+  if (/video|elements|first_last|lipsync/.test(type)) return 'video';
+  if (/music|speech|sound|voice/.test(type)) return 'audio';
+  return type === 'three_d' ? '3d' : /image/.test(type) ? 'image' : 'status';
+}
 function kindFromTool(tool, sc) {
   if (sc && sc.scenes) return 'scenes';
   if (/video|lipsync|elements|first_last/i.test(tool || '')) return 'video';

@@ -112,9 +112,12 @@ body {
   user-select: text; -webkit-user-select: text; cursor: text; }
 .k-prompt.expanded { -webkit-line-clamp: unset; white-space: pre-wrap; }
 .k-text-tools { display: flex; gap: 2px; justify-content: flex-end; margin: -2px 0 6px; }
-/* The prompt's Copy / Expand sit on the prompt's own line, not a row of their own. */
-#prompt { padding-right: 132px; }
+/* The prompt's Copy / Expand sit on the prompt's own line, not a row of their own, at the end of
+   the text: on the right, for Hebrew and Arabic on the left. 152px is Copy and Collapse on a phone. */
+#prompt { padding-right: 152px; }
 #prompt + .k-text-tools { margin: -24px 0 8px; }
+#prompt:dir(rtl) { padding-right: 0; padding-left: 152px; }
+#prompt:dir(rtl) + .k-text-tools { justify-content: flex-start; }
 .k-text-btn {
   display: inline-flex; align-items: center; gap: 4px;
   padding: 3px 8px; border: 0; border-radius: 8px;
@@ -787,11 +790,13 @@ video::-webkit-media-controls-fullscreen-button { display: none !important; }
 .k-refused:empty { display: none; }
 .k-refused > div { display: flex; gap: 8px; }
 .k-refused .k-ic { flex: none; margin-top: 3px; color: var(--error); }
-/* One failed tile in a grid: the failed card's canvas, its reason where the media would be. */
+/* One failed tile in a grid: the failed card's canvas, its reason where the media would be. The reason
+   lies between the badge and the label; a tile too low for it (a wide clip on a phone) grows. */
 .k-gen .k-gen-grid .k-skel.fail { background: radial-gradient(120% 80% at 50% -10%, rgba(239, 68, 68, 0.28), transparent 70%), #17171a; }
 .k-skel.fail .k-gen-badge { color: #ff9c9c; }
-.k-fail-why { position: absolute; top: 44px; left: 12px; right: 12px; color: #ff9c9c; font-size: 12px; font-weight: 500; line-height: 1.4;
-  display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 4; overflow: hidden; overflow-wrap: anywhere; }
+.k-gen .k-gen-grid:not(.n1) > .k-skel:has(> .k-fail-why) { padding: 44px 12px 36px; min-height: auto; overflow: clip; }
+.k-fail-why { color: #ff9c9c; font-size: 12px; font-weight: 500; line-height: 1.4;
+  display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 12; overflow: hidden; overflow-wrap: anywhere; }
 /* Waveforms use the full row; reference-audio stays compact. */
 .k-generated-audio > .k-wave, .k-audio-row > .k-wave { grid-column: 1 / -1; flex: 1 1 100%; width: 100%; }
 .k-ref-audio .k-wave { width: 240px; max-width: 100%; }
