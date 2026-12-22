@@ -1273,7 +1273,8 @@ function packForShortfall(packs, shortfall) {
 }
 
 /**
- * Turn a 403 INSUFFICIENT_CREDITS into the plans/upgrade card.
+ * Turn an INSUFFICIENT_CREDITS refusal into the plans/upgrade card. Prefixed
+ * codes count too (SYNCI_INSUFFICIENT_CREDITS, STOCK_MUSIC_INSUFFICIENT_CREDITS).
  *
  * Without this the user just sees the raw API sentence and has to go find the
  * pricing page themselves. The card states the shortfall, leads with the
@@ -1286,7 +1287,7 @@ function packForShortfall(packs, shortfall) {
  * never do is swallow the reason the generation did not run.
  */
 async function insufficientCreditsResult(client, err, options = {}) {
-  if (!err || err.code !== 'INSUFFICIENT_CREDITS') return null;
+  if (!/(^|_)INSUFFICIENT_CREDITS$/.test(err?.code || '')) return null;
   if (options.commerce === false) {
     // ChatGPT profile: no plans, no prices, no pricing link â€” OpenAI's
     // directory treats those as disallowed digital-goods commerce. The card

@@ -18,8 +18,12 @@ function publicApiErrorMessage(value, fallback) {
 
 function publicApiErrorData(data) {
   if (!data || typeof data !== 'object') return null;
+  // Credit refusals: the out-of-credits card needs both numbers to pick a pack.
+  const balance = Number.isFinite(data.balance) ? data.balance : data.available;
   return {
     ...(data.code && { code: data.code }),
+    ...(Number.isFinite(balance) && { balance }),
+    ...(Number.isFinite(data.required) && { required: data.required }),
     ...(typeof data.retryable === 'boolean' && { retryable: data.retryable }),
     ...(data.category && { category: data.category }),
     ...(data.failure && typeof data.failure === 'object' && {
