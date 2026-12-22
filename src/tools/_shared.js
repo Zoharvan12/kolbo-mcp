@@ -515,7 +515,7 @@ function creditFields(polledResult) {
 // resolve a name → ObjectId.
 const { z } = require('zod');
 const projectIdField = z.string().optional().describe(
-  'Project ObjectId to drop this generation into. Call `list_projects` to discover IDs (the API has no concept of project names — only ObjectIds). IMPORTANT: this is per-call, NOT sticky — once the user has named a working project, pass its id on EVERY generation call in the conversation; any call that omits it silently lands in the default "API Generations" project instead. Requires owner / edit / full permission on the project; view-only is rejected.'
+  'Project to save this in (ObjectId from `list_projects`). NOT sticky: once the user has named a project, pass its id on EVERY call; a call without it lands in the default "API Generations" project. Needs edit access.'
 );
 
 // Shared zod schema for the optional `session_id` arg on generation tools.
@@ -525,7 +525,7 @@ const projectIdField = z.string().optional().describe(
 // something a caller can rely on — see kolbo-api sdkSessionManager.) Threading
 // the id returned by the FIRST call is the deterministic way to group a batch.
 const sessionIdField = z.string().optional().describe(
-  'Existing session to add this generation to, so a related set lands in ONE session instead of a stack of single-item sessions in the Kolbo sidebar. HOW TO USE: omit it on the FIRST call of a PLAN BUCKET (Cast, Locations, Props, or one Scene NN), read `session_id` off that result, `rename_session` to the plan name, then pass that SAME value on every follow-up in that bucket (another character, shot 2, a retake, "make it darker"). Only omit it again when the plan starts a NEW scene or NEW concept — never per take or per tool call. Image tools and video tools cannot share an id. `list_sessions` also returns ids. When set, `project_id` is ignored — the session\'s own project wins.'
+  'Existing session to add this to. Omit it on the FIRST call of a plan bucket (Cast, Locations, Props, or one scene), `rename_session` the one it returns, then pass that `session_id` on every follow-up in the bucket, retakes included. Image and video tools cannot share one. When set, `project_id` is ignored.'
 );
 
 // Read-scope variant for list/get tools that can surface a SHARED project's

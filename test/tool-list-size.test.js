@@ -25,7 +25,7 @@ test('the tool list and the Flow edit tools stay within their size', async (t) =
   const bytes = (name) => size(tools.find((tool) => tool.name === name));
   assert.ok(bytes('update_flow_session') < 11000, `update_flow_session is ${bytes('update_flow_session')} bytes`);
   assert.ok(bytes('create_flow_session') < 6000, `create_flow_session is ${bytes('create_flow_session')} bytes`);
-  assert.ok(size(tools) < 720000, `tools/list is ${size(tools)} bytes`);
+  assert.ok(size(tools) < 700000, `tools/list is ${size(tools)} bytes`);
 });
 
 test('the shorter Flow schema still names every operation, node type and field, with its type', async (t) => {
