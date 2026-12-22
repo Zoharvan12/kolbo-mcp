@@ -39,7 +39,7 @@ function failureReason(result) {
 // polling. The job is almost always still running on the server (or about
 // to come back up) — bailing out makes the agent give up on a generation
 // that completes 2 seconds later.
-const TRANSIENT_STATUS_CODES = new Set([0, 408, 425, 429, 500, 502, 503, 504, 522, 524]);
+const TRANSIENT_STATUS_CODES = new Set([0, 408, 425, 429, 500, 502, 503, 504, 520, 521, 522, 523, 524, 530]);
 
 function isTransientPollError(err) {
   if (!err) return false;
@@ -51,6 +51,7 @@ function isTransientPollError(err) {
   // KolboApiError tags status on the options object.
   const status = err.status ?? err.options?.status;
   if (typeof status === 'number' && TRANSIENT_STATUS_CODES.has(status)) return true;
+  if (status === 200 && !err.data) return true; // the answer was cut off; a refusal has data
   return false;
 }
 
