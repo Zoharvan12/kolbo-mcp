@@ -69,8 +69,10 @@ function registerStockLibraryTools(server, client, options = {}) {
       const ASSET_CAP = 30;
       const shownAssets = assets.slice(0, ASSET_CAP);
       const moreAssets = assets.length - shownAssets.length;
+      // The next `page` of the same size would skip the rows left out here: name the call that shows them.
+      const shownThrough = ((args.page || 1) - 1) * (args.perPage || assets.length) + ASSET_CAP;
       const moreHint = moreAssets > 0
-        ? `\n\n…and ${moreAssets} more on this page — narrow with \`source\` / \`mediaType\`, or use \`page\`.`
+        ? `\n\n…and ${moreAssets} more on this page that are not listed here. To read them, search again with perPage=${ASSET_CAP} and page=${Math.floor(shownThrough / ASSET_CAP) + 1}, then keep raising \`page\`. Or narrow with \`source\` / \`mediaType\`.`
         : '';
       const text = `${head}\n\n${shownAssets.map(assetLine).join('\n\n')}${moreHint}\n\nUse [source:sourceId] with get_stock_asset for full variants, or import_stock_asset to copy it into the media library.`;
 
@@ -130,22 +132,46 @@ function registerStockLibraryTools(server, client, options = {}) {
   // ─── get_stock_categories ─────────────────────────────────────
   server.tool(
     'get_stock_categories',
-    'List the dynamic category chips for stock sources. For external providers: Pixabay/Sketchfab categories + curated Pexels topics. For Kolbo SFX (source="kolbo-ai", mediaType="sfx"): the 77 Soundly-style top-level groups (group=null) AND their 623 sub-filters (each has a `group` pointing to its parent). Pass a row\'s `providerParam` as `category` (groups) or `subcategory` (sub-filters) to search_stock_media.',
+    'List the dynamic category chips for stock sources. For external providers: Pixabay/Sketchfab categories + curated Pexels topics. For Kolbo SFX (source="kolbo-ai", mediaType="sfx"): the Soundly-style top-level groups, each with the number of its sub-filters; call again with `group` to list the sub-filters of one group. Pass a row\'s `providerParam` as `category` (groups) or `subcategory` (sub-filters) to search_stock_media.',
     {
-      source: z.enum(['kolbo-ai', 'pexels', 'unsplash', 'pixabay', 'coverr', 'sketchfab', 'freesound']).optional().describe('Restrict to one source. Use "kolbo-ai" to list the SFX groups + sub-filters.'),
-      mediaType: z.string().optional().describe('Restrict to one media type (e.g. "image", "video", "3d", "sfx").')
+      source: z.enum(['kolbo-ai', 'pexels', 'unsplash', 'pixabay', 'coverr', 'sketchfab', 'freesound']).optional().describe('Restrict to one source. Use "kolbo-ai" to list the SFX groups.'),
+      mediaType: z.string().optional().describe('Restrict to one media type (e.g. "image", "video", "3d", "sfx").'),
+      group: z.string().max(120).optional().describe('List the sub-filters of one group: the `key` or label of a row that has `sub_filters`, e.g. "weapons".'),
+      offset: z.number().int().min(0).optional().describe('Skip this many rows. Pass the `next_offset` of the previous answer to read on.')
     },
-    async (args) => {
-      const q = buildQuery(args);
+    async ({ source, mediaType, group, offset = 0 }) => {
+      const q = buildQuery({ source, mediaType });
       const result = await client.get(`/v1/stock/categories${q ? '?' + q : ''}`);
+      const all = result.categories || [];
+      // Two sources can use the same key, so a group is known by source + key.
+      const id = (r, key) => `${r.source}:${key}`;
+      const subs = {};
+      for (const r of all) if (r.group) subs[id(r, r.group)] = (subs[id(r, r.group)] || 0) + 1;
+      const groups = new Set(all.filter((r) => !r.group && subs[id(r, r.key)]).map((r) => id(r, r.key)));
+      const wanted = group && group.trim().toLowerCase();
+      const parent = wanted && all.find((r) => !r.group && groups.has(id(r, r.key))
+        && [r.key, r.providerParam, r.label].some((v) => String(v || '').toLowerCase() === wanted));
+      // The API mixes groups and sub-filters (order_index restarts inside every group), so a plain
+      // cut at the cap hid most groups. Groups first; one group's sub-filters on request.
+      const rows = wanted
+        ? all.filter((r) => r.group && (parent ? id(r, r.group) === id(parent, parent.key) : r.group.toLowerCase() === wanted))
+        : all.filter((r) => !r.group || !groups.has(id(r, r.group)))
+          .map((r) => (!r.group && subs[id(r, r.key)] ? { ...r, sub_filters: subs[id(r, r.key)] } : r));
+      let hint;
+      if (wanted && !rows.length) hint = `No sub-filters for group "${group}". Call without \`group\` to see the group keys.`;
+      else if (!wanted && groups.size) hint = 'Rows with sub_filters are groups. Call again with group="<key>" to list the sub-filters of one.';
       // Full category list measured 257,817 chars (Kolbo SFX alone has 77 groups
       // + 623 sub-filters). The model needs the label and the param to pass back.
-      return { content: [{ type: 'text', text: compactList(result.categories, {
-        fields: ['key', 'label', 'mediaType', 'source', 'group', 'paramType', 'providerParam'],
+      const payload = JSON.parse(compactList(rows.slice(offset), {
+        fields: ['key', 'label', 'mediaType', 'source', 'group', 'paramType', 'providerParam', 'sub_filters'],
         cap: 120,
-        total: result.count,
-        note: 'Narrow with `source` and `mediaType` to see a focused set.',
-      }) }] };
+        total: rows.length,
+        extra: hint ? { hint } : undefined,
+        note: 'Pass offset=<next_offset> to read on, or narrow with `source` and `mediaType`.',
+      }));
+      if (offset + payload.count < rows.length && payload.count) payload.next_offset = offset + payload.count;
+      else delete payload._truncated;
+      return { content: [{ type: 'text', text: JSON.stringify(payload) }] };
     }
   );
 
