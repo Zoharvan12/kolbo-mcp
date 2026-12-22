@@ -65,6 +65,15 @@ const REQUEST_TIMEOUT_MS = Number(process.env.KOLBO_HTTP_TIMEOUT_MS) || 120000;
 // Uploads legitimately run long — up to 25MB/file over a slow uplink.
 const UPLOAD_TIMEOUT_MS = Number(process.env.KOLBO_UPLOAD_TIMEOUT_MS) || 600000;
 
+// Cloudflare refuses a request body over 100 MB (100,000,000 bytes) in front of these API
+// hosts. Each has a DNS-only `upload-` twin that accepts this one route directly
+// (kolbo-api cloudflareOrigin.middleware.js; 500 MB there). Other hosts have no twin.
+const PROXY_BODY_BYTES = 95 * 1024 * 1024;
+function uploadUrl(url, reqPath, bytes) {
+  if (reqPath !== '/v1/media/upload' || bytes <= PROXY_BODY_BYTES) return url;
+  return url.replace(/^https:\/\/(api|stagingapi|sapirapi)\.kolbo\.ai\//, 'https://upload-$1.kolbo.ai/');
+}
+
 // AbortSignal.timeout is Node 18+; package engines already require >=18.
 function timeoutSignal(ms) {
   return typeof AbortSignal !== 'undefined' && AbortSignal.timeout
@@ -517,7 +526,6 @@ class KolboClient {
   }
 
   async _doMultipart(method, reqPath, formData) {
-    const url = `${this.baseUrl}${reqPath}`;
     const headers = {
       'X-API-Key': this.apiKey,
       ...formData.getHeaders()
@@ -533,6 +541,7 @@ class KolboClient {
     // the `form-data` package, causing "fetch failed" on local file uploads.
     const body = formData.getBuffer();
     headers['Content-Length'] = String(body.length);
+    const url = uploadUrl(`${this.baseUrl}${reqPath}`, reqPath, body.length);
 
     const callerSignal = progress.signal();
     const composed = composeSignals([callerSignal, timeoutSignal(UPLOAD_TIMEOUT_MS)]);
@@ -567,7 +576,9 @@ class KolboClient {
     try {
       data = await response.json();
     } catch (_) {
-      throw new KolboApiError(`API error: ${response.status} ${response.statusText}`, {
+      const hint = response.status === 413 && reqPath !== '/v1/media/upload'
+        ? '. The file is too large to send with this call: upload it with upload_media first, then pass the URL it returns' : '';
+      throw new KolboApiError(`API error: ${response.status} ${response.statusText}${hint}`, {
         status: response.status,
         data: null
       });
