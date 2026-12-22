@@ -69,7 +69,7 @@ const nodeFieldShape = Object.fromEntries(contract.node_fields.map(field => {
 const fields = z.object(nodeFieldShape).strict();
 const unset = z.array(z.enum(contract.node_fields.filter(k => !['position','label'].includes(k)))).max(contract.node_fields.length).optional();
 const op = (name, shape) => z.object({ op: z.literal(name), ...shape }).strict();
-const operation = z.discriminatedUnion('op', [
+const operations = (fields, unset) => z.discriminatedUnion('op', [
   op('node.add', { node_id: nodeId.optional(), type: nodeType, fields: fields.optional() }),
   op('node.update', { node_id: nodeId, fields: fields.optional(), unset }),
   op('node.remove', { node_id: nodeId }),
@@ -86,13 +86,51 @@ const operation = z.discriminatedUnion('op', [
   op('session.update', { fields: z.object({ name: z.string().min(1).max(200).optional(), instructions: z.string().max(10000).optional(), isPinned: z.boolean().optional(), isArchived: z.boolean().optional() }).strict() }),
   op('output.select', { node_id: nodeId, run_id: z.string().min(1).max(128), handle:nodeId.optional(), index: z.number().int().min(0) }),
 ]);
+const operation = operations(fields, unset);
 const { position: ignoredPosition, width: ignoredWidth, height: ignoredHeight, parentId: ignoredParent, ...dataShape } = nodeFieldShape;
-const initialGraph = z.object({
+const graph = data => z.object({
   nodes: z.array(z.object({ id: nodeId, type: nodeType, position,
     width: nodeFieldShape.width, height: nodeFieldShape.height, parentId: nodeFieldShape.parentId,
-    data: z.object(dataShape).strict(),
+    data,
   }).strict()).max(500),
   edges: z.array(z.object({ id: nodeId, source: nodeId, target: nodeId, sourceHandle: nodeId, targetHandle: nodeId, label: text.optional() }).strict()).max(2500),
 }).strict();
+const data = z.object(dataShape).strict();
+const initialGraph = graph(data);
 
-module.exports = { operation, initialGraph, nodeType, fields, config };
+// tools/list is sent on every connection, and the strict schemas repeat the whole field table five times (62 KB).
+// The published ones leave the fields open and name each field once, in words; flow.js checks every call against
+// the strict schemas above, so what is accepted does not change.
+const typeName = schema => {
+  if (schema.anyOf) return [...new Set(schema.anyOf.flatMap(option => typeName(option).split(' or ')))].join(' or ');
+  if (Array.isArray(schema.type)) return schema.type.map(type => typeName({ ...schema, type })).join(' or ');
+  if (schema.enum) return schema.enum.join('|');
+  if (schema.type === 'array') return `list of ${typeName(schema.items)}`;
+  if (schema.type === 'object') return `{${Object.entries(schema.properties).map(([name, value]) => `${name}${schema.required?.includes(name) ? '' : '?'}: ${typeName(value)}`).join(', ')}}`;
+  if (schema.type === 'integer') return `whole number from ${schema.minimum}${schema.maximum < Number.MAX_SAFE_INTEGER ? ` to ${schema.maximum}` : ''}`;
+  return { string: 'text', boolean: 'true/false' }[schema.type] || schema.type;
+};
+const fieldTable = object => {
+  const groups = new Map();
+  for (const [name, schema] of Object.entries(z.toJSONSchema(object).properties)) {
+    if (object !== config && ['config', 'settings'].includes(name)) continue; // these get a table of their own
+    const group = JSON.stringify([typeName(schema), schema.description]);
+    groups.set(group, [...(groups.get(group) || []), name]);
+  }
+  return [...groups].map(([group, names]) => {
+    const [type, note] = JSON.parse(group);
+    return `[${type}] ${names.join(', ')}${note ? ` (${note})` : ''}`;
+  }).join('; ');
+};
+const fieldGuide = object => `by type: ${fieldTable(object)}. `
+  + `config is an object with any of: ${fieldTable(config)}. settings is an object with any of: ${fieldTable(settings)}. `
+  + 'Any other field or a wrong type is refused and nothing is saved. get_flow_schema shows what each node type uses.';
+const openFields = z.looseObject({});
+const published = {
+  operation: operations(openFields, z.array(z.string()).describe('Optional node fields to remove; never position or label.').optional()),
+  graph: graph(openFields),
+  operationsGuide: `Node \`fields\` ${fieldGuide(fields)}`,
+  graphGuide: `Fields of a node's \`data\` ${fieldGuide(data)}`,
+};
+
+module.exports = { operation, initialGraph, published, nodeType, fields, config };
