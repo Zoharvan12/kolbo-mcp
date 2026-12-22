@@ -1013,7 +1013,10 @@ function resumeAfterStop(sc, what, why) {
   if (pollInFlight) showSilentHost(sc); else schedulePoll(sc);
 }
 
-function renderCancelled(creditsRefunded) {
+// found: a status check said so. A card that never saw the job run is an old one that was
+// opened again, and the assistant must not hear about it each time.
+var sawRunning = false;
+function renderCancelled(creditsRefunded, found) {
   clearTimeout(pollTimer);
   setPhaseChip('Cancelled', false);
   var note = creditsRefunded ? ' ' + creditsRefunded + ' credits refunded.' : '';
@@ -1024,11 +1027,11 @@ function renderCancelled(creditsRefunded) {
     return window.kolbo.sendMessage('Run that ' + what.toLowerCase() + ' again — I cancelled the previous one.');
   }, true);
   // Tell the model, so it does not go on to report the generation as running.
-  try {
-    window.kolbo.updateModelContext('The user cancelled generation ' +
-      ((state && (state.generation_ids || [state.generation_id]).filter(Boolean).join(', ')) || '') + '.' + note +
+  if (!found || sawRunning) {
+    var ids = (state && (state.generation_ids || [state.generation_id]).filter(Boolean).join(', ')) || '';
+    tellModel((found ? 'Generation ' + ids + ' was cancelled.' : 'The user cancelled generation ' + ids + '.') + note +
       ' Do not poll it or report it as in progress.');
-  } catch (e) {}
+  }
   window.kolbo.notifySize();
 }
 
@@ -1189,12 +1192,15 @@ function poll(sc) {
           '\\nOutput URLs:\\n' + completedUrls.join('\\n') + lost +
           (done.credits_used != null ? '\\nCredits used: ' + done.credits_used : ''));
       } catch (e) {}
-    } else if (stateName === 'failed' || stateName === 'error' || stateName === 'cancelled') {
+    } else if (stateName === 'cancelled') {
+      renderCancelled(st.credits_refunded, true);
+    } else if (stateName === 'failed' || stateName === 'error') {
       var reason = st.error || 'Generation ' + stateName;
       renderError(reason);
       tellModel('Generation ' + (sc.generation_id || '') + ' did not finish: ' + reason + ' Do not poll it again.');
     } else {
       pollErrors = refusals = 0; // a valid in-progress response resets the failure streak
+      sawRunning = true;
       trackingFound(sc);
       schedulePoll(sc);
     }
@@ -1231,6 +1237,7 @@ function handleBatchStatus(sc, st) {
     if (isTerminal(g.state)) fillBatchCell(sc, cellIndex(g, i), g);
   });
   var open = gens.filter(function (g) { return !isTerminal(g.state); });
+  if (open.some(function (g) { return g.state !== 'unknown'; })) sawRunning = true;
   // Nothing left but ids that cannot be checked: give up on those, keep the rest.
   var lost = open.length && open.every(function (g) { return g.state === 'unknown'; });
   if (!lost) pollErrors = refusals = 0;
@@ -1276,7 +1283,7 @@ function handleBatchStatus(sc, st) {
   var unchecked = lost ? open.length : 0;
   var failedCount = ended.length - stopped - unchecked;
   var reason = ended.map(function (x) { return x.error; }).filter(Boolean)[0];
-  if (!scenes.length && stopped === gens.length) return renderCancelled();
+  if (!scenes.length && stopped === gens.length) return renderCancelled(0, true);
   if (!scenes.length) {
     var allFailed = (stopped ? failedCount + ' failed, ' + stopped + ' cancelled' : 'All ' + gens.length + ' generations failed') + (reason ? ': ' + reason : '');
     renderError(allFailed);
