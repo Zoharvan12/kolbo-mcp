@@ -19,3 +19,11 @@ function rule(selector, media) {
 test('F015: a row of many thumbnails wraps instead of leaving the screen', () => {
   assert.equal(rule('.k-thumbs')['flex-wrap'], 'wrap');
 });
+
+test('F023: a long model or voice name stays inside the card and can be read to its end', () => {
+  const chip = rule('.k-gen #chips > .k-chip');
+  assert.equal(chip['max-width'], '100%');
+  assert.equal(chip['white-space'], 'normal');
+  assert.equal(chip['overflow-wrap'], 'anywhere');
+  assert.equal(rule('.k-gen #chips > .k-chip > img').flex, 'none', 'the icon must not be squeezed by the name');
+});

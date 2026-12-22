@@ -348,7 +348,10 @@ video::-webkit-media-controls-fullscreen-button { display: none !important; }
   padding: 7px 14px; font-size: 13px; font-weight: 600; gap: 8px; }
 .k-gen .k-chip { background: none; padding: 0; font-size: 12px; font-weight: 600; color: var(--text);
   animation: none; }
-.k-gen #chips > .k-chip + .k-chip::before { content: ''; width: 3px; height: 3px; border-radius: 50%;
+/* Only a name wider than the card wraps: a shorter one moves to the next line first. */
+.k-gen #chips > .k-chip { max-width: 100%; white-space: normal; overflow-wrap: anywhere; }
+.k-gen #chips > .k-chip > img, .k-gen #chips > .k-chip > svg, .k-gen #chips > .k-chip > .k-mono-icon { flex: none; }
+.k-gen #chips > .k-chip + .k-chip::before { flex: none; content: ''; width: 3px; height: 3px; border-radius: 50%;
   background: var(--text-faint); margin-right: 8px; }
 /* Template + references live IN the spec row (no rows of their own): the template
    as a thumbnail + name, references pushed to the right edge as a thumb strip. */
