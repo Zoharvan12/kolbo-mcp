@@ -141,3 +141,13 @@ test('a ticket the server no longer accepts closes the card instead of sending p
   card.xhrs[2].ok();
   assert.match(card.text('actions'), /^Use these 2 files/);
 });
+
+test('a file the card rejected cannot be pushed through with retry', () => {
+  const card = open({ kinds: ['image'], max_mb: { image: 1 } });
+  card.drop([file('notes.pdf'), file('big.png', 2e6), file('ok.png')]);
+  assert.match(card.text('rows'), /Unsupported file type.*limited to 1MB/);
+  assert.equal(card.$$('[data-retry]').length, 0);
+  card.xhrs[0].reply(500, { success: false, error: 'Storage is busy' });
+  assert.equal(card.$$('[data-retry]').length, 1, 'a failed upload can still be retried');
+  assert.equal(card.xhrs.length, 1);
+});

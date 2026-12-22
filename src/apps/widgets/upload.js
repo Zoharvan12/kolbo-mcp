@@ -270,10 +270,10 @@ function addFiles(list) {
     var it = { file: f, kind: kind, status: 'queued', pct: 0, url: null, err: null, id: nextItemId++, thumb: null };
     var allowedKinds = state.kinds && state.kinds.length ? state.kinds : ['image','video','audio','document'];
     if (!kind || allowedKinds.indexOf(kind) === -1) {
-      it.status = 'error'; it.err = 'Unsupported file type';
+      it.status = 'error'; it.err = 'Unsupported file type'; it.fatal = true;
     } else {
       var capMb = (state.max_mb && state.max_mb[kind]) || 50;
-      if (f.size > capMb * 1024 * 1024) { it.status = 'error'; it.err = kind + ' files are limited to ' + capMb + 'MB'; }
+      if (f.size > capMb * 1024 * 1024) { it.status = 'error'; it.err = kind + ' files are limited to ' + capMb + 'MB'; it.fatal = true; }
       else makeThumb(it);
     }
     items.push(it);
