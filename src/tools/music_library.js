@@ -3,12 +3,23 @@
 const { z } = require('zod');
 const { UI, uiResult, appsEnabled } = require('../apps');
 
+// What a clean copy of THIS track costs this caller. The API stamps the price only on tracks the
+// caller would pay for, and cleanTrackOwned on the ones already bought.
+function trackPrice(track) {
+  if (track.cleanTrackOwned) return 'already bought';
+  return track.cleanAccess === false && track.cleanTrackCredits > 0 ? `${track.cleanTrackCredits} credits` : null;
+}
+
+// SYNCI's own partner balance comes back as creditsRemaining. Agents read it out as the user's credits.
+const VENDOR_BALANCE_NOTE = "This is the music catalog's balance, not the user's Kolbo balance. Use check_credits for that.";
+
 function trackLine(track) {
   const meta = [
     track.durationSeconds != null ? `${Math.round(track.durationSeconds)}s` : null,
     track.artist || null,
     track.bpm ? `${track.bpm} BPM` : null,
     track.hqAvailable ? 'WAV available' : 'MP3 only',
+    trackPrice(track),
   ].filter(Boolean).join(' · ');
   return `[${track.id}] ${track.title || '(untitled)'}${meta ? `\n   ${meta}` : ''}`;
 }
@@ -17,7 +28,7 @@ function trackItem(track) {
   return {
     id: track.id,
     title: track.title || '(untitled)',
-    subtitle: [track.artist, track.durationSeconds != null ? `${Math.round(track.durationSeconds)}s` : null]
+    subtitle: [track.artist, track.durationSeconds != null ? `${Math.round(track.durationSeconds)}s` : null, trackPrice(track)]
       .filter(Boolean).join(' · '),
     thumbnail: track.artworkUrl || null,
     media_type: 'audio',
@@ -26,11 +37,14 @@ function trackItem(track) {
   };
 }
 
-function tracksResult(ui, title, tracks, total, paging) {
+function tracksResult(ui, title, result, paging) {
+  const { tracks = [], total, cleanAccess, cleanTrackCredits } = result;
   if (!tracks.length) return { content: [{ type: 'text', text: 'No SYNCI tracks found.' }] };
   const text = [
     `Found ${tracks.length} track${tracks.length === 1 ? '' : 's'}${total ? ` (of ${total})` : ''}.`,
-    'Playback URLs are watermarked previews. Use synci_acquire_track for final use. ' + "Free for subscribers, org members and anyone who already bought the track; for everyone else it COSTS CREDITS (the search response carries the exact price in cleanTrackCredits, and cleanAccess:false means this caller will be charged). State the cost and get the user's agreement BEFORE calling it.",
+    'Playback URLs are watermarked previews. Use synci_acquire_track for final use. ' + "Free for subscribers, org members and anyone who already bought the track; for everyone else it COSTS CREDITS. State the cost and get the user's agreement BEFORE calling it.",
+    ...(cleanAccess === true ? ['This account: clean copies are free (cleanAccess: true).'] : []),
+    ...(cleanAccess === false && cleanTrackCredits > 0 ? [`This account pays per track (cleanAccess: false, cleanTrackCredits: ${cleanTrackCredits}). Tracks marked "already bought" are free.`] : []),
     '',
     tracks.map(trackLine).join('\n\n'),
   ].join('\n');
@@ -40,6 +54,7 @@ function tracksResult(ui, title, tracks, total, paging) {
     title,
     items: tracks.map(trackItem),
     total: total != null ? total : tracks.length,
+    ...(typeof cleanAccess === 'boolean' && { clean_access: cleanAccess, clean_track_credits: cleanAccess ? 0 : cleanTrackCredits }),
     ...(paging && total != null && (paging.offset + tracks.length) < total
       ? { page_tool: paging.tool, next_args: { ...paging.args, offset: paging.offset + tracks.length, limit: paging.limit } }
       : {}),
@@ -56,7 +71,9 @@ function cleanResult(result, requestId) {
         audio_url: result.audioUrl,
         download_url: result.downloadUrl,
         watermarked: false,
+        credits_charged: result.purchasedCredits || 0,
         credits_remaining: result.creditsRemaining,
+        ...(result.creditsRemaining != null && { credits_remaining_note: VENDOR_BALANCE_NOTE }),
         request_id: requestId,
         reused: !!result.reused,
       }, null, 2),
@@ -86,7 +103,7 @@ function registerMusicLibraryTools(server, client, options = {}) {
     },
     async (args) => {
       const result = await client.post('/v1/music-library/search', args);
-      return tracksResult(ui, `SYNCI — ${args.query || 'Search'}`, result.tracks || [], result.total,
+      return tracksResult(ui, `SYNCI — ${args.query || 'Search'}`, result,
         { tool: 'synci_search', args, offset: args.offset || 0, limit: args.limit || (result.tracks || []).length || 20 });
     },
   );
@@ -115,7 +132,7 @@ function registerMusicLibraryTools(server, client, options = {}) {
       if (limit != null) params.set('limit', String(limit));
       if (offset != null) params.set('offset', String(offset));
       const result = await client.get(`/v1/music-library/catalog?${params.toString()}`);
-      return tracksResult(ui, 'SYNCI Music Library', result.tracks || [], result.total,
+      return tracksResult(ui, 'SYNCI Music Library', result,
         { tool: 'synci_browse', args: { sort }, offset: offset || 0, limit: limit || (result.tracks || []).length || 20 });
     },
   );
@@ -169,7 +186,7 @@ function registerMusicLibraryTools(server, client, options = {}) {
 
   server.tool(
     'synci_acquire_track',
-    'Acquire a clean, unwatermarked SYNCI MP3 or WAV for download or Adobe timeline use. Charges IMMEDIATELY with no confirmation dialog. ' + "Free for subscribers, org members and anyone who already bought the track; for everyone else it COSTS CREDITS (the search response carries the exact price in cleanTrackCredits, and cleanAccess:false means this caller will be charged). State the cost and get the user's agreement BEFORE calling it." + ' Once bought, the track is owned permanently: the other format, its stems and every re-download are free. Reuse request_id when retrying the same intended action.',
+    'Acquire a clean, unwatermarked SYNCI MP3 or WAV for download or Adobe timeline use. Charges IMMEDIATELY with no confirmation dialog. ' + "Free for subscribers, org members and anyone who already bought the track; for everyone else it COSTS CREDITS (the search response carries the exact price in cleanTrackCredits, and cleanAccess:false means this caller will be charged). State the cost and get the user's agreement BEFORE calling it." + ' Once bought, the track is owned permanently: the other format, its stems and every re-download are free. credits_charged in the answer is what this request_id cost. Reuse request_id when retrying the same intended action.',
     {
       track_id: z.string().min(1).max(64),
       format: z.enum(['mp3', 'wav']).optional().describe('Default mp3. Use wav only when the search result reports hqAvailable=true.'),
@@ -208,7 +225,7 @@ function registerMusicLibraryTools(server, client, options = {}) {
         projectId: project_id,
         track,
       });
-      return { content: [{ type: 'text', text: JSON.stringify({ ...result, requestId }, null, 2) }] };
+      return { content: [{ type: 'text', text: JSON.stringify({ ...result, ...(result.creditsRemaining != null && { credits_remaining_note: VENDOR_BALANCE_NOTE }), requestId }, null, 2) }] };
     },
   );
 
