@@ -765,7 +765,7 @@ function registerMediaTools(server, client, options = {}) {
   // ─── get_media_stats ───────────────────────────────────────
   server.tool(
     'get_media_stats',
-    'Get counts and total storage size of the user\'s media (or a specific project\'s media). Returns `{ total, images, videos, audio, total_size_bytes }`. Use this for "how many videos do I have", "what\'s my storage usage", or before bulk operations to estimate scope.',
+    'Get counts and total storage size of the user\'s media (or a specific project\'s media). Returns `{ total, images, videos, audio, total_size_bytes }`. `audio` can read 0 when there is audio: for a sure number use `list_media` with type=audio (total_items). Use this for "how many videos do I have", "what\'s my storage usage", or before bulk operations to estimate scope.',
     {
       project_id: z.string().optional().describe('Optional project id to scope stats to one project. Omit for the user\'s personal library across all projects.')
     },

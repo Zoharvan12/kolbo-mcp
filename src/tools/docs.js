@@ -38,7 +38,7 @@ function registerDocTools(server, client) {
   // ─── list_docs ─────────────────────────────────────────────
   server.tool(
     'list_docs',
-    'List the user\'s AI Docs (Magic Pad documents) across all projects, most recently updated first. Pass `project_id` (from `list_projects`) to narrow to one project. Returns id, title, project_id, share state, and timestamps — use `get_doc` to read a doc\'s content.',
+    'List the user\'s AI Docs (Magic Pad documents) across all projects, most recently updated first. Pass `project_id` (from `list_projects`) to narrow to one project. Returns id, title, project_id, share state, and timestamps — use `get_doc` to read a doc\'s content. To get the link of a doc that is already shared, call `share_doc` with shared: true: it returns the same link.',
     {
       project_id: z.string().optional().describe('Restrict to docs in one project (ObjectId from `list_projects`). Omit to list across all projects.'),
       page: z.number().optional().describe('Page number, 1-indexed. Default: 1'),
