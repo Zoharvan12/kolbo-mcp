@@ -434,9 +434,22 @@ function share() {
 }
 
 function sendToAgent() {
-  var a = A(); var n = openCount(a.id);
-  window.kolbo.sendMessage('Apply the ' + (n ? n + ' ' : '') + 'open Kolbo Review notes on "' + a.name + '" (review asset ' + a.id + '). Read them with list_review_comments, fix the cut against their timecodes, then upload the new cut with add_review_version and resolve each note you addressed.');
-  msg('Sent to the agent.');
+  var a = A(); var n = openCount(a.id); // null: the notes are not on hand, so let the agent read them
+  if (n === 0) return msg('No open notes to send.');
+  var text = 'Apply the ' + (n ? n + ' ' : '') + 'open Kolbo Review notes on "' + a.name + '" (review asset ' + a.id + '). Read them with list_review_comments, fix the cut against their timecodes, then upload the new cut with add_review_version and resolve each note you addressed.';
+  var btn = el('agentBtn');
+  btn.disabled = true; msg('');
+  // Some hosts deliver the message and never answer, so silence is neither sent nor refused.
+  var silent = setTimeout(function () { btn.disabled = false; msg('Passed to the chat. If nothing happens there, ask the agent to apply the open notes.'); }, 1500);
+  Promise.resolve().then(function () { return window.kolbo.sendMessage(text); }).then(function (res) {
+    if (res && res.isError) throw new Error('refused');
+    msg('Sent to the agent.');
+  }).catch(function (e) {
+    if (e.code === 'KOLBO_HOST_TIMEOUT') return;
+    return writeClipboard(text).then(function (ok) {
+      msg('This app did not take the message.' + (ok ? ' It is copied; paste it in the chat.' : ' Ask the agent to apply the open notes.'), true);
+    });
+  }).then(function () { clearTimeout(silent); btn.disabled = false; });
 }
 
 var NO_PLAY = 'This cut cannot play in this browser. Open it in Kolbo to watch it.';

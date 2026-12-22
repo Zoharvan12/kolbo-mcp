@@ -108,3 +108,32 @@ test('F075: a note posted while the others are missing does not become the whole
   assert.match(w.html('chips'), /2 open notes</);
   assert.equal(w.node('msg').textContent, 'Note posted.');
 });
+
+test('F073: "Send notes to agent" reports what really happened', async () => {
+  const copied = [];
+  Object.defineProperty(globalThis, 'navigator', { configurable: true, value: { clipboard: { writeText: async (t) => { copied.push(t); } } } });
+  const note = { id: 'n1', body: 'Cut earlier', time_start: 2 };
+  const send = async (comments, answer) => {
+    const w = open({ asset: cut('a1'), comments });
+    const sent = [];
+    w.window.kolbo.sendMessage = (t) => { sent.push(t); return answer(); };
+    w.click('agentBtn'); await flush();
+    return { w, sent, said: w.node('msg').textContent };
+  };
+  assert.equal((await send([note], () => Promise.resolve({}))).said, 'Sent to the agent.');
+  for (const no of [() => Promise.reject(new Error('unsupported')), () => Promise.resolve({ isError: true }), () => { throw new Error('no such method'); }]) {
+    assert.match((await send([note], no)).said, /did not take the message/, 'a refused message was reported as sent');
+    assert.match(copied.pop(), /review asset a1/, 'the refused text must be on the clipboard');
+  }
+  const none = await send([{ ...note, resolved: true }], () => Promise.resolve({}));
+  assert.deepEqual(none.sent, []);
+  assert.equal(none.said, 'No open notes to send.');
+  // Some hosts deliver the message and never answer: unknown, not refused, not surely sent.
+  const silent = await send([note], () => new Promise(() => {}));
+  assert.equal(silent.w.node('agentBtn').disabled, true);
+  silent.w.drain(1500);
+  assert.match(silent.w.node('msg').textContent, /If nothing happens there/);
+  assert.equal(silent.w.node('agentBtn').disabled, false);
+  const gaveUp = await send([note], () => Promise.reject(Object.assign(new Error('no answer'), { code: 'KOLBO_HOST_TIMEOUT' })));
+  assert.doesNotMatch(gaveUp.said, /did not take/);
+});
