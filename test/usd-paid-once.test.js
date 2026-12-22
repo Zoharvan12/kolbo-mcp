@@ -21,7 +21,7 @@ function api(t, { state = () => 'running', submit = () => {}, read = () => {} } 
   const seen = { quotes: 0, submits: 0, reads: 0, get jobs() { return Object.keys(paid).length; } };
   const answer = (status, body) => ({ ok: status < 400, status, statusText: '', json: async () => (typeof body === 'string' ? JSON.parse(body) : body) });
   t.mock.method(global, 'fetch', async (url, init = {}) => {
-    if (init.signal?.aborted) throw Object.assign(new Error('aborted'), { name: 'AbortError' });
+    if (init.signal?.aborted) throw init.signal.reason;
     const path = new URL(url).pathname.replace('/api/developer-console', '');
     if (path === '/catalog') return answer(200, { models: [video], nextPage: null });
     if (path === '/quotes') return answer(200, { id: `q${++seen.quotes}`, account: 'a', request: JSON.parse(init.body), amountMicroUsd: 900000, expiresAt: new Date(Date.now() + 600000).toISOString() });
@@ -106,4 +106,53 @@ test('a job handed over while running is remembered for minutes, not for the who
     assert.equal(json(await make()).state, expected, `after ${minutes} minutes`);
     t.mock.timers.reset();
   }
+});
+
+const dropped = () => { throw new TypeError('fetch failed'); };
+const cut = (_nth, answer) => answer(200, '{"id":"11111111-');
+for (const [what, bad] of [['dropped connection', dropped], ['502 page', (_nth, answer) => answer(502, '<html>')], ['cut-off answer', cut]]) {
+  test(`one ${what} while waiting does not lose the paid job`, async (t) => {
+    const seen = api(t, { state: () => 'completed', read: (nth, answer) => nth === 1 && bad(nth, answer) });
+    await make();
+    const { result } = await onFakeClock(t, make);
+    assert.equal(result.isError, undefined, result.content[0].text);
+    assert.equal(json(result).generation_id, ID(1));
+    assert.equal(json(result).state, 'completed');
+    assert.equal(seen.jobs, 1);
+  });
+}
+
+test('when no status can be read at all, the answer still names the paid job', async (t) => {
+  for (const bad of [dropped, (_nth, answer) => answer(401, { error: { code: 'AUTHENTICATION_REQUIRED' } })]) {
+    api(t, { read: bad });
+    await make();
+    const run = await onFakeClock(t, make);
+    assert.equal(run.result.isError, undefined, run.result.content[0].text);
+    assert.equal(json(run.result).generation_id, ID(1));
+    assert.match(json(run.result)._hint, /get_generation_status/);
+    assert.ok(run.seconds < 55);
+  }
+});
+
+test('a lost answer to the paid submit is repeated with the same key, also after the price ran out', async (t) => {
+  for (const bad of [cut, dropped, (_nth, answer) => answer(502, '<html>')]) {
+    const seen = api(t, { state: () => 'completed', submit: (nth, answer) => nth === 1 && bad(nth, answer) });
+    await make();
+    const lost = await make();
+    assert.equal(lost.isError, true);
+    assert.doesNotMatch(lost.content[0].text, /undefined/);
+    t.mock.timers.enable({ apis: ['Date'], now: Date.now() + 3600000 });
+    assert.equal(json(await make()).generation_id, ID(1));
+    t.mock.timers.reset();
+    assert.equal(seen.jobs, 1);
+  }
+});
+
+test('a price that ran out before it was ever paid becomes a new price', async (t) => {
+  const seen = api(t, { submit: (nth, answer) => answer(...(nth === 1 ? [402, { error: { code: 'INSUFFICIENT_FUNDS' } }] : [404, { error: { code: 'QUOTE_NOT_FOUND' } }])) });
+  await make();
+  assert.match((await make()).content[0].text, /balance is too low/);
+  t.mock.timers.enable({ apis: ['Date'], now: Date.now() + 3600000 });
+  assert.equal(json(await make()).quote_id, 'q2');
+  assert.equal(seen.quotes, 2);
 });

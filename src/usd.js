@@ -10,7 +10,7 @@ const crypto = require('crypto');
 const FormData = require('form-data');
 const progress = require('./progress');
 const { networkError } = require('./client');
-const { waitWindowMs } = require('./polling');
+const { waitWindowMs, isTransientPollError } = require('./polling');
 const { resolveToBuffer } = require('./tools/_shared');
 const { UI, uiResult } = require('./apps');
 
@@ -53,7 +53,11 @@ async function dc(client, method, path, body) {
   const url = `${client.baseUrl}/developer-console${path}`;
   const res = await fetch(url, { method, headers, body: payload, signal: progress.signal() })
     .catch((err) => { throw err.name === 'AbortError' ? err : networkError(err, url); });
-  const data = await res.json().catch(() => ({}));
+  const data = await res.json().catch(() => {
+    if (!res.ok) return {};
+    // Status 0 is a passing problem for poll().
+    throw Object.assign(new Error('The answer from Kolbo was cut off. Call the same tool again with exactly the same arguments; that never pays twice.'), { status: 0 });
+  });
   if (!res.ok) {
     const code = data.error?.code || data.code || `HTTP_${res.status}`;
     const error = new Error(`Kolbo API (USD) refused ${method} ${path.split('?')[0]}: ${code}. ${HINTS[code] || data.error?.message || data.message || ''}`.trim());
@@ -187,9 +191,14 @@ const ended = job => ['completed', 'failed'].includes(job.status);
 
 async function poll(client, id, ms) {
   const deadline = Date.now() + ms;
-  for (;;) {
-    const job = await dc(client, 'GET', `/jobs/${id}`);
-    if (ended(job) || Date.now() + POLL_MS > deadline) return job;
+  for (let job;;) {
+    let bad;
+    try { job = await dc(client, 'GET', `/jobs/${id}`); } catch (err) {
+      if (!isTransientPollError(err)) throw err;
+      bad = err;
+    }
+    if (job && ended(job)) return job;
+    if (Date.now() + POLL_MS > deadline) { if (job) return job; throw bad; }
     await progress.tick();
     await progress.wait(POLL_MS);
   }
@@ -199,7 +208,7 @@ async function poll(client, id, ms) {
  *  gave up, or an agent that asks again, gets the paid job back instead of a new price. */
 function heldFor(key) {
   const held = pending.get(key);
-  const gone = held?.job ? held.shownAt && Date.now() - held.shownAt > REPEAT_MS : held && Date.parse(held.expiresAt) - Date.now() < 15000;
+  const gone = held?.sent ? held.shownAt && Date.now() - held.shownAt > REPEAT_MS : held && Date.parse(held.expiresAt) - Date.now() < 15000;
   if (gone) pending.delete(key);
   return pending.get(key);
 }
@@ -218,10 +227,18 @@ async function generate(client, tool, params) {
   }
   // The confirming call: admit the held quote. The same idempotency key makes a retried submit safe.
   const repeat = !!held.job;
-  held.job ||= await dc(client, 'POST', '/jobs', { quoteId: held.id, expectedAccount: held.account, idempotencyKey: held.idempotencyKey });
+  held.sent = true; // it may be paid from here on, and only its own key can tell, so it outlives its expiry
+  try {
+    held.job ||= await dc(client, 'POST', '/jobs', { quoteId: held.id, expectedAccount: held.account, idempotencyKey: held.idempotencyKey });
+  } catch (err) {
+    if (!/^(QUOTE_NOT_FOUND|ACCOUNT_CHANGED|ADMISSION_CLOSED)$/.test(err.code)) throw err;
+    pending.delete(key); // never paid, and it cannot be any more: a new price
+    return generate(client, tool, params);
+  }
   const { duration, resolution, aspectRatio } = held.request;
   const row = await modelRow(client, held.request.model);
-  const done = await poll(client, held.job.id, waitMs());
+  // Paid: whatever goes wrong with reading its status, the answer is the job.
+  const done = await poll(client, held.job.id, waitMs()).catch((err) => { if (progress.signal()?.aborted) throw err; return held.job; });
   held.shownAt = Date.now();
   forget(done);
   return carded(UI.generation, jobResult(done, repeat && { _same_job: `This is the job already started with exactly these arguments, not a second one. To buy another, call ${tool} again${ended(done) ? '' : ' after this one has finished'}: it shows a new price first.` }),
