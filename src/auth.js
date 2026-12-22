@@ -60,8 +60,8 @@ function storeKey(apiHost, key) {
 }
 
 function donePage(ok) {
-  const title = ok ? 'Connected to Kolbo' : 'Connection cancelled';
-  const sub = ok ? 'You can close this tab and return to your app.' : 'You can close this tab.';
+  const title = ok ? 'Connected to Kolbo' : 'Not connected to Kolbo';
+  const sub = ok ? 'You can close this tab and return to your app.' : 'Close this tab, go back to your app and ask again.';
   const mark = ok ? '✓' : '✕';
   return `<!doctype html><meta charset="utf-8"><title>${title}</title>` +
     `<body style="margin:0;font-family:Inter,system-ui,sans-serif;background:#05050f;color:#fff;` +
@@ -93,6 +93,9 @@ async function browserLogin({ apiBase, onUrl }) {
   const redirectUri = `http://localhost:${port}/callback`;
 
   const resource = `${oauthBase}/mcp`;
+  const html = { 'Content-Type': 'text/html; charset=utf-8' };
+  const tabs = []; // browser tabs held open until we know how the sign-in ended
+  let connected = false;
   try {
     // 1. Dynamic client registration (public + PKCE).
     const regRes = await reach(`${oauthBase}/oauth/register`, {
@@ -110,14 +113,14 @@ async function browserLogin({ apiBase, onUrl }) {
         let u;
         try { u = new URL(req.url, redirectUri); } catch (_) { resp.writeHead(400); resp.end(); return; }
         if (u.pathname !== '/callback') { resp.writeHead(404); resp.end(); return; }
+        // Not from this sign-in (an old tab, another program): refuse it and keep waiting.
+        if (u.searchParams.get('state') !== state) { resp.writeHead(400, html); resp.end(donePage(false)); return; }
         clearTimeout(timer);
+        tabs.push(resp);
         const code = u.searchParams.get('code');
-        const st = u.searchParams.get('state');
         const err = u.searchParams.get('error');
-        resp.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
-        resp.end(donePage(!err && !!code));
         if (err) return reject(new Error(`login denied: ${err}`));
-        if (!code || st !== state) return reject(new Error('login: invalid callback'));
+        if (!code) return reject(new Error('login: invalid callback'));
         resolve(code);
       });
     });
@@ -156,8 +159,10 @@ async function browserLogin({ apiBase, onUrl }) {
     if (!tok.access_token) throw new Error('login: no access_token returned');
 
     storeKey(apiHost, tok.access_token);
+    connected = true;
     return tok.access_token;
   } finally {
+    for (const tab of tabs) { tab.writeHead(200, html); tab.end(donePage(connected)); }
     try { server.close(); } catch (_) {}
   }
 }
