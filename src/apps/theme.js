@@ -136,6 +136,12 @@ body {
 .k-caption.expanded { white-space: normal; word-break: break-word; }
 .k-caption + .k-text-tools { margin: 0 2px 6px; justify-content: flex-start; }
 
+/* Hebrew and Arabic read in order: names carry dir="auto", long text goes through
+   linesHTML() (html.js), and these two pick their direction here. */
+.k-prompt, .k-caption { unicode-bidi: plaintext; text-align: start; }
+/* A name stays beside its picture whatever its direction; only its reading order changes. */
+.k-audio-meta, .k-tile-cap { text-align: left; }
+
 /* ---- Chips ---- */
 .k-chips { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; margin: 0 0 10px; }
 .k-chip {

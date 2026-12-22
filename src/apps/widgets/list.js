@@ -31,7 +31,7 @@ const BODY = `
 <div class="k-card">
   <div class="k-head">
     <span class="k-logo" id="logo"></span>
-    <span class="k-title" id="title"></span>
+    <span class="k-title" id="title" dir="auto"></span>
     <span class="k-spacer"></span>
     <span class="k-chip" id="count-chip" style="display:none"></span>
   </div>
@@ -176,8 +176,8 @@ function itemHTML(item) {
     : monogram(item.title || '?');
   return '<div class="k-audio-row" data-i="' + i + '"' + (clickable ? ' style="cursor:pointer"' : '') + '>' +
     avatar +
-    '<div class="k-audio-meta"><div class="k-audio-title">' + esc(item.title || '') + '</div>' +
-    (item.subtitle ? '<div class="k-audio-sub">' + esc(item.subtitle) + '</div>' : '') + '</div>' +
+    '<div class="k-audio-meta"><div class="k-audio-title" dir="auto">' + esc(item.title || '') + '</div>' +
+    (item.subtitle ? '<div class="k-audio-sub" dir="auto">' + esc(item.subtitle) + '</div>' : '') + '</div>' +
     (item.badge ? '<span class="k-chip" style="flex:none">' + esc(item.badge) + '</span>' : '') +
     (item.meta ? '<span style="flex:none;font-size:10.5px;color:var(--text-faint)">' + esc(item.meta) + '</span>' : '') +
     (item.open_url ? '<button class="k-btn" data-open="' + i + '">Open</button>' : '') +

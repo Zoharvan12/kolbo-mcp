@@ -107,7 +107,7 @@ const BODY = `
 .rv-msg.err { color: var(--error-text); }
 </style>
 <div class="k-card">
-  <div class="k-head"><span class="k-title" id="title">Kolbo Review</span><span class="k-logo" id="logo"></span></div>
+  <div class="k-head"><span class="k-title" id="title" dir="auto">Kolbo Review</span><span class="k-logo" id="logo"></span></div>
   <div class="k-body" aria-live="polite">
     <div id="loading" class="k-skel" style="min-height:0;height:180px" aria-label="Loading review"></div>
     <div id="main" hidden>
@@ -120,7 +120,7 @@ const BODY = `
             <div class="rv-stage" id="stage" role="button" tabindex="0" aria-label="Play video">
               <video id="vid" playsinline preload="metadata"></video>
               <img id="img" alt="" hidden>
-              <div class="rv-pin" id="pin"></div>
+              <div class="rv-pin" id="pin" dir="auto"></div>
               <div class="rv-play" id="playIc"></div>
             </div>
             <div class="rv-tools">
@@ -135,7 +135,7 @@ const BODY = `
         </div>
         <div class="rv-notes">
           <div class="rv-compose" aria-live="off">
-            <textarea id="ta" rows="2" placeholder="Leave a note on this moment..."></textarea>
+            <textarea id="ta" dir="auto" rows="2" placeholder="Leave a note on this moment..."></textarea>
             <div class="rv-crow">
               <button type="button" class="rv-tc" id="tcBtn" title="Jump back to this moment"></button>
               <button type="button" class="rv-ghost" id="rangeBtn" title="Mark a range: press here at its start, then move to its end" aria-pressed="false"></button>
@@ -280,7 +280,7 @@ function renderStrip() {
     return '<button type="button" class="rv-thumb' + (i === S.ai ? ' on' : '') + '" data-i="' + i + '" title="' + esc(a.name) + '">' +
       '<span class="rv-sw">' + (thumb ? '<img src="' + esc(thumb) + '" alt="">' : '') +
       '<span class="rv-dot" style="background:' + st[1] + '"></span>' + (n ? '<span class="rv-n">' + n + '</span>' : '') + '</span>' +
-      '<span class="rv-name">' + esc(a.name) + '</span></button>';
+      '<span class="rv-name" dir="auto">' + esc(a.name) + '</span></button>';
   }).join('');
 }
 
@@ -341,16 +341,16 @@ function noteHtml(c, replies) {
   var w = who(c); var col = hue(w.key);
   var tc = c.time_start != null ? '<button type="button" class="rv-tc" data-seek="' + c.time_start + '">' + fmt(c.time_start) + (c.time_end != null && c.time_end > c.time_start ? '-' + fmt(c.time_end) : '') + '</button>' : '';
   var extra = [];
-  if (c.voice_memo) extra.push('Voice note' + (c.voice_memo.transcript ? ': ' + esc(c.voice_memo.transcript) : ''));
+  if (c.voice_memo) extra.push('Voice note' + (c.voice_memo.transcript ? ': <span dir="auto">' + esc(c.voice_memo.transcript) + '</span>' : ''));
   if (c.annotations && c.annotations.length) extra.push('Drawing on frame (open in Kolbo)');
   if (c.attachments && c.attachments.length) extra.push(c.attachments.length + ' attachment' + (c.attachments.length === 1 ? '' : 's'));
   return '<div class="rv-note' + (c.resolved ? ' resolved' : '') + '" data-id="' + esc(c.id) + '">' +
     '<div class="rv-av" style="background:' + col + '">' + (w.avatar ? '<img src="' + esc(w.avatar) + '" alt="">' : esc(initials(w.name))) + '</div>' +
-    '<div style="min-width:0"><div class="rv-nh"><b>' + esc(w.name) + '</b>' + tc + (w.tag ? '<span class="rv-tag">' + esc(w.tag) + '</span>' : '') +
+    '<div style="min-width:0"><div class="rv-nh"><b dir="auto">' + esc(w.name) + '</b>' + tc + (w.tag ? '<span class="rv-tag">' + esc(w.tag) + '</span>' : '') +
     '<button type="button" class="rv-res" data-res="' + esc(c.id) + '" title="' + (c.resolved ? 'Reopen' : 'Resolve') + '" aria-label="' + (c.resolved ? 'Reopen' : 'Resolve') + '">' + ICONS.check + '</button></div>' +
-    (c.body ? '<div class="rv-nb">' + esc(c.body) + '</div>' : '') +
+    (c.body ? '<div class="rv-nb">' + linesHTML(c.body) + '</div>' : '') +
     (extra.length ? '<div class="rv-extra">' + extra.join(' · ') + '</div>' : '') +
-    replies.map(function (r) { return '<div class="rv-reply"><b>' + esc(who(r).name) + '</b> ' + esc(r.body) + '</div>'; }).join('') +
+    replies.map(function (r) { return '<div class="rv-reply"><b dir="auto">' + esc(who(r).name) + '</b> <span dir="auto">' + esc(r.body) + '</span></div>'; }).join('') +
     '<div class="rv-nf"><button type="button" data-reply="' + esc(c.id) + '">Reply</button></div></div></div>';
 }
 

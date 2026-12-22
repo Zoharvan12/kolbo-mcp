@@ -100,7 +100,7 @@ function boot(sc) {
   el('stage').classList.remove('k-empty');
   el('stage').innerHTML = '<div style="max-height:280px;overflow-y:auto;padding:10px 12px;border-radius:10px;' +
     'background:var(--surface);border:1px solid var(--border);font-size:12.5px;color:var(--text-muted);white-space:pre-wrap">' +
-    esc(sc.text || '(empty transcript)') + '</div>';
+    linesHTML(sc.text || '(empty transcript)') + '</div>';
   var a = [];
   if (sc.srt_url) a.push('<button class="k-btn primary" data-url="' + esc(sc.srt_url) + '">' + ICONS.download + ' SRT</button>');
   if (sc.word_by_word_srt_url) a.push('<button class="k-btn" data-url="' + esc(sc.word_by_word_srt_url) + '">' + ICONS.download + ' Word-by-word SRT</button>');

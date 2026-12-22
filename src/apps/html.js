@@ -78,6 +78,12 @@ function kindIcon(kind) {
     default: return ICONS.file;
   }
 }
+// Text people wrote, one element per line, so each line reads in the direction of its own
+// first letter. (One shared box with unicode-bidi: plaintext is not enough: Chrome then
+// misplaces the brackets of an Arabic line that follows other lines.)
+function linesHTML(s) {
+  return String(s == null ? '' : s).split(/\\r?\\n/).map(function (l) { return '<div dir="auto">' + (esc(l) || '<br>') + '</div>'; }).join('');
+}
 function esc(s) {
   return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) {
     return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
@@ -226,7 +232,7 @@ function ensurePeek() {
   box.id = 'peek';
   box.className = 'k-peek';
   box.hidden = true;
-  box.innerHTML = '<div class="k-peek-bar"><span class="k-peek-cap" id="peek-cap"></span>'
+  box.innerHTML = '<div class="k-peek-bar"><span class="k-peek-cap" id="peek-cap" dir="auto"></span>'
     + '<span class="k-peek-count" id="peek-count"></span>'
     + '<button type="button" class="k-peek-btn" id="peek-dl" aria-label="Download"></button>'
     + '<button type="button" class="k-peek-btn" id="peek-close" aria-label="Close"></button></div>'
