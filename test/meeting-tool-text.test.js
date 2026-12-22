@@ -35,3 +35,18 @@ test('list_meetings says that q matches titles only and where to look for a pers
   assert.doesNotMatch(q, /Search titles, notes and participants/);
   assert.match(tools.list_meetings.description, /by title \(q\)/);
 });
+
+// ---- F137: a question over all meetings reads the notes of the 60 newest ones, not every transcript
+test('ask_meetings says what it reads and how to reach an older meeting or exact words', async () => {
+  const { tools } = setup(() => ({ success: true, data: { job: { id: 'j1', status: 'done', source: 'fireflies', counts: { imported: 90 } } } }));
+  const { description, shape } = tools.ask_meetings;
+  assert.doesNotMatch(description, /Searches all meetings/);
+  assert.match(description, /notes of the 60 meetings/);
+  assert.match(description, /not (their|the) transcripts/);
+  assert.match(description, /empty answer/);
+  assert.match(shape.meeting_id.description, /full transcript/);
+  assert.doesNotMatch(shape.meeting_id.description, /every meeting/);
+  const hint = (await tools.get_meeting_import.fn({ import_id: 'j1' })).content[0].text;
+  assert.match(hint, /list_meetings/);
+  assert.match(hint, /60 meetings/);
+});

@@ -141,7 +141,7 @@ function importView(job) {
       ? 'No meetings were found. Ask the user whether recorded_by is the email they record with in Fathom, or run it again with scope "all".'
       : job.more
       ? 'This run stopped at its limit and older meetings remain. Run import_meetings again with the same key to continue; meetings already imported are skipped.'
-      : 'Done. The meetings are in list_meetings { source: "import" }, and ask_meetings can answer about them.';
+      : 'Done. The meetings are in list_meetings { source: "import" }, and ask_meetings can answer about them (all together: the 60 meetings added last; an older one: pass its meeting_id).';
   } else if (job.status === 'failed') {
     hint = job.error ? `Failed: ${job.error}` : 'Failed. Try import_meetings again; meetings already imported are skipped.';
   } else if (job.status === 'stopped') {
@@ -219,10 +219,10 @@ function registerMeetingTools(server, client) {
 
   server.tool(
     'ask_meetings',
-    `Ask Kobi a question about the user's ${PRODUCT} meetings ("what did Dana say about the budget?", "which deadlines did we agree last week?"). Searches all meetings, or only one with meeting_id. Answers come with citations (meeting id, title and the second in the recording). Nothing is saved.`,
+    `Ask Kobi a question about the user's ${PRODUCT} meetings ("what did Dana say about the budget?", "which deadlines did we agree last week?"). Without meeting_id it reads the notes of the 60 meetings added last, not their transcripts: never tell the user something was not said, or that no such meeting exists, from this alone. For an older meeting or for exact words, find it with list_meetings and ask again with its meeting_id. An empty answer means there are no finished meetings yet. Answers come with citations (meeting id, title and the second in the recording). Nothing is saved.`,
     {
       question: z.string().min(1).max(2000).describe('The question, in the user\'s words.'),
-      meeting_id: z.string().max(64).optional().describe('Ask about this meeting only. Omit to search every meeting.'),
+      meeting_id: z.string().max(64).optional().describe('Ask about this meeting only: reads its full transcript, whatever its age. Omit to ask over the notes of the 60 meetings added last.'),
     },
     async ({ question, meeting_id }) => text(await call(() => client.post('/v1/meetings/ask', { question, ...(meeting_id ? { meeting_id } : {}) })))
   );
