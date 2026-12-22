@@ -175,6 +175,10 @@ body {
 .k-template-thumb, .k-template-placeholder { width: 104px; height: 80px; border-radius: 8px; object-fit: contain; background: var(--panel); border: 1px solid var(--border-strong); }
 .k-template-placeholder { display: flex; align-items: center; justify-content: center; color: var(--muted); }
 .k-peek-hit { cursor: zoom-in; }
+/* Rows and pictures that act as buttons. Inside a tile the ring sits on the picture: the tile clips. */
+[role="button"]:focus-visible { outline: 2px solid var(--brand); outline-offset: 2px; }
+.k-tile [role="button"]:focus-visible, .k-skel [role="button"]:focus-visible { outline-offset: -2px; border-radius: 12px; }
+.k-audio-meta { border-radius: 8px; }
 .k-peek {
   position: absolute; inset: 0; z-index: 20;
   display: flex; flex-direction: column;
@@ -189,6 +193,8 @@ html.k-peek-open .k-card { min-height: 460px; }
    where the user is looking, not at the top of a tall card scrolled out of view. */
 html.k-peek-open:not(.k-peek-fs) .k-card > :not(.k-peek) { display: none !important; }
 html.k-peek-open:not(.k-peek-fs) .k-peek { position: relative; height: 480px; }
+/* Fullscreen: the covered card keeps its size, but Tab must not walk through it. */
+html.k-peek-fs .k-card > :not(.k-peek) { visibility: hidden; }
 .k-peek-bar { flex: none; display: flex; align-items: center; gap: 8px; padding: 8px 8px 8px 14px; min-height: 44px; }
 .k-peek-cap { flex: 1; min-width: 0; font-size: 12px; color: rgba(255,255,255,0.78);
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -631,10 +637,16 @@ video::-webkit-media-controls-fullscreen-button { display: none !important; }
   cursor: pointer; transition: background 150ms var(--smooth); }
 .k-pager-btn:hover:not(:disabled) { background: var(--border-strong); }
 .k-pager-btn:disabled { opacity: 0.3; cursor: default; }
-.k-dots { display: flex; align-items: center; gap: 6px; }
-.k-dot { width: 7px; height: 7px; padding: 0; border: 0; border-radius: 999px; cursor: pointer;
+.k-dots { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 6px; }
+.k-dot { position: relative; width: 7px; height: 7px; padding: 0; border: 0; border-radius: 999px; cursor: pointer;
   background: var(--text); opacity: 0.28;
   transition: width 220ms var(--spring), opacity 150ms var(--smooth); }
+/* The dot is 7 px, the spot that answers a click is not. Two spots never overlap. */
+.k-dot::after { content: ''; position: absolute; inset: -9px -3px; }
+@media (pointer: coarse) {
+  .k-dots { gap: 18px 17px; }
+  .k-dot::after { inset: -9px -8.5px; }
+}
 .k-dot:hover { opacity: 0.6; }
 .k-dot.on { width: 22px; opacity: 0.95; cursor: default; }
 .k-dot.ghost { cursor: default; opacity: 0.14; }

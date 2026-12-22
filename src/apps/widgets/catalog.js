@@ -43,7 +43,7 @@ function boot(sc) {
   // Internal lookup (Claude checking caps mid-task): a full catalog card would
   // be chat spam, an empty card would look broken. One expandable row instead.
   if (sc.compact) {
-    el('stage').innerHTML = '<div class="k-audio-row" id="expand" style="cursor:pointer;padding:8px">' +
+    el('stage').innerHTML = '<div class="k-audio-row" id="expand" role="button" tabindex="0" style="cursor:pointer;padding:8px">' +
       '<div class="k-audio-meta"><div class="k-audio-title" style="font-size:12px">Kolbo AI models</div>' +
       '<div class="k-audio-sub" style="font-size:10.5px">Tap to browse what you can generate</div></div>' +
       '<span class="k-chip" style="flex:none;padding:2px 7px;font-size:10px">Browse</span></div>';
@@ -59,7 +59,7 @@ function boot(sc) {
       }).join('') + '</div>'
     : '<div style="font-size:11px;font-weight:600;letter-spacing:.04em;text-transform:uppercase;color:var(--text-faint);margin-bottom:6px">' + esc(sc.groups[0].name) + '</div>') +
     models.map(function (m, mi) {
-      return '<div class="k-audio-row" data-m="' + mi + '" style="cursor:pointer;padding:6px 8px;margin-bottom:4px">' +
+      return '<div class="k-audio-row" data-m="' + mi + '" role="button" tabindex="0" style="cursor:pointer;padding:6px 8px;margin-bottom:4px">' +
         (m.icon ? '<img class="k-audio-art" style="width:24px;height:24px;border-radius:6px" src="' + esc(liveIconUrl(m.icon)) + '" data-mono="' + esc(m.name) + '">'
                 : '<span style="flex:none">' + monogram(m.name) + '</span>') +
         '<div class="k-audio-meta"><div class="k-audio-title" style="font-size:12px">' + esc(m.name) + '</div>' +

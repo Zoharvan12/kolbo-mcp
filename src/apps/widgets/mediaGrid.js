@@ -182,7 +182,7 @@ function tileHTML(item) {
     '</div>';
   return '<div class="k-tile" data-i="' + idx + '" title="' + esc(item.title || '') + '">' + media +
     (item.is_disliked === true ? '<span class="k-chip" style="position:absolute;top:6px;left:6px;z-index:3;pointer-events:none;padding:2px 8px;font-size:11px;background:rgba(0,0,0,0.66);color:#fff">Hidden</span>' : '') +
-    (isVideo ? '<button class="k-play k-tile-play" data-video-play="' + esc(item.url) + '">' + ICONS.play + '</button>' : '') +
+    (isVideo ? '<button class="k-play k-tile-play" data-video-play="' + esc(item.url) + '" aria-label="' + esc('Play ' + (item.title || 'video')) + '">' + ICONS.play + '</button>' : '') +
     cap + acts + '</div>';
 }
 

@@ -231,6 +231,9 @@ function ensurePeek() {
   var box = document.createElement('div');
   box.id = 'peek';
   box.className = 'k-peek';
+  box.setAttribute('role', 'dialog');
+  box.setAttribute('aria-modal', 'true');
+  box.setAttribute('aria-label', 'Full view');
   box.hidden = true;
   box.innerHTML = '<div class="k-peek-bar"><span class="k-peek-cap" id="peek-cap" dir="auto"></span>'
     + '<span class="k-peek-count" id="peek-count"></span>'
@@ -270,7 +273,7 @@ function ensurePeek() {
 }
 function peekAttrs(url, kind, cap) {
   if (!url) return '';
-  return ' data-peek="' + esc(url) + '" data-peek-kind="' + esc(kind || 'image') + '" data-peek-cap="' + esc(cap || '') + '"';
+  return ' role="button" tabindex="0" aria-label="' + esc(cap ? 'View ' + cap : 'View') + '" data-peek="' + esc(url) + '" data-peek-kind="' + esc(kind || 'image') + '" data-peek-cap="' + esc(cap || '') + '"';
 }
 function peekItem(node) {
   return {
@@ -309,6 +312,7 @@ var peekIndex = 0;
 // Whether THIS peek took the iframe fullscreen — only then does closing it
 // hand the display mode back.
 var peekWentFullscreen = false;
+var peekFrom = null; // what had the focus before, to give it back
 function showPeekItem(time) {
   var it = peekList[peekIndex];
   var img = el('peek-img');
@@ -372,8 +376,10 @@ function openPeek(url, kind, cap, opts) {
   });
   buildPeekStrip();
   showPeekItem(opts.time || 0);
+  if (box.hidden) peekFrom = document.activeElement;
   box.hidden = false;
   document.documentElement.classList.add('k-peek-open');
+  el('peek-close').focus({ preventScroll: true });
   if (window.kolbo && window.kolbo.notifySize) window.kolbo.notifySize();
   // Reference previews stay in the chat card instead of handing placement to
   // the host's fullscreen surface. Result previews keep their existing expand.
@@ -404,6 +410,8 @@ function closePeek(hostExited) {
     if (hostExited !== true) { try { window.kolbo.requestDisplayMode('inline').catch(function () {}); } catch (e) {} }
     if (window.kolbo.setFullscreen) window.kolbo.setFullscreen(false);
   }
+  if (peekFrom && peekFrom.focus) peekFrom.focus({ preventScroll: true });
+  peekFrom = null;
   if (window.kolbo && window.kolbo.notifySize) window.kolbo.notifySize();
 }
 // The host's own exit control (claude.ai's fullscreen X / Esc) drops the card
@@ -411,11 +419,20 @@ function closePeek(hostExited) {
 window.kolbo.onThemeChange(function (ctx) {
   if (peekWentFullscreen && ctx && ctx.displayMode && ctx.displayMode !== 'fullscreen') closePeek(true);
 });
-document.addEventListener('keydown', function (e) {
+function onCardKey(e) {
   if (e.key === 'Escape') closePeek();
   else if (e.key === 'ArrowLeft') stepPeek(-1);
   else if (e.key === 'ArrowRight') stepPeek(1);
-});
+  // Rows and pictures with role="button" answer Enter and Space like a real button. Only the
+  // focused one: a real button inside a row is pressed by the browser itself.
+  else if ((e.key === 'Enter' || e.key === ' ') && !e.defaultPrevented) {
+    var t = e.target;
+    if (!t || !t.getAttribute || t.getAttribute('role') !== 'button' || t.tagName === 'BUTTON') return;
+    e.preventDefault();
+    if (!e.repeat) t.click();
+  }
+}
+document.addEventListener('keydown', onCardKey);
 // Every inline <video controls> gets an Expand button (and double-click) that
 // opens the lightbox at the current time; the native fullscreen button is
 // hidden because the host iframe can never honour it. A MutationObserver

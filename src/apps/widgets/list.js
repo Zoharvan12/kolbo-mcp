@@ -176,7 +176,8 @@ function itemHTML(item) {
     : monogram(item.title || '?');
   return '<div class="k-audio-row" data-i="' + i + '"' + (clickable ? ' style="cursor:pointer"' : '') + '>' +
     avatar +
-    '<div class="k-audio-meta"><div class="k-audio-title" dir="auto">' + esc(item.title || '') + '</div>' +
+    // The button is the text, not the row: the row holds buttons of its own.
+    '<div class="k-audio-meta"' + (clickable ? ' role="button" tabindex="0"' : '') + '><div class="k-audio-title" dir="auto">' + esc(item.title || '') + '</div>' +
     (item.subtitle ? '<div class="k-audio-sub" dir="auto">' + esc(item.subtitle) + '</div>' : '') + '</div>' +
     (item.badge ? '<span class="k-chip" style="flex:none">' + esc(item.badge) + '</span>' : '') +
     (item.meta ? '<span style="flex:none;font-size:10.5px;color:var(--text-faint)">' + esc(item.meta) + '</span>' : '') +
