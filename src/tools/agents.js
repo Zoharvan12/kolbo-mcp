@@ -125,20 +125,22 @@ function registerSkillCrud(server, client, { noun, idArg, suffix, plural }) {
   // ─── update_skill / update_agent ───────────────────────────
   server.tool(
     `update_${suffix}`,
-    `Edit a custom ${noun} in place: name, description (persona/instructions), or emoji/thumbnail. NEVER delete and recreate a ${noun} to change its persona — conversations already reference this id. Only personal ${plural} you own can be edited — platform presets are protected. Resolve the id with list_${plural} first.${legacyNote}`,
+    `Edit a custom ${noun} in place: name, description, instructions, or emoji/thumbnail. A ${noun} can have long \`instructions\` next to a short \`description\` (imported ones often do), and list_${plural} shows only the description. Changing only \`description\` can replace those instructions too, with no undo. That is right when the description IS the persona; when it reads like a short summary, pass both, and ask the user for the full instructions if you do not have them. NEVER delete and recreate a ${noun} to change its persona — conversations already reference this id. Only personal ${plural} you own can be edited — platform presets are protected. Resolve the id with list_${plural} first.${legacyNote}`,
     {
       [idArg]: z.string().describe(idDesc),
       name: z.string().optional().describe('New name.'),
-      description: z.string().optional().describe('New persona/instructions (replaces the old description; no API length cap, keep it under 8000 characters if it should stay editable in the Kolbo app).'),
+      description: z.string().optional().describe('New persona/instructions (replaces the old description; no API length cap, keep it under 8000 characters if it should stay editable in the Kolbo app). Sent without `instructions`, it can become the instructions too.'),
+      instructions: z.string().optional().describe(`The full text the ${noun} follows in chat, when it is separate from a short description. Replaces the stored instructions, which are not shown by list_${plural}. Send the complete text, never a part of it.`),
       emoji: z.string().optional().describe('New emoji avatar.'),
       thumbnail: z.string().optional().describe('New thumbnail image URL.')
     },
     async (args) => {
       const id = args[idArg];
-      const { name, description, emoji, thumbnail } = args;
+      const { name, description, instructions, emoji, thumbnail } = args;
       const body = {};
       if (name !== undefined) body.name = name;
       if (description !== undefined) body.description = description;
+      if (instructions !== undefined) body.instructions = instructions;
       if (emoji !== undefined) body.emoji = emoji;
       if (thumbnail !== undefined) body.thumbnail = thumbnail;
       const result = await client.put(`/v1/skills/${encodeURIComponent(id)}`, body);
