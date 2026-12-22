@@ -434,6 +434,7 @@ function displayKind(sc) {
     var held = sceneItems(sc).map(function (it) { return it.type; });
     if (!sc.batch && held.indexOf('video') >= 0) return 'video';
     if (held.length) return held.every(function (k) { return k === held[0]; }) ? held[0] : '';
+    if (sc.batch) return ''; // finished without a file: transcripts, chat answers
     var mode = (sc.settings || {}).mode;
     return mode === 'image' || mode === 'video' ? mode : kind === 'status' ? '' : 'video';
   }
@@ -826,7 +827,7 @@ function cachedDone(sc) {
 // not know what was asked for: that stays as this card has it.
 function withDone(sc, d) {
   var done = Object.assign({}, sc, d, {
-    tool: sc.tool || d.tool, prompt: sc.prompt || d.prompt,
+    tool: sc.tool || d.tool, prompt: d.prompt || sc.prompt, // enhance_prompt: the one that was used
     settings: Object.assign({}, d.settings, sc.settings),
     open_url: sc.open_url || d.open_url, session_id: sc.session_id || d.session_id, project_id: sc.project_id || d.project_id,
     _caps: undefined
@@ -1320,13 +1321,13 @@ function handleBatchStatus(sc, st) {
   gens.forEach(function (g, i) {
     var r = g.result || g;
     var urls = (r && r.urls) || [];
+    var c = g.state !== 'completed' ? null : g.credits_used != null ? g.credits_used : (r.credits_used != null ? r.credits_used : null);
+    if (c != null) { credits += c; haveCredits = true; }
     if (g.state !== 'completed' || !urls.length) {
       ended.push({ scene_number: cellIndex(g, i) + 1, title: capAt(sc, cellIndex(g, i)), state: g.state, error: g.error, generation_id: g.generation_id });
       return;
     }
     allUrls = allUrls.concat(urls);
-    var c = g.credits_used != null ? g.credits_used : (r.credits_used != null ? r.credits_used : null);
-    if (c != null) { credits += c; haveCredits = true; }
     if (!resolved.model_name && r.model_name) {
       resolved.model = r.model;
       resolved.model_name = r.model_name;

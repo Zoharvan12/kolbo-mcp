@@ -65,3 +65,19 @@ test('two sets that start with the same id do not show each other\'s results', a
   await two.pass(20000);
   assert.ok(two.html('stage').includes(mp4('a')) && two.html('stage').includes(mp4('c')));
 });
+
+test('Recreate on a reopened card still sends the enhanced prompt that was used', async () => {
+  const call = tools(fakeApi({
+    'POST /v1/generate/video': { success: true, generation_id: 'v1', session_id: 's1' },
+    '/^GET /v1/generate/[^/]+/status$/': { success: true, generation_id: 'v1', state: 'completed', result: { urls: [mp4('v1')], prompt: 'a lake', prompt_used: 'A wide cinematic lake at dawn' } },
+  }));
+  const storage = new Map();
+  const submit = await call('generate_video', { prompt: 'a lake', enhance_prompt: true, model: 'veo-3' });
+  const live = await open(call, submit, storage);
+  await live.pass(20000);
+  await live.click('btn-recreate');
+  assert.match(live.messages[0], /A wide cinematic lake at dawn/);
+  const again = await open(call, submit, storage);
+  await again.click('btn-recreate');
+  assert.equal(again.messages[0], live.messages[0]);
+});
