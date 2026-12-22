@@ -77,8 +77,9 @@ function parseInto(root, html) {
   let at = root;
   for (const m of html.matchAll(/<\/([a-z0-9]+)\s*>|<([a-z0-9]+)((?:[^>"']|"[^"]*"|'[^']*')*)>|([^<]+)/gi)) {
     if (m[4]) { const t = new Node('#text'); t.ownText = decode(m[4]); t.parentNode = at; at.children.push(t); continue; }
-    if (m[1]) { let n = at; while (n !== root && n.tagName !== m[1].toUpperCase()) n = n.parentNode; if (n !== root) at = n.parentNode; continue; }
+    if (m[1]) { let n = at; while (n !== root && n.tagName !== m[1].toUpperCase()) n = n.parentNode; if (n !== root) { n.raw = html.slice(n.start, m.index); at = n.parentNode; } continue; }
     const node = new Node(m[2]);
+    node.start = m.index + m[0].length;
     for (const a of m[3].matchAll(/([\w-]+)(?:\s*=\s*"([^"]*)")?/g)) node.attrs[a[1]] = decode(a[2] || '');
     if (node.attrs.style) for (const rule of node.attrs.style.split(';')) { const [k, v] = rule.split(':'); if (v) node.style[k.trim()] = v.trim(); }
     node.parentNode = at; at.children.push(node);
@@ -92,7 +93,7 @@ function mountCard(html, host = {}) {
   body.innerHTML = html.slice(html.indexOf('<body>') + 6, html.indexOf('<script>'));
   const docListeners = {};
   const document = {
-    body, documentElement: new Node('html'),
+    body, head: new Node('head'), documentElement: new Node('html'),
     getElementById: (id) => body.querySelector('#' + id),
     querySelector: (s) => body.querySelector(s),
     querySelectorAll: (s) => body.querySelectorAll(s),

@@ -33,8 +33,11 @@ test('without the plans data the button still opens a tagged Kolbo link', async 
 
 test('the no-commerce profile keeps its plain card: no prices, no links', async () => {
   const card = mount();
-  await card.deliver(await insufficientCreditsResult({}, refusal(), { commerce: false }));
-  assert.equal(card.chip(), 'Failed');
+  const result = await insufficientCreditsResult({}, refusal(), { commerce: false });
+  result.structuredContent.code = 'INSUFFICIENT_CREDITS';
+  await card.deliver(result);
+  assert.equal(card.chip(), 'Not enough credits');
+  assert.equal(card.text('actions'), '', 'Try Again would only be refused again');
   assert.match(card.text('stage'), /more Kolbo credits than the account has left/);
   assert.doesNotMatch(card.html('actions') + card.html('stage'), /pricing|credits-btn/);
 });

@@ -29,6 +29,24 @@ const { widgetPage } = require('../html');
  */
 
 const BODY = `
+<style>
+/* The canvas is as wide as the card in every shape. Capped in height, a portrait one shrank its width instead. */
+.k-gen #stage > .k-gen-grid.n1, .k-gen #stage > .k-viewer { width: 100%; }
+/* Media that fills the canvas gets the canvas's round corners. */
+.k-gen #stage > .k-viewer { overflow: hidden; }
+/* Two rows of portrait tiles must still fit the height a host gives a card. */
+.k-gen .k-gen-grid:not(.n1) > div { max-height: 300px; }
+/* A tile for a file with no picture: a player for a song, the cube for a 3D model. */
+.k-cell-file { display: flex; align-items: center; justify-content: center; padding: 12px; color: #fff; }
+.k-cell-file > svg { width: 32px; height: 32px; opacity: 0.7; }
+.k-cell-file .k-wave-bars i:not(.on) { background: rgba(255, 255, 255, 0.28); }
+.k-cell-file .k-wave-time { color: rgba(255, 255, 255, 0.8); }
+@media (max-width: 520px) { .k-cell-file .k-wave-time, .k-cell-file .k-wave-bars i:nth-child(even) { display: none; } }
+.k-thumbs .k-thumb { padding: 0; background: none; }
+.k-thumbs .k-thumb:focus-visible { outline: 2px solid var(--brand); outline-offset: 2px; opacity: 1; }
+/* Inside: the canvas and the tiles clip what stands out of them. */
+.k-gen #stage img[role="button"]:focus-visible { outline: 3px solid var(--brand); outline-offset: -3px; }
+</style>
 <div class="k-card k-gen" id="card">
   <div class="k-head">
     <span class="k-logo" id="logo"></span>
@@ -37,12 +55,12 @@ const BODY = `
     <span class="k-chip" id="phase-chip" style="display:none"></span>
   </div>
   <div class="k-body">
-    <div class="k-prompt" id="prompt"></div>
+    <div class="k-prompt" id="prompt" dir="auto"></div>
     <div class="k-chips" id="chips"></div>
     <div id="stage"></div>
     <div class="k-refused" id="refused"></div>
     <div class="k-prompt-row" id="prompt-row">
-      <input class="k-input" id="action-input" placeholder="">
+      <input class="k-input" id="action-input" dir="auto" placeholder="">
       <button class="k-btn primary" id="action-send">Send</button>
       <button class="k-btn ghost" id="action-cancel" aria-label="Cancel"></button>
     </div>
@@ -106,17 +124,50 @@ var OPEN_ROUTES = {
   transcribe_audio: { path: '/audio-tools', tool: 'speech-to-text' },
   generate_creative_director: { path: '/creative-director' }
 };
+// The page of a tool, on one session of it when there is one.
+function toolPage(route, sid) {
+  var q = [sid && 'session=' + encodeURIComponent(sid), route.tool && 'tool=' + route.tool, route.mode && 'mode=' + route.mode];
+  return 'https://app.kolbo.ai' + route.path + '?' + q.filter(Boolean).join('&');
+}
 function kolboUrl(sc) {
   if (sc && typeof sc.open_url === 'string' && sc.open_url) return sc.open_url;
   var sid = sc && (sc.session_id || sc.sessionId);
   var route = OPEN_ROUTES[(sc && sc.tool) || originTool];
   if (!route || !sid) return 'https://app.kolbo.ai';
-  var url = 'https://app.kolbo.ai' + route.path + '?session=' + encodeURIComponent(sid);
-  if (route.tool) url += '&tool=' + route.tool;
-  if (route.mode) url += '&mode=' + route.mode;
+  var url = toolPage(route, sid);
   var pid = sc && (sc.project_id || sc.projectId);
   if (pid) url += '&project=' + encodeURIComponent(pid);
   return url;
+}
+
+// One click, one request. Nothing on these buttons used to say that a click had worked, so
+// people clicked again, and every message can start another paid generation. The button waits
+// for the app's answer: two seconds more once it took the request, no longer if it refused.
+// An app that never answers (some do not, for links) gets five seconds.
+function once(b, act, sends) {
+  if (!b) return;
+  b.onclick = function (e) {
+    if (e && e.stopPropagation) e.stopPropagation();
+    if (b.disabled) return;
+    b.disabled = true;
+    var label = '';
+    var timer = setTimeout(back, 5000);
+    function back() {
+      clearTimeout(timer);
+      b.disabled = false;
+      if (label) { b.innerHTML = label; b.style.minWidth = ''; }
+    }
+    Promise.resolve(act()).then(function () {
+      if (!b.disabled) return;
+      clearTimeout(timer);
+      timer = setTimeout(back, 2000);
+      if (!sends) return;
+      label = b.innerHTML;
+      // The same width, or the next button would slide under the second click.
+      b.style.minWidth = b.offsetWidth + 'px';
+      b.innerHTML = ICONS.check + ' Sent';
+    }, back);
+  };
 }
 
 // Open the exact session. A card that never learned its session (recovered from
@@ -124,12 +175,12 @@ function kolboUrl(sc) {
 function openInKolbo(sc) {
   var url = kolboUrl(sc);
   var gid = sc && (sc.generation_id || (sc.generation_ids && sc.generation_ids[0]));
-  if (url !== 'https://app.kolbo.ai' || !gid || !window.kolbo.callTool) { window.kolbo.openLink(url); return; }
-  window.kolbo.callTool('get_generation_status', { generation_id: gid }).then(function (r) {
+  if (url !== 'https://app.kolbo.ai' || !gid || !window.kolbo.callTool) return window.kolbo.openLink(url);
+  return window.kolbo.callTool('get_generation_status', { generation_id: gid }).then(function (r) {
     var st = structured(r) || {};
-    if (st.open_url) { sc.open_url = st.open_url; window.kolbo.openLink(st.open_url); }
-    else window.kolbo.openLink(kolboUrl(Object.assign({}, sc, { session_id: st.session_id, project_id: st.project_id })));
-  }).catch(function () { window.kolbo.openLink(url); });
+    if (st.open_url) sc.open_url = st.open_url;
+    return st.open_url || kolboUrl(Object.assign({}, sc, { session_id: st.session_id, project_id: st.project_id }));
+  }, function () { return url; }).then(function (u) { return window.kolbo.openLink(u); });
 }
 
 // Long text is clamped by CSS (.k-prompt 2 lines / .k-caption 1 line). Expand
@@ -204,7 +255,7 @@ function renderList(sc) {
     el('stage').innerHTML = '<div class="k-empty">Nothing here yet</div>';
   } else {
     el('stage').innerHTML = items.slice(0, 40).map(function (item) {
-      return '<div class="k-audio-row"><div class="k-audio-meta"><div class="k-audio-title">' +
+      return '<div class="k-audio-row"><div class="k-audio-meta"><div class="k-audio-title" dir="auto">' +
         esc(item.title || 'Untitled') + '</div>' +
         (item.subtitle ? '<div class="k-audio-sub">' + esc(item.subtitle) + '</div>' : '') +
         '</div>' +
@@ -226,7 +277,7 @@ function isListPayload(sc, toolName) {
 // fill it instead of floating in bands, and the card keeps one height throughout.
 function setCanvasRatio(ar) {
   try {
-    var m = /^(\d+(?:\.\d+)?)\s*[:/x]\s*(\d+(?:\.\d+)?)$/.exec(String(ar || '').trim());
+    var m = /^(\\d+(?:\\.\\d+)?)\\s*[:/x]\\s*(\\d+(?:\\.\\d+)?)$/.exec(String(ar || '').trim());
     var stage = el('stage');
     if (!stage || !stage.style) return;
     if (!m || !(+m[1] > 0) || !(+m[2] > 0)) { stage.style.setProperty('--k-ar', ''); return; }
@@ -355,7 +406,7 @@ function promptHTML(text, sc) {
     if (HEX_RE.test(tag)) return m;
     var src = thumbs[mentionKey(tag)];
     var face = src ? '<img class="k-mention-face" src="' + esc(src) + '" alt="" loading="lazy" onerror="this.style.display=\\'none\\'">' : '';
-    return pre + '<span class="k-mention">' + face + tag + '</span>';
+    return pre + '<span class="k-mention" dir="ltr">' + face + tag + '</span>';
   });
 }
 
@@ -379,9 +430,9 @@ function displayKind(sc) {
     // A finished prompts[] batch is kind:'scenes' whatever it generated, so an
     // image batch wore a "video" chip. Read the media the scenes actually hold;
     // before there is any, Creative Director's own mode says which it will be.
-    var holds = function (key) { return (sc.scenes || []).some(function (x) { return x && x[key] && x[key].length; }); };
-    if (holds('video_urls')) return 'video';
-    if (holds('image_urls')) return 'image';
+    var held = sceneItems(sc).map(function (it) { return it.type; });
+    if (!sc.batch && held.indexOf('video') >= 0) return 'video';
+    if (held.length) return held.every(function (k) { return k === held[0]; }) ? held[0] : '';
     var mode = (sc.settings || {}).mode;
     return mode === 'image' || mode === 'video' ? mode : kind === 'status' ? '' : 'video';
   }
@@ -450,6 +501,16 @@ function renderChips(sc) {
   if (many && !kind) h += chip(sc.count + ' items');
   h += templateHTML(sc) + referenceHTML(sc);
   el('chips').innerHTML = h;
+  playRefs();
+}
+// A looping input clip downloads whole, so a chat full of cards nobody looks at must
+// not fetch them. Runs after every chip redraw, which makes new <video> elements.
+function playRefs() {
+  if (!seen) { whenSeenFns.push(playRefs); return; }
+  Array.prototype.forEach.call(el('chips').querySelectorAll('video[data-src]'), function (v) {
+    v.setAttribute('src', v.getAttribute('data-src'));
+    v.removeAttribute('data-src');
+  });
 }
 
 var REF_VIDEO_RE = /\\.(mp4|mov|webm|mkv|avi|m4v)(\\?|#|$)/i;
@@ -464,6 +525,12 @@ function refKind(url, fallback) {
   if (REF_VIDEO_RE.test(url)) return 'video';
   if (REF_AUDIO_RE.test(url)) return 'audio';
   return fallback;
+}
+// What a finished file is. The set it came in may hold others: one status check can cover
+// a picture, a song and a 3D model.
+function fileKind(url, fallback) {
+  if (/\\.(glb|gltf|fbx|obj|usdz)(\\?|#|$)/i.test(url)) return '3d';
+  return refKind(url, /^(video|audio|3d)$/.test(fallback) ? fallback : 'image');
 }
 function collectRefs(sc) {
   var out = [];
@@ -502,7 +569,8 @@ function referenceHTML(sc) {
     } else if (refs[i].kind === 'video') {
       // Plays in a silent loop so the input's motion is readable at a glance.
       // #t=0.1 so it is a real frame, not black, wherever autoplay is refused.
-      h += '<video class="k-ref-thumb k-peek-hit" src="' + url + '#t=0.1" autoplay loop muted playsinline title="'
+      // data-src: playRefs() starts the download once the card is on screen.
+      h += '<video class="k-ref-thumb k-peek-hit" data-src="' + url + '#t=0.1" autoplay loop muted playsinline title="'
         + title + '"' + peek + ' onerror="this.style.display=\\'none\\'"></video>';
     } else if (refs[i].kind === 'audio') {
       h += '<span class="k-ref-audio" title="' + title + '"><span>' + ICONS.sound + (SOURCE_AUDIO_TOOLS[sc.tool] ? ' Source audio' : ' audio ref') + '</span><audio controls preload="none" src="' + url + '"></audio></span>';
@@ -641,7 +709,12 @@ function isBatch(sc) { return !!(sc && sc.generation_ids && sc.generation_ids.le
 // shot and far too small to scrub once <video controls> appears. Images stay
 // 4-up — they read fine as contact-sheet tiles.
 function gridCols(count, kind) {
-  return Math.min(count, kind === 'video' ? 2 : 4);
+  return Math.min(count, kind === 'video' || kind === 'audio' ? 2 : 4);
+}
+
+// A set of several kinds takes the columns its players need.
+function widestKind(kinds) {
+  return kinds.indexOf('video') >= 0 ? 'video' : kinds.indexOf('audio') >= 0 ? 'audio' : kinds[0];
 }
 
 // Batch prompts routinely share a long identical preamble (a locked global
@@ -662,7 +735,7 @@ function batchCaptions(prompts) {
   if (n < 12) return list;
   // Back up to a word boundary so a label never starts mid-word.
   var cut = n;
-  while (cut > 0 && !/\s/.test(first.charAt(cut - 1))) cut--;
+  while (cut > 0 && !/\\s/.test(first.charAt(cut - 1))) cut--;
   if (!cut) cut = n;
   return list.map(function (p) {
     var rest = p.slice(cut).trim();
@@ -676,13 +749,17 @@ function capAt(sc, i) {
   if (!sc._caps) sc._caps = batchCaptions(sc.prompts);
   return sc._caps[i] || sc.prompts[i];
 }
+// The label on a tile; full is the tooltip when the label is a shortened prompt.
+function captionHTML(text, full) {
+  return text ? '<span class="k-skel-cap" dir="auto" title="' + esc(full || text) + '">' + esc(text) + '</span>' : '';
+}
 
 // Prompts of a set the server would not take: they never became a tile, so say so.
 function refusedHTML(sc) {
   return (sc.failed_submissions || []).map(function (f) {
     var what = batchCaptions((sc.prompts || []).concat([f.prompt])).pop();
     if (what.length > 80) what = what.slice(0, 79) + '…';
-    return '<div>' + ICONS.warn + '<span>Not accepted: “' + esc(what) + '”. ' + esc(f.error || '') + '</span></div>';
+    return '<div>' + ICONS.warn + '<span>Not accepted: “<bdi>' + esc(what) + '</bdi>”. ' + esc(f.error || '') + '</span></div>';
   }).join('');
 }
 
@@ -746,7 +823,12 @@ function liveFromStatus(sc) {
   var ids = sc.items.map(function (it) { return it && it.id; });
   if (ids.some(function (id) { return !id; })) return sc;
   if (!sc.items.some(function (it) { return !isTerminal(it.state); })) return sc;
-  var kind = sc.kind === 'status' || !sc.kind ? kindFromTool(sc.tool, {}) : sc.kind;
+  // The tool that checks says nothing about what it checked; the files that are there do.
+  var kind = sc.kind;
+  if (kind === 'status' || !kind) {
+    var there = sc.items.filter(function (it) { return it.url; })[0];
+    kind = kindFromTool(sc.tool, { urls: [there && there.url] });
+  }
   var live = Object.assign({}, sc, {
     phase: 'generating', kind: kind, items: undefined,
     count: ids.length, poll_tool: 'get_generation_status', generation_id: ids[0]
@@ -768,7 +850,7 @@ function itemsToGens(items) {
   if (!Array.isArray(items)) return null;
   return items.map(function (it) {
     return {
-      generation_id: it.id, state: it.state, error: it.error, credits_used: it.credits_used,
+      generation_id: it.id, state: it.state, error: it.error, http_status: it.http_status, credits_used: it.credits_used,
       result: {
         urls: Array.isArray(it.urls) ? it.urls : (it.url ? [it.url] : []),
         playback_urls: it.playback_urls,
@@ -794,16 +876,19 @@ function renderGenerating(sc) {
   schedulePoll(sc);
 }
 
+// The warning replaced the canvas and Stop. The first answer that says the job runs brings them back.
+var trackingLost = false;
+function trackingFound(sc) { if (trackingLost) paintGenerating(sc); }
+
 function paintGenerating(sc) {
+  trackingLost = false;
   setPhaseChip('Generating', true);
   var n = Math.min(sc.count || 1, isBatch(sc) ? 8 : 4);
   var kind = displayKind(sc);
   var shape = kind === 'video' || kind === 'audio' ? 'video' : 'square';
   var cells = '';
   for (var i = 0; i < n; i++) {
-    var cap = (sc.prompts && sc.prompts[i])
-      ? '<span class="k-skel-cap" title="' + esc(sc.prompts[i]) + '">' + esc(capAt(sc, i)) + '</span>' : '';
-    cells += '<div class="k-skel ' + shape + '" data-cell="' + i + '">' + cap + '</div>';
+    cells += '<div class="k-skel ' + shape + '" data-cell="' + i + '">' + captionHTML(capAt(sc, i), sc.prompts && sc.prompts[i]) + '</div>';
   }
   // Grid class caps at n4 — the auto-fill rule handles any larger batch count.
   el('stage').innerHTML = '<div class="k-gen-grid n' + gridCols(n, kind) + '">' + cells + '</div>';
@@ -820,7 +905,7 @@ function showSilentHost(sc) {
   setPhaseChip('No updates here', false);
   el('stage').innerHTML = '<div class="k-error">' + ICONS.clock + ' This app is not sending updates to the card. Your result may already be ready in Kolbo.</div>';
   el('actions').innerHTML = '<button class="k-btn primary" id="silent-open">' + ICONS.open + ' Open in Kolbo</button>';
-  el('silent-open').onclick = function () { window.kolbo.openLink(kolboUrl(sc)); };
+  once(el('silent-open'), function () { return window.kolbo.openLink(kolboUrl(sc)); });
   window.kolbo.notifySize();
 }
 function hostAnswered(sc) {
@@ -830,38 +915,40 @@ function hostAnswered(sc) {
 }
 
 /* ---------- cancel ----------
-   Shorts run on their own job collection and have their own cancel tool;
-   everything else is SdkGeneration-tracked and goes through cancel_generation.
    Returns null when the card has no id to cancel (nothing to offer). */
 function cancelSpec(sc) {
-  if (sc.poll_tool === 'shorts_status') {
-    var jobId = (sc.status_args && sc.status_args.job_id) || sc.generation_id;
-    return jobId ? { tool: 'shorts_cancel', args: { job_id: jobId } } : null;
-  }
   if (isBatch(sc)) return { batch: sc.generation_ids };
   if (!sc.generation_id) return null;
   return { tool: 'cancel_generation', args: { generation_id: sc.generation_id } };
 }
 
-function renderStopButton(sc) {
+// The server's reason without the code at its end. A timeout is written for the assistant.
+function plainReason(why) {
+  why = String(why || '');
+  return /timed out/i.test(why) ? '' : why.replace(/\\s*\\[[A-Z_]+\\]/g, '').trim();
+}
+
+// note: why the last try did not stop it, shown until the next one.
+function renderStopButton(sc, note) {
   var spec = cancelSpec(sc);
   if (!spec) { el('actions').innerHTML = ''; return; }
   var armTimer = null;
-  function idle() {
+  function idle(why) {
     clearTimeout(armTimer);
-    el('actions').innerHTML = '<button class="k-btn ghost" id="stop-btn">' + ICONS.x + ' Stop</button>';
+    el('actions').innerHTML = '<button class="k-btn ghost" id="stop-btn">' + ICONS.x + ' Stop</button>' +
+      (why ? '<span class="k-stop-ask" role="status" dir="auto">' + esc(why) + '</span>' : '');
     el('stop-btn').onclick = function () {
       el('actions').innerHTML =
         '<span class="k-stop-ask">Stop this generation?</span>' +
         '<button class="k-btn ghost" id="stop-keep">Keep</button>' +
         '<button class="k-btn danger" id="stop-btn">' + ICONS.x + ' Stop</button>';
-      el('stop-keep').onclick = idle;
+      el('stop-keep').onclick = function () { idle(); };
       el('stop-btn').onclick = function () { clearTimeout(armTimer); stopNow(sc, spec); };
       if (window.kolbo && window.kolbo.notifySize) window.kolbo.notifySize();
-      armTimer = setTimeout(idle, 5000);
+      armTimer = setTimeout(function () { idle(); }, 5000);
     };
   }
-  idle();
+  idle(note);
 }
 
 function stopNow(sc, spec) {
@@ -888,7 +975,14 @@ function stopNow(sc, spec) {
         var refund = 0;
         sts.forEach(function (s) { if (s.credits_refunded) refund += s.credits_refunded; });
         var gone = spec.batch.filter(function (id, i) { return sts[i].cancelled === true; });
+        // A tile that had already finished was not meant to stop.
+        var kept = sts.filter(function (s, i) {
+          var cell = el('stage').querySelector('[data-cell="' + i + '"]');
+          return s.cancelled !== true && !(cell && cell.getAttribute('data-done'));
+        });
         return {
+          kept: kept.length,
+          reason: kept.map(function (s) { return s.reason; }).filter(Boolean)[0],
           cancelled: gone.length > 0,
           some: gone.length < spec.batch.length ? gone : null,
           credits_refunded: refund || undefined
@@ -899,40 +993,45 @@ function stopNow(sc, spec) {
       if (!st || st.cancelled !== true) {
         // Empty host ack used to land here as {} and the card painted
         // cancelled while the job kept running. Only an explicit cancel counts.
-        return resumeAfterStop(sc);
+        return resumeAfterStop(sc, 'Could not stop it', (st || {}).reason);
       }
       if (st.some) {
         tellModel('The user cancelled ' + st.some.join(', ') + '.' + (st.credits_refunded ? ' ' + st.credits_refunded + ' credits refunded.' : '') +
           ' Do not poll or retry those. The rest of the set had finished or is still running, and the card keeps following it.');
-        return resumeAfterStop(sc);
+        return resumeAfterStop(sc, st.kept ? 'Could not stop all of them' : '', st.reason);
       }
       renderCancelled(st.credits_refunded);
-  }).catch(function () { resumeAfterStop(sc); });
+  }).catch(function () { resumeAfterStop(sc, 'Could not stop it'); });
 }
 // Nothing was cancelled. A status read still in flight after the whole stop attempt
 // means the host is not answering; its own reply, if any, resumes the polling.
-function resumeAfterStop(sc) {
+function resumeAfterStop(sc, what, why) {
   cancelRequested = false;
-  renderStopButton(sc);
+  why = plainReason(why);
+  renderStopButton(sc, what && (why ? what + ': ' + why : what + '. It may still be running.'));
+  window.kolbo.notifySize();
   if (pollInFlight) showSilentHost(sc); else schedulePoll(sc);
 }
 
-function renderCancelled(creditsRefunded) {
+// found: a status check said so. A card that never saw the job run is an old one that was
+// opened again, and the assistant must not hear about it each time.
+var sawRunning = false;
+function renderCancelled(creditsRefunded, found) {
   clearTimeout(pollTimer);
   setPhaseChip('Cancelled', false);
   var note = creditsRefunded ? ' ' + creditsRefunded + ' credits refunded.' : '';
   el('stage').innerHTML = '<div class="k-error">' + ICONS.x + ' Generation cancelled.' + esc(note) + '</div>';
   el('actions').innerHTML = '<button class="k-btn" id="retry-btn">' + ICONS.retry + ' Try Again</button>';
-  el('retry-btn').onclick = function () {
+  once(el('retry-btn'), function () {
     var what = (state && TOOL_TITLES[state.tool]) || 'generation';
-    window.kolbo.sendMessage('Run that ' + what.toLowerCase() + ' again — I cancelled the previous one.');
-  };
+    return window.kolbo.sendMessage('Run that ' + what.toLowerCase() + ' again — I cancelled the previous one.');
+  }, true);
   // Tell the model, so it does not go on to report the generation as running.
-  try {
-    window.kolbo.updateModelContext('The user cancelled generation ' +
-      ((state && (state.generation_ids || [state.generation_id]).filter(Boolean).join(', ')) || '') + '.' + note +
+  if (!found || sawRunning) {
+    var ids = (state && (state.generation_ids || [state.generation_id]).filter(Boolean).join(', ')) || '';
+    tellModel((found ? 'Generation ' + ids + ' was cancelled.' : 'The user cancelled generation ' + ids + '.') + note +
       ' Do not poll it or report it as in progress.');
-  } catch (e) {}
+  }
   window.kolbo.notifySize();
 }
 
@@ -1028,7 +1127,10 @@ function poll(sc) {
   pollInFlight = true;
   var answered = false;
   var silentTimer = setTimeout(function () { if (!answered) showSilentHost(sc); }, SILENT_HOST_MS);
-  window.kolbo.callTool(sc.poll_tool || 'get_generation_status', args).then(function (res) {
+  // A result may only choose between the two status reads. It names a tool that runs with
+  // no click, so any other name (delete_media, transfer_project) must not reach the app.
+  var tool = sc.poll_tool === 'get_creative_director_status' ? sc.poll_tool : 'get_generation_status';
+  window.kolbo.callTool(tool, args).then(function (res) {
     pollInFlight = false;
     answered = true; clearTimeout(silentTimer);
     hostAnswered(sc);
@@ -1090,12 +1192,16 @@ function poll(sc) {
           '\\nOutput URLs:\\n' + completedUrls.join('\\n') + lost +
           (done.credits_used != null ? '\\nCredits used: ' + done.credits_used : ''));
       } catch (e) {}
-    } else if (stateName === 'failed' || stateName === 'error' || stateName === 'cancelled') {
+    } else if (stateName === 'cancelled') {
+      renderCancelled(st.credits_refunded, true);
+    } else if (stateName === 'failed' || stateName === 'error') {
       var reason = st.error || 'Generation ' + stateName;
       renderError(reason);
       tellModel('Generation ' + (sc.generation_id || '') + ' did not finish: ' + reason + ' Do not poll it again.');
     } else {
       pollErrors = refusals = 0; // a valid in-progress response resets the failure streak
+      sawRunning = true;
+      trackingFound(sc);
       schedulePoll(sc);
     }
   }).catch(function (error) {
@@ -1125,10 +1231,13 @@ function handleBatchStatus(sc, st) {
     var idx = sc.generation_ids ? sc.generation_ids.indexOf(g.generation_id) : -1;
     return idx < 0 ? i : idx;
   };
+  // Before the finished tiles are filled: the grid has to be there again first.
+  if (gens.some(function (g) { return g.state !== 'unknown'; })) trackingFound(sc);
   gens.forEach(function (g, i) {
     if (isTerminal(g.state)) fillBatchCell(sc, cellIndex(g, i), g);
   });
   var open = gens.filter(function (g) { return !isTerminal(g.state); });
+  if (open.some(function (g) { return g.state !== 'unknown'; })) sawRunning = true;
   // Nothing left but ids that cannot be checked: give up on those, keep the rest.
   var lost = open.length && open.every(function (g) { return g.state === 'unknown'; });
   if (!lost) pollErrors = refusals = 0;
@@ -1164,8 +1273,8 @@ function handleBatchStatus(sc, st) {
     scenes.push({
       scene_number: cellIndex(g, i) + 1,
       title: capAt(sc, cellIndex(g, i)),
-      image_urls: sc.kind === 'video' ? [] : urls,
-      video_urls: sc.kind === 'video' ? urls : [],
+      image_urls: fileKind(urls[0], sc.kind) === 'video' ? [] : urls,
+      video_urls: fileKind(urls[0], sc.kind) === 'video' ? urls : [],
       playback_urls: r.playback_urls,
       generation_id: g.generation_id
     });
@@ -1174,7 +1283,7 @@ function handleBatchStatus(sc, st) {
   var unchecked = lost ? open.length : 0;
   var failedCount = ended.length - stopped - unchecked;
   var reason = ended.map(function (x) { return x.error; }).filter(Boolean)[0];
-  if (!scenes.length && stopped === gens.length) return renderCancelled();
+  if (!scenes.length && stopped === gens.length) return renderCancelled(0, true);
   if (!scenes.length) {
     var allFailed = (stopped ? failedCount + ' failed, ' + stopped + ' cancelled' : 'All ' + gens.length + ' generations failed') + (reason ? ': ' + reason : '');
     renderError(allFailed);
@@ -1207,7 +1316,17 @@ function handleBatchStatus(sc, st) {
 // A tile that will never hold media says what happened, and why, in its place.
 function endedTileHTML(st, error) {
   return '<span class="k-gen-badge">' + ICONS.x + esc(st === 'cancelled' ? st : st === 'unknown' ? 'not checked' : 'failed') + '</span>' +
-    (error ? '<span class="k-fail-why" title="' + esc(error) + '">' + esc(error) + '</span>' : '');
+    (error ? '<span class="k-fail-why" dir="auto" title="' + esc(error) + '">' + esc(error) + '</span>' : '');
+}
+
+// One finished file in a grid, drawn as what it is.
+// The controls attribute is not optional: this is a FINISHED result the user is meant to
+// play, and without it a video tile was a muted poster until the whole set had finished.
+function tileMediaHTML(kind, url, play, label, poster) {
+  if (kind === 'video') return '<video class="k-cell-fill"' + playSrc(play || url, url) + (poster ? ' poster="' + esc(poster) + '"' : '') + ' controls playsinline preload="metadata"></video>';
+  if (kind === 'audio') return '<div class="k-cell-fill k-cell-file"><audio src="' + esc(url) + '" controls preload="none"></audio></div>';
+  if (kind === '3d') return '<div class="k-cell-fill k-cell-file">' + ICONS.cube + '</div>';
+  return '<img class="k-cell-fill k-peek-hit" src="' + esc(url) + '" alt="" loading="lazy"' + OPENS + peekAttrs(url, 'image', label) + '>';
 }
 
 function fillBatchCell(sc, i, g) {
@@ -1219,15 +1338,10 @@ function fillBatchCell(sc, i, g) {
   cell.setAttribute('data-done', '1');
   cell.classList.add('done');
   if (g.state === 'failed') cell.classList.add('fail');
-  var cap = (sc.prompts && sc.prompts[i])
-    ? '<span class="k-skel-cap" title="' + esc(sc.prompts[i]) + '">' + esc(capAt(sc, i)) + '</span>' : '';
+  var cap = captionHTML(capAt(sc, i), sc.prompts && sc.prompts[i]);
   if (sc.prompts && sc.prompts[i]) cell.title = sc.prompts[i];
-  // The controls attribute is not optional here: this cell is a FINISHED result
-  // the user is meant to watch, and without it the tile was a muted poster with
-  // no way to play, seek or unmute until the whole batch finished and repainted.
-  cell.innerHTML = (g.state !== 'completed' ? endedTileHTML(g.state, g.error) : sc.kind === 'video'
-    ? '<video class="k-cell-fill"' + playSrc(playableAt(r, r.urls || [], 0), u) + (r.thumbnail_url ? ' poster="' + esc(r.thumbnail_url) + '"' : '') + ' controls playsinline preload="metadata"></video>'
-    : '<img class="k-cell-fill" src="' + esc(u) + '" alt="">') + cap;
+  cell.innerHTML = (g.state !== 'completed' ? endedTileHTML(g.state, g.error)
+    : tileMediaHTML(fileKind(u, sc.kind), u, playableAt(r, r.urls, 0), capAt(sc, i), r.thumbnail_url)) + cap;
   keepMasters();
   window.kolbo.notifySize();
 }
@@ -1261,11 +1375,23 @@ function renderResult(sc) {
   window.kolbo.notifySize();
 }
 
+// A picture that opens full size, and the strip under it, work without a mouse too.
+var OPENS = ' tabindex="0" role="button" aria-label="Open full size"';
+el('stage').addEventListener('keydown', function (e) {
+  if ((e.key !== 'Enter' && e.key !== ' ') || e.target.getAttribute('role') !== 'button') return;
+  e.preventDefault(); // Space scrolls the chat
+  e.target.click();
+});
+function thumbHTML(i, inner, title) {
+  return '<button type="button" class="k-thumb' + (i === selected ? ' active' : '') + '" data-i="' + i + '" aria-pressed="' + (i === selected) + '"' +
+    ' aria-label="Show result ' + (i + 1) + '"' + (title ? ' title="' + esc(title) + '"' : '') + '>' + inner + '</button>';
+}
+
 function renderImages(sc, urls) {
   selected = Math.min(selected, urls.length - 1);
   // If the host CSP still blocks the image, degrade to open-in-browser rows
   // instead of a broken empty viewer.
-  var viewer = '<div class="k-viewer"><img id="main-img" src="' + esc(urls[selected]) + '" alt="" onerror="window.__imgFail && window.__imgFail()">' + dlBtnHTML(urls[selected]) + '</div>';
+  var viewer = '<div class="k-viewer"><img id="main-img" loading="lazy" decoding="async" src="' + esc(urls[selected]) + '" alt=""' + OPENS + ' onerror="window.__imgFail && window.__imgFail()">' + dlBtnHTML(urls[selected]) + '</div>';
   window.__imgFail = function () {
     var look = displayKind({ urls: urls, tool: state && state.tool, kind: 'image' });
     if (look === 'video') renderVideo(state || { urls: urls }, urls);
@@ -1275,7 +1401,7 @@ function renderImages(sc, urls) {
   var thumbs = '';
   if (urls.length > 1) {
     thumbs = '<div class="k-thumbs">' + urls.map(function (u, i) {
-      return '<div class="k-thumb' + (i === selected ? ' active' : '') + '" data-i="' + i + '"><img src="' + esc(u) + '" alt="" loading="lazy"></div>';
+      return thumbHTML(i, '<img src="' + esc(u) + '" alt="" loading="lazy">');
     }).join('') + '</div>';
   }
   el('stage').innerHTML = viewer + thumbs;
@@ -1291,8 +1417,9 @@ function renderImages(sc, urls) {
       // Keep the viewer's hover download pointing at the newly selected image.
       var dl = el('stage').querySelector('.k-viewer .k-dl');
       if (dl) dl.setAttribute('data-dl', state.urls[selected]);
-      Array.prototype.forEach.call(el('stage').querySelectorAll('.k-thumb'), function (x) { x.classList.remove('active'); });
+      Array.prototype.forEach.call(el('stage').querySelectorAll('.k-thumb'), function (x) { x.classList.remove('active'); x.setAttribute('aria-pressed', 'false'); });
       t.classList.add('active');
+      t.setAttribute('aria-pressed', 'true');
     };
   });
 }
@@ -1433,7 +1560,7 @@ function renderAudio(sc, urls) {
     return '<div class="k-audio-row k-generated-audio">' +
       (artwork ? '<img class="k-audio-art" src="' + esc(artwork) + '" alt="" loading="lazy">' :
         '<div class="k-audio-art k-audio-placeholder">' + placeholder + '</div>') +
-      '<div class="k-audio-meta"><div class="k-audio-title">' + esc(title) + '</div>' +
+      '<div class="k-audio-meta"><div class="k-audio-title" dir="auto">' + esc(title) + '</div>' +
       // Voice FIRST where there is one — on a speech row, who is speaking is the
       // thing that defines the take; the engine is secondary. Resolved names
       // only: a per-track model field is the raw id, and every track in one
@@ -1456,9 +1583,7 @@ function renderAudio(sc, urls) {
     };
   });
   Array.prototype.forEach.call(el('stage').querySelectorAll('[data-audio-download]'), function (b) {
-    b.onclick = function () {
-      window.kolbo.openLink(downloadUrl(b.getAttribute('data-audio-download')));
-    };
+    once(b, function () { return window.kolbo.openLink(downloadUrl(b.getAttribute('data-audio-download'))); });
   });
   var players = el('stage').querySelectorAll('.k-audio-player');
   Array.prototype.forEach.call(players, function (player) {
@@ -1513,7 +1638,7 @@ function render3d(sc, urls) {
   }).join('');
   el('stage').innerHTML = view + (formats ? '<div class="k-3d-formats">' + formats + '</div>' : '');
   Array.prototype.forEach.call(el('stage').querySelectorAll('.k-btn[data-url]'), function (b) {
-    b.onclick = function () { window.kolbo.openLink(downloadUrl(b.getAttribute('data-url'))); };
+    once(b, function () { return window.kolbo.openLink(downloadUrl(b.getAttribute('data-url'))); });
   });
   if (!glb) return;
   var box = el('stage').querySelector('.k-3d');
@@ -1532,7 +1657,7 @@ function renderLinks(urls) {
       '<button class="k-btn" data-url="' + esc(u) + '">Open</button></div>';
   }).join('');
   Array.prototype.forEach.call(el('stage').querySelectorAll('.k-btn[data-url]'), function (b) {
-    b.onclick = function () { window.kolbo.openLink(b.getAttribute('data-url')); };
+    once(b, function () { return window.kolbo.openLink(b.getAttribute('data-url')); });
   });
 }
 
@@ -1546,10 +1671,7 @@ function dlBtnHTML(u) {
 }
 function wireDlButtons(root) {
   Array.prototype.forEach.call((root || document).querySelectorAll('.k-dl[data-dl]'), function (b) {
-    b.onclick = function (e) {
-      e.stopPropagation();
-      window.kolbo.openLink(downloadUrl(b.getAttribute('data-dl')));
-    };
+    once(b, function () { return window.kolbo.openLink(downloadUrl(b.getAttribute('data-dl'))); });
   });
 }
 
@@ -1562,7 +1684,7 @@ function sceneItems(sc) {
     var label = sc.batch
       ? (scene.title || 'Prompt ' + scene.scene_number)
       : 'Scene ' + scene.scene_number + (scene.title ? ' — ' + scene.title : '');
-    (scene.image_urls || []).forEach(function (u) { items.push({ url: u, type: 'image', label: label, n: scene.scene_number }); });
+    (scene.image_urls || []).forEach(function (u) { items.push({ url: u, type: fileKind(u, sc.kind), label: label, n: scene.scene_number }); });
     (scene.video_urls || []).forEach(function (u, i) { items.push({ url: u, play: playableAt(scene, scene.video_urls, i), at: i, scene: scene, type: 'video', label: label, n: scene.scene_number }); });
   });
   return items;
@@ -1574,7 +1696,7 @@ function sceneItems(sc) {
 function renderBatchGrid(sc) {
   var items = sceneItems(sc);
   if (!items.length) return renderError('No completed results received');
-  var type = items[0].type;
+  var type = widestKind(items.map(function (it) { return it.type; }));
   var shape = type === 'video' ? 'video' : 'square';
   // The ones that did not make it keep their place in the grid.
   items = items.concat((sc.ended || []).map(function (x) {
@@ -1582,13 +1704,11 @@ function renderBatchGrid(sc) {
   })).sort(function (a, b) { return a.n - b.n; });
   el('stage').innerHTML = '<div class="k-gen-grid n' + gridCols(items.length, type) + '">' +
     items.map(function (it, i) {
-      var cap = it.label ? '<span class="k-skel-cap" title="' + esc(it.label) + '">' + esc(it.label) + '</span>' : '';
+      var cap = captionHTML(it.label);
       if (it.ended) return '<div class="k-skel done ' + (it.ended === 'cancelled' ? '' : 'fail ') + shape + '">' + endedTileHTML(it.ended, it.error) + cap + '</div>';
       return '<div class="k-skel done ' + shape + '" data-focus="' + i + '"' +
         (it.label ? ' title="' + esc(it.label) + '"' : '') + '>' +
-        (it.type === 'video'
-          ? '<video class="k-cell-fill"' + playSrc(it.play, it.url) + ' controls playsinline preload="metadata"></video>'
-          : '<img class="k-cell-fill k-peek-hit" src="' + esc(it.url) + '" alt="" loading="lazy"' + peekAttrs(it.url, 'image', it.label) + '>') +
+        tileMediaHTML(it.type, it.url, it.play, it.label) +
         cap + dlBtnHTML(it.url) + '</div>';
     }).join('') + '</div>';
   keepMasters();
@@ -1618,20 +1738,16 @@ function renderStatusGrid(sc) {
   // Math.min(items.length, 4) and so put videos 3-4 up, where gridCols caps
   // them at 2 everywhere else.
   items.forEach(function (it) {
-    if (it.state === 'completed' && it.url) it.kind = refKind(it.url, 'image');
+    if (it.state === 'completed' && it.url) it.kind = fileKind(it.url, 'image');
   });
-  el('stage').innerHTML = '<div class="k-gen-grid n' + gridCols(items.length, items[0].kind) + '">' +
+  el('stage').innerHTML = '<div class="k-gen-grid n' + gridCols(items.length, widestKind(items.map(function (it) { return it.kind; }))) + '">' +
     items.map(function (it, i) {
-      var cap = it.title ? '<span class="k-skel-cap" title="' + esc(it.title) + '">' + esc(it.title) + '</span>' : '';
+      var cap = captionHTML(it.title);
       if (it.state === 'completed' && it.url) {
         var shape = it.kind === 'video' ? 'video' : 'square';
         return '<div class="k-skel done ' + shape + '" data-focus="' + i + '"' +
           (it.title ? ' title="' + esc(it.title) + '"' : '') + '>' +
-          (it.kind === 'video'
-            ? '<video class="k-cell-fill"' + playSrc(playableAt(it, [it.url], 0), it.url) + ' controls playsinline preload="metadata"></video>'
-            : it.kind === 'audio'
-              ? '<div class="k-cell-fill" style="display:flex;align-items:center;justify-content:center">' + ICONS.sound + '</div>'
-              : '<img class="k-cell-fill k-peek-hit" src="' + esc(it.url) + '" alt="" loading="lazy"' + peekAttrs(it.url, 'image', it.title) + '>') +
+          tileMediaHTML(it.kind, it.url, playableAt(it, [it.url], 0), it.title) +
           cap + dlBtnHTML(it.url) + '</div>';
       }
       if (it.state === 'failed' || it.state === 'cancelled') {
@@ -1652,16 +1768,16 @@ function renderScenes(sc) {
   var it = items[selected];
   var mediaHtml = it.type === 'video'
     ? '<video id="scene-main" src="' + esc(it.url) + '" controls playsinline></video>'
-    : '<img id="scene-main" src="' + esc(it.url) + '" alt="" style="cursor:zoom-in">';
+    : '<img id="scene-main" loading="lazy" decoding="async" src="' + esc(it.url) + '" alt="" style="cursor:zoom-in"' + OPENS + '>';
   var thumbs = '<div class="k-thumbs">' + items.map(function (t, i) {
     var inner = t.type === 'video'
       ? '<span style="display:flex;align-items:center;justify-content:center;width:100%;height:100%;background:rgba(255,255,255,0.06);font-size:22px">' + ICONS.play + '</span>'
       : '<img src="' + esc(t.url) + '" alt="" loading="lazy">';
-    return '<div class="k-thumb' + (i === selected ? ' active' : '') + '" data-i="' + i + '" title="' + esc(t.label) + '">' + inner + '</div>';
+    return thumbHTML(i, inner, t.label);
   }).join('') + '</div>';
   el('stage').innerHTML =
     '<div class="k-viewer">' + mediaHtml + dlBtnHTML(it.url) + '</div>' +
-    '<div class="k-caption" id="scene-cap">' + esc(it.label) + '</div>' +
+    '<div class="k-caption" id="scene-cap" dir="auto">' + esc(it.label) + '</div>' +
     thumbs;
   makeExpandable(el('scene-cap'), it.label);
   wireDlButtons(el('stage'));
@@ -1671,7 +1787,14 @@ function renderScenes(sc) {
     };
   }
   Array.prototype.forEach.call(el('stage').querySelectorAll('.k-thumb'), function (t) {
-    t.onclick = function () { selected = +t.getAttribute('data-i'); renderScenes(sc); window.kolbo.notifySize(); };
+    t.onclick = function () {
+      selected = +t.getAttribute('data-i');
+      renderScenes(sc);
+      // The strip was drawn anew: keep the keyboard on the one that was chosen.
+      var on = el('stage').querySelector('.k-thumb.active');
+      if (on) on.focus({ preventScroll: true });
+      window.kolbo.notifySize();
+    };
   });
   renderActions(sc);
 }
@@ -1680,13 +1803,15 @@ function renderError(msg) {
   clearTimeout(pollTimer);
   el('card').classList.remove('k-done', 'k-details');
 
-  setPhaseChip('Failed', false);
-  el('stage').innerHTML = '<div class="k-error">' + ICONS.warn + ' ' + esc(msg) + '</div>';
-  el('actions').innerHTML = '<button class="k-btn" id="retry-btn">' + ICONS.retry + ' Try Again</button>';
-  el('retry-btn').onclick = function () {
+  // Asking again cannot help here. No link either: this app shows no prices (see _shared.js).
+  var broke = !!state && state.code === 'INSUFFICIENT_CREDITS';
+  setPhaseChip(broke ? 'Not enough credits' : 'Failed', false);
+  el('stage').innerHTML = '<div class="k-error" dir="auto">' + ICONS.warn + ' ' + esc(msg) + '</div>';
+  el('actions').innerHTML = broke ? '' : '<button class="k-btn" id="retry-btn">' + ICONS.retry + ' Try Again</button>';
+  once(el('retry-btn'), function () {
     var what = (state && TOOL_TITLES[state.tool]) || 'generation';
-    window.kolbo.sendMessage('Please retry that ' + what.toLowerCase() + ' — it failed with: ' + msg);
-  };
+    return window.kolbo.sendMessage('Please retry that ' + what.toLowerCase() + ' — it failed with: ' + msg);
+  }, true);
   window.kolbo.notifySize();
 }
 
@@ -1695,18 +1820,32 @@ function renderError(msg) {
 function renderOutOfCredits(sc) {
   state = sc;
   setPhaseChip('Out of credits', false);
-  var why = String(sc.error || 'Your account does not have enough Kolbo credits.').replace(/\\s*\\[[A-Z_]+\\]/g, '');
-  el('stage').innerHTML = '<div class="k-error">' + ICONS.warn + ' ' + esc(why + ' Nothing was generated or charged.') + '</div>';
+  var why = plainReason(sc.error) || 'Your account does not have enough Kolbo credits.';
+  el('stage').innerHTML = '<div class="k-error" dir="auto">' + ICONS.warn + ' ' + esc(why + ' Nothing was generated or charged.') + '</div>';
   var url = sc.pack_url || sc.pricing_url;
   el('actions').innerHTML = url ? '<button class="k-btn primary" id="credits-btn">Get credits ' + ICONS.open + '</button>' : '';
-  bind('credits-btn', function () { window.kolbo.openLink(url); });
+  once(el('credits-btn'), function () { return window.kolbo.openLink(url); });
+  window.kolbo.notifySize();
+}
+
+// Sent, but never answered: there is no id to check, and it may well be running. The error
+// itself is written for the assistant, which has it too.
+function renderUnconfirmed() {
+  setPhaseChip('Not confirmed', false);
+  el('stage').innerHTML = '<div class="k-error">' + ICONS.clock + ' Kolbo did not confirm this request. It may still be running. Look in Kolbo before you try again.</div>';
+  el('actions').innerHTML = '<button class="k-btn primary" id="tracking-open">Open in Kolbo ' + ICONS.open + '</button>';
+  once(el('tracking-open'), function () {
+    var route = OPEN_ROUTES[originTool];
+    return window.kolbo.openLink(route ? toolPage(route) : 'https://app.kolbo.ai');
+  });
   window.kolbo.notifySize();
 }
 
 function renderTrackingIssue(msg) {
   clearTimeout(pollTimer);
+  trackingLost = true;
   setPhaseChip('Tracking paused', false);
-  el('stage').innerHTML = '<div class="k-error">' + ICONS.clock + ' ' + esc(msg) + '</div>';
+  el('stage').innerHTML = '<div class="k-error" dir="auto">' + ICONS.clock + ' ' + esc(msg) + '</div>';
   el('actions').innerHTML = '<button class="k-btn primary" id="status-btn">' + ICONS.clock + ' Check status</button>' +
     '<button class="k-btn ghost" id="tracking-open">Open in Kolbo ' + ICONS.open + '</button>';
   // Resume tracking in place: the card re-checks the SAME generation ids
@@ -1718,9 +1857,7 @@ function renderTrackingIssue(msg) {
     setPhaseChip('Checking', true);
     schedulePoll(state);
   };
-  el('tracking-open').onclick = function () {
-    openInKolbo(state);
-  };
+  once(el('tracking-open'), function () { return openInKolbo(state); });
   window.kolbo.notifySize();
 }
 
@@ -1729,13 +1866,33 @@ function setPhaseChip(text, spinning) {
   var c = el('phase-chip');
   if (!text) { c.style.display = 'none'; return; }
   c.style.display = '';
-  c.setAttribute('data-bad', /fail|out of/i.test(text) ? '1' : '');
+  c.setAttribute('data-bad', /fail|out of|not enough/i.test(text) ? '1' : '');
   c.innerHTML = (spinning ? '<span class="k-spin"></span>' : '') + esc(text);
 }
 
 /* ---------- actions ---------- */
 function currentUrl() {
   return (state.urls && state.urls[state.kind === 'image' ? selected : 0]) || '';
+}
+
+// Everything the assistant needs to make it again. A long chat holds many results, so the
+// ids say which one is meant, and a set says all its prompts.
+function recreateText(sc) {
+  var s = sc.settings || {};
+  var ids = isBatch(sc) ? sc.generation_ids : [sc.generation_id].filter(Boolean);
+  var prompts = (sc.prompts || []).map(function (p, i) {
+    p = String(p || '');
+    return p && '\\n' + (i + 1) + '. ' + (p.length > 1000 ? p.slice(0, 999) + '…' : p);
+  }).join('');
+  var line = function (name, value) { return value ? '\\n' + name + ': ' + value : ''; };
+  return 'Recreate this with the same settings' +
+    line('Operation', s.mode) +
+    line('Model', sc.model !== 'Generations' && sc.model) +
+    line('Resolution', s.resolution) + line('Aspect ratio', s.aspect_ratio) +
+    line('Duration', s.duration && (isNaN(s.duration) ? s.duration : s.duration + ' seconds')) +
+    (prompts ? '\\nPrompts:' + prompts : line('Prompt', sc.prompt)) +
+    line(ids.length > 1 ? 'Generation ids' : 'Generation id', ids.join(', ')) +
+    '\\n(from the ' + (TOOL_TITLES[sc.tool] || 'generation') + ' widget)';
 }
 
 function renderActions(sc) {
@@ -1757,18 +1914,12 @@ function renderActions(sc) {
   a.push('<button class="k-btn ghost" id="btn-open">Open in Kolbo ' + ICONS.open + '</button>');
   el('actions').innerHTML = a.join('');
 
-  bind('btn-download', function () { window.kolbo.openLink(downloadUrl(currentUrl())); });
-  bind('btn-open', function () { openInKolbo(state); });
-  bind('btn-recreate', function () {
-    window.kolbo.sendMessage('Recreate this with the same settings' +
-      (state.settings && state.settings.mode ? '\\nOperation: ' + state.settings.mode : '') +
-      (state.model ? '\\nModel: ' + state.model : '') +
-      (state.prompt ? '\\nPrompt: ' + state.prompt : '') +
-      '\\n(from the ' + (TOOL_TITLES[state.tool] || 'generation') + ' widget)');
-  });
+  once(el('btn-download'), function () { return window.kolbo.openLink(downloadUrl(currentUrl())); });
+  once(el('btn-open'), function () { return openInKolbo(state); });
+  once(el('btn-recreate'), function () { return window.kolbo.sendMessage(recreateText(state)); }, true);
   bind('btn-animate', function () {
     openPromptRow('Describe the motion (optional)…', function (text) {
-      window.kolbo.sendMessage('Animate this image into a short video' +
+      return window.kolbo.sendMessage('Animate this image into a short video' +
         '\\n🎬 Reference image: ' + currentUrl() +
         '\\nModel: pick a specific image-to-video model that best fits this image (do NOT use Smart Select / auto)' +
         (text ? '\\nMotion prompt: ' + text : '\\nMotion prompt: subtle cinematic motion, slow push-in'));
@@ -1777,7 +1928,7 @@ function renderActions(sc) {
   bind('btn-edit', function () {
     openPromptRow('Describe the edit — e.g. "make the background a beach at sunset"…', function (text) {
       if (!text) return;
-      window.kolbo.sendMessage('Edit this image' +
+      return window.kolbo.sendMessage('Edit this image' +
         '\\n🖼 Reference image: ' + currentUrl() +
         '\\nEdit instruction: ' + text);
     });
@@ -1792,7 +1943,11 @@ function openPromptRow(placeholder, onSend) {
   input.placeholder = placeholder;
   input.value = '';
   input.focus();
-  el('action-send').onclick = function () { row.classList.remove('open'); onSend(input.value.trim()); };
+  el('action-send').onclick = function () {
+    row.classList.remove('open');
+    // The app did not take it: what was typed is still there to send again or copy.
+    Promise.resolve(onSend(input.value.trim())).catch(function () { row.classList.add('open'); window.kolbo.notifySize(); });
+  };
   input.onkeydown = function (e) { if (e.key === 'Enter') el('action-send').onclick(); };
   el('action-cancel').onclick = function () { row.classList.remove('open'); };
   window.kolbo.notifySize();
@@ -1983,9 +2138,8 @@ window.kolbo.onToolResult(function (result) {
   // Tool errored (or returned plain text): show it instead of a dead blank card.
   var txt = '';
   try { txt = (result.content || []).filter(function (c) { return c.type === 'text'; }).map(function (c) { return c.text; }).join(' '); } catch (e) {}
-  if (/timed out|timeout/i.test(txt)) {
-    return renderTrackingIssue((txt || 'Tracking timed out. The generation may still be running.').slice(0, 300));
-  }
+  // An upload that ran out of time comes before the request, so nothing is running.
+  if (/timed out|timeout|may have started/i.test(txt) && !/(upload|lookup) timed out/i.test(txt)) return renderUnconfirmed();
   if (result.isError || /error|failed/i.test(txt)) {
     renderError((txt || 'The request failed.').slice(0, 300));
   }
