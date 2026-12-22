@@ -6,7 +6,7 @@
 const { z } = require('zod');
 const FormData = require('form-data');
 const { pollUntilDone, waitWindowMs, failureReason } = require('../polling');
-const { resolveToBuffer, pollOrTimedOut, INLINE_WAIT_MS, creditFields, projectIdField, sessionIdField, inlineImageBlocks, linkFields, uiGenerating, asyncGenerating, uiCompleted, playbackFor, appsEnabled } = require('./_shared');
+const { resolveToBuffer, pollOrTimedOut, INLINE_WAIT_MS, creditFields, projectIdField, sessionIdField, inlineImageBlocks, linkFields, uiGenerating, asyncGenerating, uiCompleted, playbackFor, noCardHint, appsEnabled } = require('./_shared');
 const { ownedUrl } = require('./owned-url');
 const { UI, uiResult, canonicalModelId, assertModelSupportsType, modelInfo, voiceInfo, resolveCatalogAspectRatio } = require('../apps');
 const { modelTypeForEditOperation, assertExecutableEditModel } = require('./editModelCatalog');
@@ -2641,7 +2641,7 @@ function registerGenerateTools(server, client, options = {}) {
         return uiResult(UI.transcript, JSON.stringify({
           status: 'submitted',
           generation_id: startResponse.generation_id,
-          _widget_note: 'A live Kolbo transcription widget is rendering above — it shows progress, the transcript text, and SRT/TXT download buttons. Tell the user it is transcribing. If you need the transcript text for a follow-up step, call get_generation_status ONCE with this generation_id and wait=true — it blocks until done; do NOT poll in a loop.',
+          _widget_note: 'A live Kolbo transcription widget is rendering above — it shows progress, the transcript text, and SRT/TXT download buttons. Tell the user it is transcribing. If you need the transcript text for a follow-up step, call get_generation_status ONCE with this generation_id and wait=true — it blocks until done; do NOT poll in a loop. ' + noCardHint('get_generation_status'),
         }, null, 2), {
           widget: 'transcript', phase: 'generating',
           generation_id: startResponse.generation_id,

@@ -973,7 +973,7 @@ async function uiGenerating(p) {
     ...(p.failed_submissions && p.failed_submissions.length
       ? { failed_submissions: p.failed_submissions } : {}),
     ...(p.warning ? { _warning: p.warning } : {}),
-    _widget_note: 'A live Kolbo widget is rendering this generation for the user (progress + final result + action buttons). Tell the user it is generating and the card above will update. CREDIT GUARD: END YOUR TURN now â€” do not keep Thinking, writing skills/files, or planning while the card spins (that burns coding credits). Do NOT poll in a loop. If you need the output URLs for a follow-up step, call get_generation_status ONCE with wait=true as the only next tool â€” it blocks until done. Tracking several generations? Pass ALL their ids in generation_ids in that one call.',
+    _widget_note: 'A live Kolbo widget is rendering this generation for the user (progress + final result + action buttons). Tell the user it is generating and the card above will update. CREDIT GUARD: END YOUR TURN now â€” do not keep Thinking, writing skills/files, or planning while the card spins (that burns coding credits). Do NOT poll in a loop. ' + noCardHint(structured.poll_tool) + ' If you need the output URLs for a follow-up step, call ' + structured.poll_tool + ' ONCE with wait=true as the only next tool â€” it blocks until done.' + (structured.poll_tool === 'get_generation_status' ? ' Tracking several generations? Pass ALL their ids in generation_ids in that one call.' : ''),
     _paid_note: 'This generation is RUNNING and the user is paying for it. If you now realize the tool, model, or parameters were wrong, call cancel_generation with this generation_id FIRST, then start the replacement â€” never leave a wrong generation running alongside its retry (the user gets two cards and two charges).',
   }, null, 2);
   const inline = await completeInline(p, structured);
@@ -1102,6 +1102,10 @@ function preferOwnedUrls(urls) {
   });
   return ours.length ? ours : (list.length ? list : urls);
 }
+
+// Every remote app gets the submit card, also one that only shows text, and the server
+// cannot tell them apart at this point.
+const noCardHint = (statusTool) => `If this app does not show Kolbo cards, call ${statusTool} once with wait=true and give the user the link; if it is still processing, say so and check again when asked.`;
 
 // A clip some browsers cannot decode has an H.264 copy at the same index of the API's
 // playback_urls. Returns that list for the urls that were kept, or undefined when none has one.
@@ -1424,6 +1428,7 @@ module.exports = {
   asyncGenerating,
   uiCompleted,
   playbackFor,
+  noCardHint,
   insufficientCreditsResult,
   appsEnabled,
 };
