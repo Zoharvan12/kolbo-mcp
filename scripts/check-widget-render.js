@@ -502,7 +502,7 @@ async function chatgptHostSeedsAndRenders() {
   assert.equal(deliveries, 1, 'theme changes must not replay an unchanged result');
   // JSON-RPC results can also arrive before a widget subscribes.
   const early = { structuredContent: { phase: 'completed', widget: 'generation', kind: 'image', urls: ['https://media.kolbo.ai/early.png'] } };
-  window.dispatchEvent({ type: 'message', data: { jsonrpc: '2.0', method: 'ui/notifications/tool-result', params: early } });
+  window.dispatchEvent({ type: 'message', source: window.parent, data: { jsonrpc: '2.0', method: 'ui/notifications/tool-result', params: early } });
   let replay;
   window.kolbo.onToolResult((result) => { replay = result; });
   assert.strictEqual(replay, early, 'MCP Apps result was not retained for late subscribers');

@@ -94,6 +94,10 @@ const BRIDGE_JS = `
   }
 
   window.addEventListener('message', function (ev) {
+    // Only the host talks to a card. Every other frame on the page can post here too,
+    // and a forged result made the card call any tool it named. A browser always sets
+    // source (a window, or null once the sender is gone); undefined is a test's plain object.
+    if (ev.source !== undefined && ev.source !== window.parent) return;
     var m = ev.data;
     if (!m || m.jsonrpc !== '2.0') return;
     if (m.id != null && (m.result !== undefined || m.error !== undefined)) {
