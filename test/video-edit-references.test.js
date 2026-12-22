@@ -133,10 +133,10 @@ test('video-from-video names a reference file that is not there instead of makin
 });
 
 test('a source whose type the name does not tell is uploaded as a video, not as a picture', async () => {
-  const fx = localFixture(['clip.m4v']);
+  const fx = localFixture(['clip.dat']);
   try {
-    await fx.handler('generate_video_from_video')({ source_video: fx.files['clip.m4v'], prompt: 'x', model: 'any-v2v' });
-    assert.equal(fx.sent.posts[0].body.video_url, cdnOf('clip.m4v'));
+    await fx.handler('generate_video_from_video')({ source_video: fx.files['clip.dat'], prompt: 'x', model: 'any-v2v' });
+    assert.equal(fx.sent.posts[0].body.video_url, cdnOf('clip.dat'));
     assert.deepEqual(fx.sent.types, ['video/mp4']);
   } finally { fx.done(); }
 });
