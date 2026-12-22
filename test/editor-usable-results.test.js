@@ -51,3 +51,25 @@ test('an export error that is not a timeout still surfaces', async () => {
   const { tools } = setup(() => { throw Object.assign(new Error('Editor session not found (or not yours).'), { code: 'EDITOR_OPERATION_FAILED', status: 400 }); });
   await assert.rejects(tools.export_video_editor_session.handler({ session_id: 's1' }), /not found/);
 });
+
+// ---- F134: the API answers with a path; a user needs a link
+test('every editor tool returns a link the user can open', async () => {
+  const path = '/video-tools?tool=video-editor&session=s1';
+  const link = `https://app.kolbo.ai${path}`;
+  const one = setup(() => ({ success: true, data: { session_id: 's1', editor_url: path } })).tools;
+  for (const [name, args] of [
+    ['get_video_editor_session', { session_id: 's1' }],
+    ['create_video_editor_session', { project_id: 'p1', name: 'x' }],
+    ['update_video_editor_session', { session_id: 's1', expected_revision: 'r1' }],
+  ]) assert.equal(parse(await one[name].handler(args)).data.editor_url, link, name);
+  const list = setup(() => ({ success: true, data: { sessions: [{ session_id: 's1', editor_url: path }], has_more: false } })).tools;
+  assert.deepEqual(parse(await list.list_video_editor_sessions.handler({ project_id: 'p1' })),
+    { success: true, data: { sessions: [{ session_id: 's1', editor_url: link }], has_more: false } });
+});
+
+test('a full link from the API, and an answer without one, stay as they are', async () => {
+  for (const answer of [{ success: true, data: { editor_url: 'https://studio.example.com/x' } }, { success: true, data: null }, { success: true }]) {
+    const { tools } = setup(() => answer);
+    assert.deepEqual(parse(await tools.get_video_editor_session.handler({ session_id: 's1' })), answer);
+  }
+});

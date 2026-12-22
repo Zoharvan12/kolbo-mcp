@@ -2,8 +2,17 @@
 const { z } = require('zod');
 const { REMOTE_WAIT_MS } = require('../polling');
 
+// The API answers with a path ("/video-tools?..."), which nobody can open from a chat.
+const APP = 'https://app.kolbo.ai';
+const linked = row => (typeof row?.editor_url === 'string' && row.editor_url.startsWith('/') ? { ...row, editor_url: APP + row.editor_url } : row);
+function withLinks(answer) {
+  if (!answer?.data) return answer;
+  const data = linked(answer.data);
+  return { ...answer, data: Array.isArray(data.sessions) ? { ...data, sessions: data.sessions.map(linked) } : data };
+}
+
 function registerEditorTools(server, client) {
-  const output = data => ({ content: [{ type: 'text', text: JSON.stringify(data) }] });
+  const output = data => ({ content: [{ type: 'text', text: JSON.stringify(withLinks(data)) }] });
   server.tool('get_video_editor_schema',
     'Read the full writable Video Editor schema before advanced edits. Documents every clip, track, caption and session setting, timing units, revision checks and operation semantics.', {},
     async () => output(await client.get('/v1/editor/schema')));
@@ -41,7 +50,7 @@ function registerEditorTools(server, client) {
         fade_in_ms: z.number().finite().min(0).max(1800000).optional(), fade_out_ms: z.number().finite().min(0).max(1800000).optional() })).max(16).optional(),
       texts: z.array(z.object({ content: z.string().min(1).max(2000), start_ms: z.number().finite().min(0).max(1800000).optional(), duration_ms: z.number().finite().min(0).max(1800000).optional(), font_size: z.number().finite().min(8).max(512).optional(), color: z.string().optional(), vertical: z.enum(['top', 'middle', 'bottom']).optional() })).max(120).optional(),
     },
-    async args => ({ content: [{ type: 'text', text: JSON.stringify(await client.post('/v1/editor/sessions', args)) }] })
+    async args => output(await client.post('/v1/editor/sessions', args))
   );
   server.tool('export_video_editor_session',
     'Export an owned Video Editor timeline to MP4. Identical snapshots reuse the same job. If pending, call again with the returned job_id; do not recreate the timeline. If the call times out or comes back without a job_id, the render goes on: call again with the same arguments, an unchanged timeline is not rendered twice. retry_failed explicitly retries a terminal failed/cancelled snapshot and cannot be combined with job_id. This exports media to the library, not a public website.',
