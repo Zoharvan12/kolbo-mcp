@@ -457,7 +457,13 @@ async function pollOrTimedOut(client, generationId, { keepAfter, ...pollOpts } =
   try {
     return { result: await pollUntilDone(client, generationId, pollOpts) };
   } catch (err) {
-    if (!err || !err.timedOut) throw err;
+    if (!err || !err.timedOut) {
+      // Only the check failed; the job is paid. In front: [KOLBO_AUTH_EXPIRED] stays the last word.
+      if (err && err.name !== 'GenerationFailedError' && err.name !== 'AbortError') {
+        err.message = `Job ${generationId} was submitted and may still be running: call get_generation_status with that id, do not run this tool again. ${err.message}`;
+      }
+      throw err;
+    }
     // Untrack so the MCP host aborting this tool call does NOT cancel the generation.
     progress.untrackGeneration(generationId);
     return {

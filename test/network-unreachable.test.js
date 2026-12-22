@@ -38,6 +38,25 @@ test('an unreachable Kolbo is said in plain words, whatever the call', async () 
   assert.equal(error.cause?.cause?.code, 'ECONNREFUSED', 'the original error is kept for logs');
 });
 
+test('a key with a stray character is explained in plain words and never shown', async (t) => {
+  let sent = 0;
+  t.mock.method(global, 'fetch', async (_url, init) => { new Headers(init.headers); sent++; return { ok: true, status: 200, headers: new Headers(), json: async () => ({ ok: true }) }; });
+  for (const key of ['kolbo_SECRET1\nSECRET2', '\u201ckolbo_SECRET\u201d', 'kolbo SECRET', 'kolbo_SECRET\u200b', 'kolbo_SECRET\u00a0']) {
+    const client = new KolboClient({ apiKey: key, apiBase: 'https://example.test/api' });
+    for (const attempt of [() => client.get('/v1/models'), () => client.post('/v1/generate/video', {}), () => client.postMultipart('/v1/media/upload', form),
+      () => usd.call('check_credits', {}, client).then((r) => { throw new Error(r.content[0].text); })]) {
+      await assert.rejects(attempt(), (error) => {
+        assert.match(error.message, /^The Kolbo API key contains a character that does not belong in it .*app\.kolbo\.ai\/developer/);
+        assert.doesNotMatch(`${error.message} ${error.stack} ${error.cause || ''}`, /SECRET/);
+        return true;
+      });
+    }
+  }
+  assert.equal(sent, 0);
+  // A line break at the end of the key works: fetch drops it.
+  assert.equal((await new KolboClient({ apiKey: 'kolbo_ok\r\n', apiBase: 'https://example.test/api' }).get('/v1/models')).ok, true);
+});
+
 test('a submit whose connection drops warns that it may have started; one that never left does not', async (t) => {
   const client = new KolboClient({ apiKey: 'k', apiBase: 'https://example.test/api' });
   const drop = (code) => t.mock.method(global, 'fetch', async () => { throw Object.assign(new TypeError('fetch failed'), { cause: Object.assign(new Error('x'), { code }) }); });
@@ -49,6 +68,25 @@ test('a submit whose connection drops warns that it may have started; one that n
   t.mock.restoreAll();
   drop('ENOTFOUND');
   await assert.rejects(client.post('/v1/generate/video', {}), (e) => !maybe.test(e.message));
+});
+
+test('under Bun, an unreachable Kolbo is told apart from a submit that may have started', async (t) => {
+  const client = new KolboClient({ apiKey: 'k', apiBase: 'https://example.test/api' });
+  const maybe = /it may have started/;
+  // Bun puts the code on the error itself: a plain Error up to 1.3, a TypeError from 1.4.
+  for (const [Kind, code, warns] of [[Error, 'ConnectionRefused', false], [Error, 'ECONNRESET', true], [Error, 'ConnectionClosed', true],
+    [TypeError, 'ECONNREFUSED', false], [TypeError, 'ENOTFOUND', false], [TypeError, 'ECONNRESET', true]]) {
+    t.mock.method(global, 'fetch', async () => { throw Object.assign(new Kind('Unable to connect. Is the computer able to access the url?'), { code }); });
+    await assert.rejects(client.post('/v1/generate/video', {}), (error) => {
+      assert.match(error.message, /^Could not reach Kolbo at example\.test/, `${Kind.name} ${code}`);
+      assert.equal(maybe.test(error.message), warns, `${Kind.name} ${code}`);
+      assert.equal(error.status, 0);
+      return true;
+    });
+    t.mock.restoreAll();
+  }
+  // A wrong address is still not called a network problem.
+  await assert.rejects(new KolboClient({ apiKey: 'k', apiBase: 'not-a-url' }).get('/v1/models'), (error) => !/Could not reach/.test(error.message));
 });
 
 test('one dropped status check does not end the wait for a paid job', async (t) => {

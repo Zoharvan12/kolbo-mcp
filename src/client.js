@@ -76,18 +76,39 @@ class KolboApiError extends Error {
 
 // fetch() reports every connection problem as "fetch failed". Status 0 keeps it a passing
 // problem for polling.js, so one dropped status read never ends the wait for a paid job.
-const NEVER_SENT = new Set(['ECONNREFUSED', 'ENOTFOUND', 'EAI_AGAIN', 'UND_ERR_CONNECT_TIMEOUT']);
+// Node puts the code on the cause; Bun (Kolbo Code) on the error itself, with a text of its own.
+const NEVER_SENT = new Set(['ECONNREFUSED', 'ConnectionRefused', 'ENOTFOUND', 'EAI_AGAIN', 'UND_ERR_CONNECT_TIMEOUT']);
+const NETWORK_CODE = /^(E(?!RR_)|Connection)/;
+const MAYBE_STARTED = ' If this was a generation, check get_generation_status or list_media before trying again; it may have started.';
 function networkError(err, url, method) {
-  if (err.name === 'TypeError' && err.message !== 'fetch failed') return err; // a bad address or key, not the network
-  const mayHaveStarted = method === 'POST' && !NEVER_SENT.has(err.cause?.code);
-  const maybeStarted = mayHaveStarted
-    ? ' If this was a generation, check get_generation_status or list_media before trying again; it may have started.' : '';
+  if (err.name === 'TypeError' && err.message !== 'fetch failed' && !NETWORK_CODE.test(err.code)) return err; // a bad address, not the network
+  const mayHaveStarted = method === 'POST' && !NEVER_SENT.has(err.cause?.code || err.code);
   const error = new KolboApiError(
-    `Could not reach Kolbo at ${new URL(url).host}. Check the internet connection, VPN or firewall.${maybeStarted}`,
+    `Could not reach Kolbo at ${new URL(url).host}. Check the internet connection, VPN or firewall.${mayHaveStarted ? MAYBE_STARTED : ''}`,
     { code: 'NETWORK_ERROR', status: 0 }
   );
   error.cause = err;
   error.mayHaveStarted = mayHaveStarted; // paid tools that answer inline warn about the charge on this
+  return error;
+}
+
+/** The key, checked before fetch() sees it: fetch answers one it cannot send with a riddle that may contain the key. */
+function sendableKey(key) {
+  if (/^[\t\r\n ]*[\x21-\x7e]+[\t\r\n ]*$/.test(key)) return key;
+  throw new KolboApiError('The Kolbo API key contains a character that does not belong in it (a curly quote, a space or a line break). Copy it again from https://app.kolbo.ai/developer.', { code: 'INVALID_API_KEY' });
+}
+
+/** The body as JSON, or undefined for a gateway page or a cut-off answer. Read it before the abort signals are let go. */
+const readJson = (response) => response.json().catch((err) => { if (isAbortError(err)) throw err; });
+
+/** An answer that is not the API's JSON. After a submit it says nothing about whether the job started. */
+function unreadableAnswer(response, method, hint = '') {
+  const mayHaveStarted = method === 'POST' && (response.ok || response.status >= 500);
+  const error = new KolboApiError(
+    `${`API error: ${response.status} ${response.statusText}`.trimEnd()}${hint}${mayHaveStarted ? `.${MAYBE_STARTED}` : ''}`,
+    { status: response.status, data: null }
+  );
+  error.mayHaveStarted = mayHaveStarted;
   return error;
 }
 
@@ -430,7 +451,8 @@ class KolboClient {
    * Run a request; when the server refuses the key, get a working one and retry ONCE.
    * A 401 is refused before the route runs, so replaying a paid submit is safe. Saved
    * logins die on a password change and after a year: take a newer key from the auth
-   * store, else sign in again. Never for a key the host injected (the host owns it).
+   * store, else sign in again. Never for a key the host injected (the host owns it)
+   * or the user typed.
    * `background` reads (cards repeat a status read on a timer) never open a browser, and
    * neither does a 401 a route passed on from somewhere else (err.keyRefused is unset).
    */
@@ -441,10 +463,12 @@ class KolboClient {
     try {
       return await attempt();
     } catch (err) {
-      if (err?.status !== 401 || auth.source === 'host' || require('./usd').refusal(err)) throw err;
+      // A key the user typed names the account to bill: a saved login may be another one.
+      const typed = auth.source === 'env' && this._allowBrowserLogin;
+      if (err?.status !== 401 || auth.source === 'host' || typed || require('./usd').refusal(err)) throw err;
       // Another call may have replaced the key while this one was in flight.
       if (auth.key === usedKey && !this._tryRefreshKey()) {
-        if (background || !err.keyRefused || auth.source === 'env' || !this._allowBrowserLogin) throw err;
+        if (background || !err.keyRefused || !this._allowBrowserLogin) throw err;
         await this._login();
       }
       return attempt();
@@ -461,7 +485,7 @@ class KolboClient {
   async _doRequest(method, reqPath, body = null, requestOptions = {}) {
     const url = `${this.baseUrl}${reqPath}`;
     const headers = {
-      'X-API-Key': this.apiKey,
+      'X-API-Key': sendableKey(this.apiKey),
       'Content-Type': 'application/json'
     };
     // Stable per-app-launch identifier from the parent process (Kolbo Code
@@ -486,9 +510,10 @@ class KolboClient {
     const composed = composeSignals([callerSignal, timeoutSignal(requestTimeoutMs)]);
     options.signal = composed.signal;
 
-    let response;
+    let response, data;
     try {
       response = await fetch(url, options);
+      data = await readJson(response);
     } catch (err) {
       if (isAbortError(err)) {
         if (callerSignal?.aborted) {
@@ -509,15 +534,7 @@ class KolboClient {
       composed.cleanup();
     }
 
-    let data;
-    try {
-      data = await response.json();
-    } catch (_) {
-      throw new KolboApiError(`API error: ${response.status} ${response.statusText}`, {
-        status: response.status,
-        data: null
-      });
-    }
+    if (data === undefined) throw unreadableAnswer(response, method);
 
     if (!response.ok || data.success === false) {
       // Some routes answer { error: { code, message } } instead of { error, code }.
@@ -616,7 +633,7 @@ class KolboClient {
 
   async _doMultipart(method, reqPath, formData, body) {
     const headers = {
-      'X-API-Key': this.apiKey,
+      'X-API-Key': sendableKey(this.apiKey),
       ...formData.getHeaders()
     };
     // Same caller-session header as JSON requests — see _doRequest.
@@ -633,7 +650,7 @@ class KolboClient {
 
     const callerSignal = progress.signal();
     const composed = composeSignals([callerSignal, timeoutSignal(UPLOAD_TIMEOUT_MS)]);
-    let response;
+    let response, data;
     try {
       response = await fetch(url, {
         method,
@@ -645,6 +662,7 @@ class KolboClient {
         credentials: 'omit',
         signal: composed.signal
       });
+      data = await readJson(response);
     } catch (err) {
       if (isAbortError(err)) {
         if (callerSignal?.aborted) {
@@ -664,16 +682,10 @@ class KolboClient {
       composed.cleanup();
     }
 
-    let data;
-    try {
-      data = await response.json();
-    } catch (_) {
+    if (data === undefined) {
       const hint = response.status === 413 && reqPath !== '/v1/media/upload'
         ? '. The file is too large to send with this call: upload it with upload_media first, then pass the URL it returns' : '';
-      throw new KolboApiError(`API error: ${response.status} ${response.statusText}${hint}`, {
-        status: response.status,
-        data: null
-      });
+      throw unreadableAnswer(response, method, hint);
     }
 
     if (!response.ok || data.success === false) {
@@ -714,3 +726,4 @@ class KolboClient {
 module.exports = KolboClient;
 module.exports.KolboApiError = KolboApiError;
 module.exports.networkError = networkError;
+module.exports.sendableKey = sendableKey;

@@ -219,7 +219,15 @@ function registerMediaTools(server, client, options = {}) {
       // A local file over the direct cap, or any upload with a large-upload purpose, goes
       // straight to storage in parts (up to 5 GB). Only a local install can read the path.
       if (!options.remote && source) assertNotWebAddress(source); // before the disk is touched
-      const local = !options.remote && source && !/^https?:\/\//i.test(source) && fs.existsSync(source);
+      const onDisk = !options.remote && source && !/^https?:\/\//i.test(source);
+      const local = onDisk && fs.existsSync(source);
+      // The library upload below would drop these without a word. A path that is not there gets its own error.
+      if ((review_asset_id || review_asset_name || purpose === 'review') && !(onDisk && purpose === 'review')) {
+        throw new Error('Nothing was uploaded. Adding a file to a review here needs purpose "review" and a local path on a local install. Otherwise pass its URL to add_review_version or create_review_asset; a file without a URL is uploaded first, without these arguments.');
+      }
+      if ((purpose === 'social-publish' || retention === 'temp') && !onDisk) {
+        throw new Error('Nothing was uploaded. A publish-only (temp) file needs a local path on a local install, or create_upload_ticket with purpose "social-publish", filename and size_bytes. Without these arguments the file is stored in the media library.');
+      }
       if (local && (purpose || retention || fs.statSync(source).size > MAX_DIRECT_BYTES)) {
         const out = await uploadLargeFromPath(client, source, {
           purpose: purpose || (retention ? undefined : 'video-tool'), retention, filename,

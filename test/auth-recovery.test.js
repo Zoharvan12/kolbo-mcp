@@ -145,6 +145,22 @@ test('a refused KOLBO_API_KEY says where to get a new one', async (t) => {
   assert.equal(logins(), 0);
 });
 
+test('a refused KOLBO_API_KEY never moves the work to another account saved on this computer', async (t) => {
+  store('other-account');
+  const keys = api(t, ['other-account'], { message: 'Invalid API key', tokenExpired: false });
+  process.env.KOLBO_API_KEY = 'typed-key';
+  t.after(() => { delete process.env.KOLBO_API_KEY; });
+  const typed = new KolboClient({ apiBase });
+  for (const attempt of [() => typed.post('/v1/generate/video', { prompt: 'x' }), () => typed.postMultipart('/v1/media/upload', form), () => typed.get('/v1/models')]) {
+    await assert.rejects(attempt(), (e) => /The key in KOLBO_API_KEY was refused/.test(e.message) && /\[KOLBO_AUTH_EXPIRED\]$/.test(e.message));
+  }
+  assert.deepEqual(keys, ['typed-key', 'typed-key', 'typed-key']);
+  // Kolbo Code sets the key and the saved login itself, so there a newer login is the same user.
+  process.env.KOLBO_CALLER_SESSION_ID = 's1';
+  try { assert.equal((await new KolboClient({ apiBase }).get('/v1/models')).ok, true); } finally { delete process.env.KOLBO_CALLER_SESSION_ID; }
+  assert.deepEqual(keys.slice(3), ['typed-key', 'other-account']);
+});
+
 test('a USD key refusal is not a dead login', async (t) => {
   store('usd-key');
   const keys = api(t, [], { message: 'USD API key is restricted to the developer console API', tokenExpired: false });
