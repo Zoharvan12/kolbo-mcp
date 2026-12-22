@@ -65,6 +65,9 @@ function boot(sc) {
   el('phase-chip').textContent = sc.duration ? fmtDur(sc.duration) : 'Done';
   if (sc.audio_url) {
     el('player').innerHTML = '<audio src="' + esc(sc.audio_url) + '" controls style="width:100%;height:36px;margin-bottom:10px"></audio>';
+    // A link the card may not load (another site) or an expired file: no player
+    // beats a play button that does nothing. The transcript is unaffected.
+    el('player').querySelector('audio').addEventListener('error', function () { el('player').innerHTML = ''; window.kolbo.notifySize(); });
   }
   el('stage').classList.remove('k-empty');
   el('stage').innerHTML = '<div style="max-height:280px;overflow-y:auto;padding:10px 12px;border-radius:10px;' +
