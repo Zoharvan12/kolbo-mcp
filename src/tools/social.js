@@ -42,16 +42,27 @@ const WHEN = 'ISO 8601 with the timezone offset, e.g. 2027-01-15T18:00:00+02:00.
 // tool. Answer before that, and never with the client's generic timeout text: an agent that posts again puts
 // the same video on the account twice. The API keeps sending, and its post row exists before the upload starts.
 const SEND = { timeoutMs: REMOTE_WAIT_MS };
+/** Sent, but no answer: a dropped connection, a gateway page, a time-out. It may be public already. */
+const lostAnswer = (err) => err?.mayHaveStarted || err?.code === 'REQUEST_TIMEOUT';
 async function send(post) {
   try {
     return result(await post());
   } catch (err) {
-    if (err?.code !== 'REQUEST_TIMEOUT') throw err;
+    if (!lostAnswer(err)) throw err;
     const from = new Date(Date.now() - 3600000).toISOString();
     return result({
       pending: true, status: 'submitting',
       message: `Kolbo is still sending this to the platform; it is not confirmed yet. Do not call this tool again: that would post it twice. In a minute call list_social_posts with from "${from}" to see the post and its status. If the post is not in that list, it was not created and may be sent again.`,
     });
+  }
+}
+/** A reply or message: the client's own advice is about generations, which never list it. */
+async function sendMessage(sent, look) {
+  try {
+    return result(await sent);
+  } catch (err) {
+    if (lostAnswer(err)) err.message = `No answer arrived, so it may already have been sent. Check ${look} before sending it again.`;
+    throw err;
   }
 }
 const PLATFORMS = ['instagram', 'facebook', 'threads', 'tiktok', 'youtube', 'linkedin', 'x', 'bluesky', 'pinterest'];
@@ -259,7 +270,7 @@ function registerSocialTools(server, client, options = {}) {
   tool('reply_social_comment', ANN.write,
     'Social Planner (beta): reply to a comment (reply_to = comment id) or add a new top-level comment on the post (omit reply_to). Posts publicly as the account: show the user the exact text and get approval first.',
     { ...commentTarget, text: z.string().min(1).max(2200), reply_to: z.string().max(300).optional() },
-    async ({ post_id, account_id, platform_post_id, ...body }) => result(await client.post(commentsPath({ post_id, account_id, platform_post_id }), body)));
+    async ({ post_id, account_id, platform_post_id, ...body }) => sendMessage(client.post(commentsPath({ post_id, account_id, platform_post_id }), body), 'list_social_comments'));
 
   tool('moderate_social_comment', ANN.destroy,
     'Social Planner (beta): hide, unhide or delete a comment on the account\'s post. Instagram, Facebook and Threads can hide; LinkedIn only delete; Threads deletes only the account\'s own comments. Not available on the other platforms. Only on the user\'s request.',
@@ -304,7 +315,7 @@ function registerSocialTools(server, client, options = {}) {
   tool('send_social_message', ANN.write,
     "Social Planner (beta): send a direct message on Instagram or Facebook Messenger. recipient_id = a participant id from list_social_conversations, allowed only within 24 h of that person's last message (otherwise it fails with WINDOW_CLOSED: the platform does not allow it, so the person has to write again first), OR comment_id = a private reply to that comment's author (one per comment, within 7 days of the comment). Sends as the account: show the user the exact text and get approval first.",
     { account_id: id, text: z.string().min(1).max(1000), recipient_id: z.string().max(300).optional(), comment_id: z.string().max(300).optional() },
-    async ({ account_id, ...body }) => result(await client.post(`/v1/social/accounts/${account_id}/messages`, body)));
+    async ({ account_id, ...body }) => sendMessage(client.post(`/v1/social/accounts/${account_id}/messages`, body), 'get_social_conversation'));
 
   tool('list_social_reviews', ANN.readRemote,
     'Social Planner (beta): ratings and recommendations people left on a connected Facebook Page, newest first (read-only: they cannot be answered here). Pass next as after for more. Answers 403 AWAITING_PLATFORM_APPROVAL until Facebook approves this permission for Kolbo; engage.reviews in list_social_accounts shows the state.',
@@ -404,7 +415,7 @@ function registerSocialTools(server, client, options = {}) {
         const preview = await client.post('/v1/social/broadcasts/preview', { account_id: body.account_id, tags: body.tags, tag_match: body.tag_match });
         return result({ ...preview, note: 'Nothing was sent. Show these numbers to the user and call again with confirm: true after they agree.' });
       }
-      return result(await client.post('/v1/social/broadcasts', body));
+      return sendMessage(client.post('/v1/social/broadcasts', body), 'get_social_broadcast with this account_id');
     });
 
   tool('get_social_broadcast', ANN.read,

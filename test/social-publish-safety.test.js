@@ -4,6 +4,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const { z } = require('zod');
 const { registerSocialTools } = require('../src/tools/social');
+const { realServer } = require('./support/real-server');
 
 const ID = 'a'.repeat(24);
 const ID2 = 'b'.repeat(24);
@@ -94,6 +95,55 @@ test('a post still uploading answers inside the host limit and says not to post 
     assert.doesNotMatch(r.content[0].text, /get_generation_status/);
   }
   for (const c of calls) assert.ok(c.options.timeoutMs < 60000, 'answers before a 60 s host gives up');
+});
+
+// The API writes the post row, then calls the platform, with no check for a repeat: after a lost answer the post may be live.
+const LOST = {
+  'a dropped connection': () => { throw new TypeError('fetch failed'); },
+  'a gateway page': { status: 502, raw: '<html>502</html>' },
+  'a cut-off answer': { status: 200, raw: '{"success":true,"po' },
+  'a time-out': () => { throw Object.assign(new Error('timeout'), { name: 'TimeoutError' }); },
+};
+const POSTS = [
+  ['publish_social_post', { account_id: ID, format: 'video' }, '/v1/social/posts'],
+  ['cross_post_social', { targets: [{ account_id: ID }], format: 'video' }, '/v1/social/posts/batch'],
+  ['retry_social_post', { post_id: ID }, `/v1/social/posts/${ID}/retry`],
+];
+const MESSAGES = [
+  ['reply_social_comment', { post_id: ID, text: 'Thanks!' }, `/v1/social/posts/${ID}/comments`, 'list_social_comments'],
+  ['send_social_message', { account_id: ID, recipient_id: 'p1', text: 'Hi' }, `/v1/social/accounts/${ID}/messages`, 'get_social_conversation'],
+  ['create_social_broadcast', { account_id: ID, text: 'Hi', confirm: true }, '/v1/social/broadcasts', 'get_social_broadcast'],
+];
+
+for (const [what, reply] of Object.entries(LOST)) {
+  test(`${what} after sending a post says to look in the calendar, not to post again`, async (t) => {
+    for (const [name, args, path] of POSTS) {
+      const r = await realServer(t, { [`POST ${path}`]: reply }).call(name, args);
+      assert.equal(parse(r).pending, true, name);
+      assert.match(parse(r).message, /do not call this tool again.*list_social_posts/i);
+      assert.doesNotMatch(r.content[0].text, /generation|list_media/);
+    }
+  });
+
+  test(`${what} after sending a reply or message says to look before sending it again`, async (t) => {
+    for (const [name, args, path, look] of MESSAGES) {
+      await assert.rejects(realServer(t, { [`POST ${path}`]: reply }).call(name, args), (err) => {
+        assert.match(err.message, /may already have been sent/, name);
+        assert.ok(err.message.includes(look), err.message);
+        assert.doesNotMatch(err.message, /generation|list_media/);
+        return true;
+      });
+    }
+  });
+}
+
+test('a failure the API reports itself, and a connection that never left, stay normal errors', async (t) => {
+  for (const [name, args, path] of [...POSTS, ...MESSAGES]) {
+    const refused = realServer(t, { [`POST ${path}`]: { status: 500, body: { success: false, error: 'The platform refused it' } } });
+    await assert.rejects(refused.call(name, args), /^KolboApiError: The platform refused it$/);
+    const offline = realServer(t, { [`POST ${path}`]: () => { throw Object.assign(new TypeError('fetch failed'), { cause: { code: 'ENOTFOUND' } }); } });
+    await assert.rejects(offline.call(name, args), (err) => /Could not reach Kolbo/.test(err.message) && !/already have been sent/.test(err.message));
+  }
 });
 
 test('any other failure of a post still surfaces as the error it is', async () => {
