@@ -94,7 +94,7 @@ test('a failed Creative Director batch ends as Failed, not as finished', async (
   assert.equal(card.calls.length, 2);
   assert.equal(card.chip(), 'Failed');
   assert.match(card.text('stage'), /Creative Director generation failed/);
-  assert.equal(card.storage.size, 0, 'a failure must not be stored as a finished result');
+  assert.deepEqual([...card.storage.keys()].filter((k) => k.startsWith('kolbo:done:')), [], 'a failure must not be stored as a finished result');
 });
 
 test('a status check of a running batch becomes a live card that finishes on its own', async () => {

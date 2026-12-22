@@ -781,24 +781,34 @@ function doneKey(sc) {
   var id = (sc && sc.generation_id) || (ids && ids[0]);
   return id ? DONE_PREFIX + (ids && ids.length > 1 ? ids.join(',') : id) : '';
 }
-function cacheDone(done) {
+function cacheDone(done) { remember(DONE_PREFIX, DONE_KEEP, doneKey(done), { t: Date.now(), d: done }); }
+// Stores a row and drops the oldest of its kind. False when this app keeps nothing.
+function remember(prefix, keep, key, row) {
   try {
-    var key = doneKey(done);
-    var raw = key && JSON.stringify({ t: Date.now(), d: done });
-    if (!raw || raw.length > 200000) return;
+    var raw = key && JSON.stringify(row);
+    if (!raw || raw.length > 200000) return false;
     localStorage.setItem(key, raw);
     var rows = [];
     for (var i = 0; i < localStorage.length; i++) {
       var k = localStorage.key(i);
-      if (k && k.indexOf(DONE_PREFIX) === 0) {
+      if (k && k.indexOf(prefix) === 0) {
         var t = 0;
         try { t = JSON.parse(localStorage.getItem(k)).t || 0; } catch (e) {}
         rows.push({ k: k, t: t });
       }
     }
     rows.sort(function (x, y) { return y.t - x.t; });
-    rows.slice(DONE_KEEP).forEach(function (r) { localStorage.removeItem(r.k); });
-  } catch (e) {}
+    rows.slice(keep).forEach(function (r) { localStorage.removeItem(r.k); });
+    return true;
+  } catch (e) { return false; }
+}
+// The assistant hears about a failure once, not again each time the chat is opened. Where
+// nothing can be stored, only a card that saw the job run may tell it.
+var TOLD_PREFIX = 'kolbo:told:';
+function tellFailure(sc, text) {
+  var key = doneKey(sc).replace(DONE_PREFIX, TOLD_PREFIX);
+  try { if (localStorage.getItem(key)) return; } catch (e) {}
+  if (remember(TOLD_PREFIX, 200, key, { t: Date.now() }) || sawRunning) tellModel(text);
 }
 function cachedDone(sc) {
   try {
@@ -1243,7 +1253,7 @@ function poll(sc) {
     } else if (stateName === 'failed' || stateName === 'error') {
       var reason = st.error || 'Generation ' + stateName;
       renderError(reason);
-      tellModel('Generation ' + (sc.generation_id || '') + ' did not finish: ' + reason + ' Do not poll it again.');
+      tellFailure(sc, 'Generation ' + (sc.generation_id || '') + ' did not finish: ' + reason + ' Do not poll it again.');
     } else {
       pollErrors = refusals = 0; // a valid in-progress response resets the failure streak
       sawRunning = true;
@@ -1335,7 +1345,7 @@ function handleBatchStatus(sc, st) {
   if (!scenes.length && !ready.length) {
     var allFailed = (stopped ? failedCount + ' failed, ' + stopped + ' cancelled' : 'All ' + gens.length + ' generations failed') + (reason ? ': ' + reason : '');
     renderError(allFailed);
-    if (!sc.generations) tellModel(allFailed + '\\nIds: ' + (sc.generation_ids || []).join(', ') + '. Do not poll them again.');
+    if (!sc.generations) tellFailure(sc, allFailed + '\\nIds: ' + (sc.generation_ids || []).join(', ') + '. Do not poll them again.');
     return;
   }
 
