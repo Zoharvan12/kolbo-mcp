@@ -50,3 +50,14 @@ test('ask_meetings says what it reads and how to reach an older meeting or exact
   assert.match(hint, /list_meetings/);
   assert.match(hint, /60 meetings/);
 });
+
+// ---- F149: the API default is 30 days
+test('share_booking_link names the real default lifetime of a single-use link', async () => {
+  const { tools, calls } = setup();
+  const { description, shape, fn } = tools.share_booking_link;
+  assert.doesNotMatch(description, /default 14/);
+  assert.match(description, /default 30/);
+  assert.match(shape.expires_in_days.description, /default 30/i);
+  await fn({ event_type_id: 'e1', single_use: { name: 'Dana', email: 'dana@example.com' } });
+  assert.ok(!('expires_in_days' in calls[0][2]) || calls[0][2].expires_in_days === undefined, 'the default stays the API\'s');
+});

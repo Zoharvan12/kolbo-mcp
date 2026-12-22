@@ -558,12 +558,12 @@ function registerMeetingTools(server, client) {
 
   server.tool(
     'share_booking_link',
-    `Get the user's booking link to send someone: the profile link, or one event type's link (event_type_id or slug). With single_use {name, email} it makes a one-time link with the guest's name and email filled in that works once and expires (expires_in_days, default 14). Nothing is sent: give the link to the user or paste it into the message they are writing. ${LINK_RULE} (${PRODUCT} booking pages)`,
+    `Get the user's booking link to send someone: the profile link, or one event type's link (event_type_id or slug). With single_use {name, email} it makes a one-time link with the guest's name and email filled in that works once and expires (expires_in_days, default 30). Nothing is sent: give the link to the user or paste it into the message they are writing. ${LINK_RULE} (${PRODUCT} booking pages)`,
     {
       event_type_id: z.string().min(1).max(64).optional().describe('Event type id (or pass slug).'),
       slug: z.string().min(1).max(60).optional().describe('Event type slug (or pass event_type_id). Omit both for the profile link.'),
       single_use: z.object({ name: z.string().min(1).max(120), email: z.string().email().max(254) }).optional().describe('Make a one-time link for this guest.'),
-      expires_in_days: z.number().int().min(1).max(90).optional().describe('Single-use link lifetime in days (1-90).'),
+      expires_in_days: z.number().int().min(1).max(90).optional().describe('Single-use link lifetime in days (1-90, default 30).'),
     },
     async (args) => text(await call(() => client.post('/v1/meetings/booking/share-link', compact(args))))
   );
