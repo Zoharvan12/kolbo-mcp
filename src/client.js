@@ -2,6 +2,7 @@ const fs = require('fs');
 const path = require('path');
 const os = require('os');
 const progress = require('./progress');
+const { waitWindowMs } = require('./polling');
 const { rewriteTree } = require('./cdn');
 
 const UPSTREAM_NAME = /\b(?:fal(?:\.ai)?|kie(?:\.ai)?|toapis?|kinovi|piapi|yike|goapi|wavespeed|openrouter|cometapi|dashscope|volcengine|laozhang)\b/i;
@@ -18,8 +19,12 @@ function publicApiErrorMessage(value, fallback) {
 
 function publicApiErrorData(data) {
   if (!data || typeof data !== 'object') return null;
+  // Credit refusals: the out-of-credits card needs both numbers to pick a pack.
+  const balance = Number.isFinite(data.balance) ? data.balance : data.available;
   return {
     ...(data.code && { code: data.code }),
+    ...(Number.isFinite(balance) && { balance }),
+    ...(Number.isFinite(data.required) && { required: data.required }),
     ...(typeof data.retryable === 'boolean' && { retryable: data.retryable }),
     ...(data.category && { category: data.category }),
     ...(data.failure && typeof data.failure === 'object' && {
@@ -113,14 +118,17 @@ function retryAfterSeconds(response) {
   return Number.isFinite(n) && n >= 0 ? n : null;
 }
 
-async function retryOnce429(attempt) {
+async function retryOnce429(attempt, maxWaitS = RETRY_429_MAX_WAIT_S) {
   try {
     return await attempt();
   } catch (err) {
     const wait = err && err.status === 429 ? err.retryAfterSeconds : null;
-    if (wait === null || wait === undefined || wait > RETRY_429_MAX_WAIT_S) throw err;
-    await progress.tick(); // keepalive — the wait can be up to a minute
-    await new Promise((resolve) => setTimeout(resolve, (wait + 1) * 1000));
+    if (wait === null || wait === undefined || wait > maxWaitS) throw err;
+    // The wait can be up to a minute: keepalive every 15s, and a Stop ends it.
+    for (let left = (wait + 1) * 1000; left > 0; left -= 15000) {
+      await progress.tick();
+      await progress.wait(Math.min(left, 15000));
+    }
     return attempt();
   }
 }
@@ -251,6 +259,8 @@ class KolboClient {
    *   env var. When set, the auth-store 401 refresh path is disabled — the host
    *   owns the key lifecycle.
    * @param {string} [opts.apiBase] Explicit API base URL override.
+   * @param {boolean} [opts.waitOnRateLimit] GET and POST sit out the per-minute limit once
+   *   (see request()). Only for a host that passes the user's Stop on to a running call.
    */
   constructor(opts = {}) {
     this.baseUrl = opts.apiBase ? String(opts.apiBase).replace(/\/$/, '') : resolveApiBase();
@@ -269,6 +279,9 @@ class KolboClient {
         ? opts.allowBrowserLogin
         : !process.env.KOLBO_CALLER_SESSION_ID;
     this._loginPromise = null;
+    this._waitOnRateLimit = opts.waitOnRateLimit === true;
+    // Over the hosted connector the host drops a call after 60s: an upload must go out before that.
+    this._maxUploadWaitS = Math.min(RETRY_429_MAX_WAIT_S, waitWindowMs(opts) / 1000);
     this.apiKey = this._explicitKey || this._envKey || this._readAuthStore();
 
     if (!this.apiKey && !this._allowBrowserLogin) {
@@ -330,13 +343,22 @@ class KolboClient {
 
   async request(method, reqPath, body = null, requestOptions = {}) {
     if (!this.apiKey) await this._ensureLogin();
-    const result = await this._doRequest(method, reqPath, body, requestOptions);
+    const attempt = async () => {
+      const result = await this._doRequest(method, reqPath, body, requestOptions);
 
-    // On 401, try re-reading auth store and retry once
-    if (result._status === 401 && this._tryRefreshKey()) {
-      return this._doRequest(method, reqPath, body, requestOptions);
-    }
-    return result;
+      // On 401, try re-reading auth store and retry once
+      if (result._status === 401 && this._tryRefreshKey()) {
+        return this._doRequest(method, reqPath, body, requestOptions);
+      }
+      return result;
+    };
+    // Waiting means a paid job can start up to a minute after the call was made. The hosted
+    // connector has no room for that (its host gives up at 60s, and image and audio calls also
+    // wait for the result), and a host that embeds the tools may not pass on a Stop, so only
+    // the stdio server turns it on. `retry429: false` is for reads that must answer at once:
+    // status checks, and lookups that only decorate a card.
+    const waits = this._waitOnRateLimit && requestOptions.retry429 !== false && (method === 'GET' || method === 'POST');
+    return waits ? retryOnce429(attempt) : attempt();
   }
 
   async _doRequest(method, reqPath, body = null, requestOptions = {}) {
@@ -478,11 +500,8 @@ class KolboClient {
   }
 
   // Uploads are the one thing agents genuinely do in a tight loop (`upload_media`
-  // per file), and /v1/media/upload shares the per-minute SDK generation bucket —
-  // so a batch trips 429 long before the user's patience does. Absorb exactly one
-  // of those, honouring the server's Retry-After. Everything else (including the
-  // poll loop, which does its own capped backoff in polling.js) still surfaces
-  // the 429 straight to the caller, now with the wait spelled out in the message.
+  // per file), so a batch trips 429 long before the user's patience does. Absorb
+  // exactly one of those, honouring the server's Retry-After. On for every host.
   async postMultipart(reqPath, formData) {
     return this._multipart('POST', reqPath, formData);
   }
@@ -499,7 +518,7 @@ class KolboClient {
         return this._doMultipart(method, reqPath, formData);
       }
       return result;
-    });
+    }, this._maxUploadWaitS);
   }
 
   async _doMultipart(method, reqPath, formData) {

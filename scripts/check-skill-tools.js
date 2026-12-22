@@ -9,8 +9,11 @@
  *   PHANTOM  — skill names a tool the server does not register (agent breaks)
  *   UNTAUGHT — a tool in tool-contract.json the skill never names (dead feature)
  *
- * Usage: node scripts/check-skill-tools.js [--skill <dir>]
- * Exit 1 on either. UNTAUGHT warned only until 2026-12-21, when 138 of 434 tools
+ * It also reads every shipped file of skill/ and skills/ (textProblems): both are
+ * public on npm, so private text and dead pointers reach every customer's Kobi.
+ *
+ * Usage: node scripts/check-skill-tools.js [--skill <dir>] [--apps <dir>]
+ * Exit 1 on any of them. UNTAUGHT warned only until 2026-12-21, when 138 of 434 tools
  * (Social Planner, Kolbo Meetings, booking, Avatar Studio...) had no guide and
  * Kobi could not route to them. Every tool now needs its exact name in backticks
  * somewhere in the skill; a family pattern like `bulk_*_media` does not count.
@@ -19,7 +22,9 @@
  * skill/ is generated from kolbo-code packages/opencode/skills/kolbo/. So a new
  * tool ships as: merge its code here WITHOUT a version bump, then its guide in
  * kolbo-code; that sync runs this check before it tags and publishes both. Not in
- * PR CI on purpose: a tool's own PR here cannot carry its guide.
+ * PR CI on purpose: a tool's own PR here cannot carry its guide. The text rules are
+ * here and not in check-skill-bundle.js for the same reason: that one runs in PR CI,
+ * where nobody can fix skill/ by hand.
  */
 
 const fs = require('fs');
@@ -27,10 +32,12 @@ const path = require('path');
 
 const PKG_ROOT = path.resolve(__dirname, '..');
 const argv = process.argv.slice(2);
-const skillArg = argv.indexOf('--skill');
-const SKILL_DIR = skillArg >= 0 && argv[skillArg + 1]
-  ? path.resolve(argv[skillArg + 1])
-  : path.join(PKG_ROOT, 'skill');
+const dirArg = (flag, fallback) => {
+  const i = argv.indexOf(flag);
+  return i >= 0 && argv[i + 1] ? path.resolve(argv[i + 1]) : path.join(PKG_ROOT, fallback);
+};
+const SKILL_DIR = dirArg('--skill', 'skill');
+const APPS_DIR = dirArg('--apps', 'skills');
 
 // Tools the skill may legitimately name without the server registering them.
 // workflows/davinci-resolve.md pairs Kolbo with Blackmagic's own DaVinci Resolve
@@ -54,6 +61,74 @@ const NOT_TOOLS = new Set([
   'deployment_url',
   'trim_start_seconds', // nested operation field of adobe_edit_composition / davinci_edit_timeline
 ]);
+
+// Text that means something only on the owner's computer. Kept in step with "shipped
+// guides carry no private paths..." in kolbo-code packages/opencode/test/skill/kolbo-bundled.test.ts.
+const PRIVATE_TEXT = [
+  // Generic examples stay legal: C:\media, C:\Users\..., /Users/you. jesse wrote the upstream superpowers skills.
+  ['private path', /\b[D-Z]:[\\/]+\w[^\s"'`]*|[\\/]Users[\\/]+(?!(?:you|name|path|jesse)\b)\w+|\b_shared\//g],
+  ['private computer', /\bZohar['’]s\s+(?:\w+\s+)?(?:PC|Mac|MacBook|computer)\b/g],
+  ['24-character id', /\b[0-9a-f]{24}\b/g],
+  ['skill that does not ship', /\b(?:production-director|video-qc)\b/g],
+];
+
+// Kobi's skill list shows the first 400 characters of a description, so what users say must be in there.
+const LIST_WORDS = {
+  kolbo: ['film', 'ad', 'avatar', 'client review', 'social post', 'meeting'],
+  'video-production': ['cut', 'silences', 'shorts', 'captions', 'Premiere', 'DaVinci'],
+};
+
+// Kobi cuts a loaded skill at 50 KB; kolbo-code validate-skill.yml has the same limit.
+const MAX_SKILL_BYTES = 48 * 1024;
+
+function descriptionHead(file) {
+  const head = fs.readFileSync(file, 'utf8').match(/^---\r?\n([\s\S]*?)\r?\n---/);
+  const text = head && head[1].match(/^description:[ \t]*(?:[|>][+-]?)?(.*(?:\r?\n[ \t]+.*)*)/m);
+  return text ? text[1].replace(/\s+/g, ' ').trim().slice(0, 400) : '';
+}
+
+function textProblems({ skillDir, appsDir, tools }) {
+  const problems = [];
+  const shipped = new Set(['kolbo', ...(fs.existsSync(appsDir) ? fs.readdirSync(appsDir) : [])]);
+  const files = new Set([...walk(skillDir, [], ''), ...walk(appsDir, [], '')]);
+
+  for (const file of files) {
+    const src = fs.readFileSync(file, 'utf8');
+    if (src.includes('\0')) continue; // binary
+    const add = (index, what) => problems.push(
+      `${path.relative(PKG_ROOT, file)}:${src.slice(0, index).split('\n').length}  ${what}`);
+
+    for (const [what, re] of PRIVATE_TEXT) {
+      for (const m of src.matchAll(re)) add(m.index, `${what}: ${m[0]}`);
+    }
+    // `some-name` skill, or skill `some-name`
+    for (const m of src.matchAll(/`([a-z0-9]+(?:-[a-z0-9]+)+)`\**\s+skill\b|\bskill\s+`([a-z0-9]+(?:-[a-z0-9]+)+)`/g)) {
+      const name = m[1] || m[2];
+      if (!shipped.has(name)) add(m.index, `skill that does not ship: ${name}`);
+    }
+    // "Not released yet" in the same bullet, table row or paragraph as a tool this server registers.
+    for (const m of src.matchAll(/\bnot\s+(?:yet\s+)?released\b/gi)) {
+      const before = src.slice(0, m.index).split(/\n\s*(?:\n|[-*|]\s|\d+\.\s)/).pop();
+      const after = src.slice(m.index).split(/\n\s*(?:\n|[-*|]\s|\d+\.\s)/)[0];
+      const tool = [...(before + after).matchAll(/`([a-z0-9_]+)`/g)].map(t => t[1]).find(t => tools.has(t));
+      if (tool) add(m.index, `"${m[0]}" beside ${tool}, which is registered`);
+    }
+  }
+
+  const core = path.join(skillDir, 'SKILL.md');
+  const size = Buffer.byteLength(fs.readFileSync(core));
+  if (size > MAX_SKILL_BYTES) {
+    problems.push(`SKILL.md is ${size} bytes, over ${MAX_SKILL_BYTES}: Kobi loses the end of it. Move detail into references/.`);
+  }
+  for (const [name, words] of Object.entries(LIST_WORDS)) {
+    const file = name === 'kolbo' ? core : path.join(appsDir, name, 'SKILL.md');
+    if (!fs.existsSync(file)) continue;
+    const head = descriptionHead(file);
+    const absent = words.filter(w => !new RegExp(`\\b${w}\\b`, 'i').test(head));
+    if (absent.length) problems.push(`${name}: the first 400 characters of its description do not say ${absent.join(', ')}`);
+  }
+  return problems;
+}
 
 function inspectServer() {
   process.env.KOLBO_API_KEY = process.env.KOLBO_API_KEY || 'check-skill-dummy';
@@ -93,12 +168,12 @@ function inspectServer() {
   return { tools: new Set(listed), renamedTo, args };
 }
 
-function walk(dir, out = []) {
+function walk(dir, out = [], ext = '.md') {
   if (!fs.existsSync(dir)) return out;
   for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
     const p = path.join(dir, entry.name);
-    if (entry.isDirectory()) walk(p, out);
-    else if (entry.name.endsWith('.md')) out.push(p);
+    if (entry.isDirectory()) walk(p, out, ext);
+    else if (entry.name.endsWith(ext)) out.push(p);
   }
   return out;
 }
@@ -181,7 +256,19 @@ function main() {
     console.log('\x1b[32m✓ Every tool is named in the skill.\x1b[0m\n');
   }
 
-  process.exit(phantoms.length || untaught.length ? 1 : 0);
+  const text = textProblems({ skillDir: SKILL_DIR, appsDir: APPS_DIR, tools: new Set([...registered, ...renamedTo.keys()]) });
+  if (text.length) {
+    console.log(`\x1b[31mTEXT — ${text.length} line(s) that must not ship:\x1b[0m`);
+    for (const t of text) console.log(`  ✗ ${t}`);
+    console.log('\n  Fix them in kolbo-code packages/opencode/skills/ and merge it: the sync mirrors');
+    console.log('  them here. Never edit skill/ or skills/ here by hand.\n');
+  } else {
+    console.log('\x1b[32m✓ No private text or dead pointers, and the skill loads whole.\x1b[0m\n');
+  }
+
+  process.exit(phantoms.length || untaught.length || text.length ? 1 : 0);
 }
 
-main();
+if (require.main === module) main();
+
+module.exports = { textProblems };

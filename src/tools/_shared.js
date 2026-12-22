@@ -455,8 +455,8 @@ async function pollOrTimedOut(client, generationId, { keepAfter, ...pollOpts } =
         content: [{
           type: 'text',
           text: JSON.stringify({
+            generation_id: generationId, // first, so a host that cuts long output keeps it
             state: 'processing',
-            generation_id: generationId,
             _timed_out: true,
             _hint: `Still running on the server after the poll window â€” this is NOT a failure, no credits were lost. Call get_generation_status with generation_id="${generationId}" (wait=true) to keep checking until state="completed". Do NOT re-run this tool.`
           }, null, 2)
@@ -775,7 +775,7 @@ async function resolveVisualDnas(client, ids) {
   const stale = Date.now() - _dnaChipLoaded > DNA_CHIP_TTL;
   if (stale || list.some((id) => !_dnaChipCache.has(id))) {
     try {
-      const res = await client.get('/v1/visual-dna?scope=mine');
+      const res = await client.get('/v1/visual-dna?scope=mine', { retry429: false });
       const rows = res?.visual_dnas || res?.data || [];
       for (const row of rows) rememberDna(row);
       _dnaChipLoaded = Date.now();
@@ -790,7 +790,7 @@ async function resolveVisualDnas(client, ids) {
   if (missing.length) {
     await Promise.all(missing.map(async (id) => {
       try {
-        const res = await client.get(`/v1/visual-dna/${encodeURIComponent(id)}`);
+        const res = await client.get(`/v1/visual-dna/${encodeURIComponent(id)}`, { retry429: false });
         rememberDna(res && res.visual_dna ? res.visual_dna : res, id);
       } catch {
         // Leave the bare id â€” the chip still names it.
@@ -812,7 +812,7 @@ async function resolvePreset(client, presetId) {
   if (!stale && _presetCache.has(key)) return _presetCache.get(key);
   if (stale || _presetCache.size === 0) {
     try {
-      const res = await client.get('/v1/presets');
+      const res = await client.get('/v1/presets', { retry429: false });
       for (const row of res?.presets || res?.data || []) {
         const id = row?.id || row?._id || row?.identifier;
         if (!id) continue;
@@ -864,7 +864,7 @@ async function resolveMoodboards(client, ids) {
   const stale = Date.now() - _mbChipLoaded > DNA_CHIP_TTL;
   if (stale || list.some((id) => !_mbChipCache.has(id))) {
     try {
-      const res = await client.get('/v1/moodboards');
+      const res = await client.get('/v1/moodboards', { retry429: false });
       for (const row of res?.moodboards || res?.data || []) rememberMoodboard(row);
       _mbChipLoaded = Date.now();
     } catch { /* fall through to per-id */ }
@@ -873,7 +873,7 @@ async function resolveMoodboards(client, ids) {
   if (missing.length) {
     await Promise.all(missing.map(async (id) => {
       try {
-        const res = await client.get(`/v1/moodboards/${encodeURIComponent(id)}`);
+        const res = await client.get(`/v1/moodboards/${encodeURIComponent(id)}`, { retry429: false });
         rememberMoodboard(res && res.moodboard ? res.moodboard : res, id);
       } catch { /* bare id */ }
     }));
@@ -1273,7 +1273,8 @@ function packForShortfall(packs, shortfall) {
 }
 
 /**
- * Turn a 403 INSUFFICIENT_CREDITS into the plans/upgrade card.
+ * Turn an INSUFFICIENT_CREDITS refusal into the plans/upgrade card. Prefixed
+ * codes count too (SYNCI_INSUFFICIENT_CREDITS, STOCK_MUSIC_INSUFFICIENT_CREDITS).
  *
  * Without this the user just sees the raw API sentence and has to go find the
  * pricing page themselves. The card states the shortfall, leads with the
@@ -1286,7 +1287,7 @@ function packForShortfall(packs, shortfall) {
  * never do is swallow the reason the generation did not run.
  */
 async function insufficientCreditsResult(client, err, options = {}) {
-  if (!err || err.code !== 'INSUFFICIENT_CREDITS') return null;
+  if (!/(^|_)INSUFFICIENT_CREDITS$/.test(err?.code || '')) return null;
   if (options.commerce === false) {
     // ChatGPT profile: no plans, no prices, no pricing link â€” OpenAI's
     // directory treats those as disallowed digital-goods commerce. The card
@@ -1312,7 +1313,7 @@ async function insufficientCreditsResult(client, err, options = {}) {
 
   let data = null;
   try {
-    data = await client.get('/v1/account/plans');
+    data = await client.get('/v1/account/plans', { retry429: false });
   } catch {
     // Offline / rate-limited â€” fall through to the minimal card.
   }

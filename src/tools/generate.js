@@ -116,7 +116,7 @@ async function submitBatch(rawItems, submitOne) {
 async function pollBatch(client, batch, { interval, timeout }, toolName, submittedModel, inputs = {}) {
   const polls = await Promise.all(batch.ids.map((id) => pollOrTimedOut(client, id, { interval, timeout })));
   const generations = polls.map((p, i) => p.timedOut
-    ? { prompt: batch.ok[i].prompt, generation_id: batch.ids[i], status: 'processing', note: 'Still running — call get_generation_status with wait=true to collect it.' }
+    ? { generation_id: batch.ids[i], prompt: batch.ok[i].prompt, status: 'processing', note: 'Still running — call get_generation_status with wait=true to collect it.' }
     : { prompt: batch.ok[i].prompt, generation_id: batch.ids[i], status: 'completed', ...creditFields(polls[i].result), urls: p.result.result.urls, playback_urls: p.result.result.playback_urls });
   const text = JSON.stringify({
     batch: true,
@@ -527,7 +527,7 @@ function registerGenerateTools(server, client, options = {}) {
     'Generate 2–8 related images or videos as one coherent set from a single creative brief. Use scene_count (NOT num_images) to set the number of scenes (1–8, default 4). Use this when the user gives a general brief ("make 4 product shots", "create a storyboard") and you are planning the scenes — it handles style consistency and runs scenes in parallel. If the user explicitly provides separate prompts for each image, use ONE generate_image call with the `prompts` array instead (never parallel single-prompt calls). Supports image and video modes (workflow_type). Visual DNA and moodboard references keep character/style consistent across every scene.',
     {
       prompt: z.string().describe('Creative brief or concept describing the full set of scenes to generate'),
-      scene_count: z.number().optional().describe('Number of scenes/images to generate, 1–8. Default: 4. Use this — NOT num_images — to control how many outputs are created.'),
+      scene_count: z.number().int().min(1).max(8).optional().describe('Number of scenes/images to generate, a whole number from 1 to 8. Default: 4. For more than 8, make another call. Use this — NOT num_images — to control how many outputs are created.'),
       model: z.string().optional().describe('Model identifier applied to every scene. Pick a SPECIFIC model — do NOT omit (omitting = Smart Select auto-pick, which we avoid); call list_models for this type and choose the model that best fits the user\'s intent.'),
       aspect_ratio: z.string().optional().describe(aspectRatioDescribe('1:1')),
       workflow_type: z.string().optional().describe('"image" (default) or "video"'),
@@ -579,13 +579,13 @@ function registerGenerateTools(server, client, options = {}) {
         // instead of throwing an opaque timeout at the agent.
         if (err && err.timedOut) {
           let partial = null;
-          try { partial = await client.get(cdStatusUrl); } catch (_) { /* ignore */ }
+          try { partial = await client.get(cdStatusUrl, { retry429: false }); } catch (_) { /* ignore */ }
           const doneScenes = (partial?.scenes || []).filter(s => s.status === 'completed').map(s => ({
             scene_number: s.scene_number, title: s.title, image_urls: s.image_urls, video_urls: s.video_urls
           }));
           return { content: [{ type: 'text', text: JSON.stringify({
-            state: partial?.state || 'processing',
             generation_id: gen.generation_id,
+            state: partial?.state || 'processing',
             scenes: doneScenes,
             total_scenes: partial?.scenes?.length || 0,
             completed_scenes: doneScenes.length,
@@ -645,10 +645,10 @@ function registerGenerateTools(server, client, options = {}) {
           // A tracking timeout is not a failed paid generation. Return the
           // latest batch state so the widget can start one new long wait.
           if (!err?.timedOut) throw err;
-          status = await client.get(statusUrl);
+          status = await client.get(statusUrl, { retry429: false });
         }
       } else {
-        status = await client.get(statusUrl);
+        status = await client.get(statusUrl, { retry429: false });
       }
       const scenes = (status.scenes || []).map(s => ({
         scene_number: s.scene_number,
@@ -1652,7 +1652,8 @@ function registerGenerateTools(server, client, options = {}) {
             const result = await pollUntilDone(client, id, { interval: 15000, timeout: windowMs, statusUrl });
             return { generation_id: id, ...result };
           }
-          const result = await client.get(statusUrl);
+          // The live card polls this and calls the host silent after 30s, so never sit out a 429 here.
+          const result = await client.get(statusUrl, { retry429: false });
           return { generation_id: id, ...result };
         } catch (err) {
           if (err.timedOut) {

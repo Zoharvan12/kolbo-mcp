@@ -80,7 +80,7 @@ This package is consumed in three ways:
 2. **Kolbo Code CLI** — `kolbo-code/packages/opencode/src/mcp/wire.ts` writes a stdio MCP config that runs `npx -y @kolbo/mcp` on `kolbo auth login`.
 3. **Manual setup** — Claude Desktop / Cursor / vanilla Claude Code users who edit `claude_desktop_config.json` by hand (see README).
 4. **MCP resources** — since v1.52 the skill tree is ALSO synced into this repo's `skill/` dir (by the kolbo-code skill-sync bot) and served as `kolbo://skill/` MCP resources via `src/skillResources.js`. Edit the skill in kolbo-code, NEVER in `skill/` directly (it's a generated mirror). The same bot mirrors every other skill in `kolbo-code/packages/opencode/skills/` into `skills/` (the Kobi Code app skill set, which the app loads from the @kolbo/mcp it serves, so they update with the MCP) and the kolbo skill into `plugins/kolbo/skills/kolbo/`. Never edit `skills/` or `plugins/kolbo/skills/` here either.
-   **Automatic context** (since v1.162): agents rarely read the resources or call `get_project_brain` (2-3% of generation days), so `src/context.js` adds the user's saved rules, the project brain and the prompt conventions to the replies of `list_models`, `get_project`, `list_sessions`, a one-match `list_projects` and `generate_*`. Opt-in with `createServer({ autoContext: true })`: on for stdio and the hosted connector, off where Kobi embeds the tools. It adds a SECOND text block plus `structuredContent.kolbo_context`; never change `content[0]`. `read_kolbo_skill` serves the same skill files as a tool, for hosts whose model cannot open resources.
+   **Automatic context** (since v1.162): agents rarely read the resources or call `get_project_brain` (2-3% of generation days), so `src/context.js` adds the user's saved rules, the project brain and the prompt conventions to the replies of `list_models`, `get_project`, `list_sessions`, a one-match `list_projects` and `generate_*`. Opt-in with `createServer({ autoContext: true })`: on for stdio (the Kobi app included) and the hosted connector, off where Kobi web embeds the tools. It adds a SECOND text block plus `structuredContent.kolbo_context`; never change `content[0]`. `read_kolbo_skill` serves the same skill files as a tool, for hosts whose model cannot open resources.
 
 **When adding, renaming, or changing tool behavior here, you MUST update the skill tree at `kolbo-code/packages/opencode/skills/kolbo/`** — the canonical skill loaded by both the Kolbo Code binary AND the Claude Code plugin. That tree is the only place that teaches the LLM how to route to your tool. As of skill v0.4.0 the tree uses progressive disclosure:
 
@@ -103,6 +103,7 @@ kolbo-code/packages/opencode/skills/kolbo/
 
 **What to update when you change a tool:**
 - New tool → its guide is required: `check-skill-tools.js` fails the release when any tool in `tool-contract.json` is not named in backticks, by its exact name, somewhere in the skill (a `*_social_*` family pattern does not count). Write the guide in kolbo-code (the canonical tree). Merge this repo's code first, without a version bump, then the guide: the skill sync releases both together.
+- The same script stops a release when `skill/` or `skills/` holds a private path, a 24-character id, a skill that does not ship, "not released" beside a live tool, a `SKILL.md` over 48 KB, or a `kolbo` / `video-production` description without the users' words in its first 400 characters. Fix the text in kolbo-code.
 - New tool, new optional arg, or routing change → add a row to `SKILL.md`'s tool inventory + (if relevant) a row to the routing index pointing at the right `references/*.md`. Bump `references/models/*.md` or `references/workflows/*.md` content if the new behavior changes prompt rules or workflow shape.
 - Tool description tweak only → no skill change needed (the description ships from the MCP server itself).
 - New backend-only capability that needs a brand-new use case (e.g. a dedicated marketing-ad endpoint) → add a new `references/workflows/<name>.md` AND a row in SKILL.md's routing index.
@@ -170,6 +171,11 @@ Desktop (MCP Apps / SEP-1865). Full design: `docs/APPS-DESIGN.md`. Rules:
   After 40s of waiting the job is untracked, so a host that gives up on the call never
   cancels paid work. Video, 3D and Creative Director outlive the window and keep the live
   card. When a read stays unanswered for 30s both cards say so and offer Open in Kolbo.
+- **Per-minute limit (429)**: only the stdio server sits it out once (`waitOnRateLimit`). The
+  hosted connector and hosts that embed the tools get the 429 at once: after a wait the paid job
+  would start when the host has given up on the call, or after a Stop it never passed on. An
+  embedder may turn it on once its Stop aborts the running `callTool`. A read that a card polls,
+  or that only decorates one, passes `{ retry429: false }`. Uploads wait once on every host.
 - **Every result path of a TOOL_WIDGETS tool must attach structuredContent.** The
   generation/transcript widgets also recover completed legacy text-JSON results so a
   host-capability mismatch cannot leave an eternal Preparing card. This is not
@@ -340,7 +346,8 @@ src/tools/editor.js      — Video Editor bridge (create_video_editor_session, e
 src/tools/agents.js      — Skills CRUD, registered under BOTH vocabularies from one definition:
                            list_skills/create_skill/update_skill/delete_skill (current) and
                            list_agents/create_agent/update_agent/delete_agent (original, never remove).
-                           Reusable named personas; `description` is the system instruction.
+                           Reusable named personas; `instructions` is the system instruction, `description` when there is none.
+                           The list carries no instructions; list_skills with skill_id reads one full text (GET /v1/skills/:id).
 src/tools/stock_library.js — Multi-source stock media (search, sources, categories, asset, analyze-script, import) over Pexels/Pixabay/Sketchfab/Music
 src/tools/music_library.js — SYNCI preview discovery plus idempotent paid clean MP3/WAV acquisition/import
 src/tools/meetings.js     — Kolbo Notes, the meeting notetaker (17 tools over /v1/meetings). The product name is the PRODUCT constant there
@@ -569,7 +576,7 @@ Booking pages (kolbo-api `docs/kolbo-meetings-booking-api.md`, specs kolbo-forge
 | `undo_session_organization` | `POST /v1/sessions/organize/undo/:operationId` |
 | `create_doc` / `list_docs` / `get_doc` / `update_doc` / `share_doc` / `delete_doc` | `POST/GET /v1/docs`, `GET/PUT/DELETE /v1/docs/:id`, `PATCH /v1/docs/:id/share` |
 | `generate_character_sheet` (in `src/tools/visual_dna.js`) | `POST /v1/visual-dna/character-sheet` |
-| `get_session_usage` | see `src/tools/` — per-session usage stats |
+| `get_session_usage` | `GET /credit-usage/by-caller-session?startDate=` (`src/tools/models.js`): Kolbo media made by this app on this computer since `start_date`, all chats, without model usage |
 | `*_visual_dna_folder` (5 tools) | `GET/POST /v1/visual-dna/folders`, `PUT/DELETE /v1/visual-dna/folders/:folderId`, `PUT /v1/visual-dna/:id/folder` |
 | `create_project` / `get_project` / `update_project` / `archive_project` / `unarchive_project` | `POST /v1/projects`, `GET/PUT /v1/projects/:id`, archive/unarchive |
 | `publish_project` / `get_project_publication` / `unpublish_project` / `submit_project_to_catalog` / `remove_project_hero_video` | `POST/GET/DELETE /v1/projects/:id/publish`, `POST .../publish/listing`, `DELETE .../publish/hero-video` — public showcase link at `/project-link/:slug`; publish upserts allow_fork + showcase_about + hero video (must already be a video in THAT project). Owner-only; thin wraps over modules/publicProject |
@@ -687,6 +694,8 @@ Two-step spend: the first call returns a USD quote and charges nothing; the same
 |----------|----------|---------|
 | `KOLBO_API_KEY` | Yes | — |
 | `KOLBO_API_URL` | No | `https://api.kolbo.ai/api` |
+| `KOLBO_GENERATION_NOTICE` | No | off; `1` = send `{"generation_id":"..."}` as a progress message right after submit (set by Kobi's plugin; Claude Code drops the connection on it) |
+| `KOLBO_HOST` | No | `kobi` = running inside the Kobi app (set by its plugin): sends the short `KOBI_INSTRUCTIONS` block instead of the full one in `src/index.js`. A rule changed in one block must be changed in the other |
 
 ## Security
 

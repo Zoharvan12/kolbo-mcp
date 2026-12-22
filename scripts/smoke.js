@@ -628,8 +628,8 @@ async function main() {
       () => { throw new Error('poll should have timed out, not resolved'); },
       (err) => { if (!err.timedOut) throw new Error(`keepalive failure leaked out as: ${err.message}`); }
     );
-    // The generation_id notice is Kolbo Code-only: Claude Code's client treated
-    // it as an unknown progress token and dropped the whole stdio connection.
+    // The generation_id notice is opt-in (test/generation-notice.test.js): Claude Code's
+    // client treated it as an unknown progress token and dropped the whole stdio connection.
     for (const notice of [false, true]) {
       const got = [];
       await progress.run({ _meta: { progressToken: 'g' }, __kolboGenerationNotice: notice, sendNotification: async (n) => { got.push(n); } },
@@ -947,9 +947,22 @@ async function main() {
       const { insufficientCreditsResult } = require(path.join(PKG_ROOT, 'src', 'tools', '_shared.js'));
       const { UI } = require(path.join(PKG_ROOT, 'src', 'apps'));
 
-      const err = new Error('Insufficient credits for image. Your balance is 2, minimum required: 8.');
-      err.code = 'INSUFFICIENT_CREDITS';
-      err.data = { balance: 2, required: 8, pricing_url: 'https://app.kolbo.ai/pricing' };
+      // Thrown by the real client: a hand-built error hid that the client
+      // dropped balance/required, so the card never knew the shortfall.
+      const Client = require(path.join(PKG_ROOT, 'src', 'client.js'));
+      const realFetch = global.fetch;
+      global.fetch = async () => new Response(JSON.stringify({
+        success: false,
+        error: 'Insufficient credits for image. Your balance is 2, minimum required: 8.',
+        code: 'INSUFFICIENT_CREDITS',
+        balance: 2,
+        required: 8,
+        pricing_url: 'https://app.kolbo.ai/pricing',
+      }), { status: 403 });
+      let err;
+      try { await new Client({ apiKey: 'smoke', apiBase: 'https://example.test/api' }).post('/v1/generate/image', {}); }
+      catch (e) { err = e; }
+      finally { global.fetch = realFetch; }
 
       const fakeClient = {
         get: async () => ({

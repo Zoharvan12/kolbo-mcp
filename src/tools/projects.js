@@ -745,7 +745,7 @@ function registerProjectTools(server, client) {
 
   server.tool(
     'link_project_asset',
-    'Tag an existing Visual DNA or moodboard onto a project\'s cast roster so it shows up as @Name / #Name for this project (and in the AI cast list). Does NOT copy or recreate the asset. After linking a DNA, write its description with update_project_asset. Optional `note` is the project-scoped purpose ("hero, dark-bg logo").',
+    'Tag an existing Visual DNA or moodboard onto a project\'s cast roster so it shows up as @Name / #Name for this project (and in the AI cast list). Does NOT copy or recreate the asset. Set what it is for in this project with `note` ("hero, dark-bg logo"): the project-scoped purpose. Send update_project_asset `description` only when the user asks to change the DNA itself: it replaces the identity text in every project that uses it.',
     {
       project_id: z.string().describe('Project ObjectId.'),
       asset_type: z.enum(['visual_dna', 'moodboard']).describe('Kind of asset to tag.'),
@@ -772,7 +772,7 @@ function registerProjectTools(server, client) {
             asset: result.asset,
             note: savedNote,
             _hint: asset_type === 'visual_dna'
-              ? 'DNA is on the cast. Write its identity description with update_project_asset (description) — do not delete and recreate.'
+              ? 'DNA is on the cast. Add a purpose note with update_project_asset (note) if needed. Send description only when the user asks to change the DNA itself: it replaces the DNA identity text in every project.'
               : 'Moodboard is on the cast. Set a purpose note with update_project_asset if needed.'
           }, null, 2)
         }]
@@ -803,7 +803,7 @@ function registerProjectTools(server, client) {
       project_id: z.string().describe('Project ObjectId.'),
       asset_type: z.enum(['visual_dna', 'moodboard']).describe('Kind of tagged asset.'),
       asset_id: z.string().describe('Asset id from list_project_assets.'),
-      description: z.string().optional().describe('For visual_dna: new identity description (replaces prompt_helper on the DNA itself). Ignored for moodboards.'),
+      description: z.string().optional().describe('For visual_dna: new identity description (replaces prompt_helper on the DNA itself, in every project that uses it). Send it only when the user asks to change the DNA itself. Ignored for moodboards.'),
       note: z.string().optional().describe('Project-scoped purpose note (max 1000 chars). Pass "" to clear.')
     },
     async ({ project_id, asset_type, asset_id, description, note }) => {

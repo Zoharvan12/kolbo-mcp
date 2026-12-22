@@ -5,7 +5,7 @@
 
 const { z } = require('zod');
 const FormData = require('form-data');
-const { resolveToBuffer: sharedResolveToBuffer, VISUAL_DNA_MAX_BYTES, projectScopeReadField, compactList } = require('./_shared');
+const { resolveToBuffer: sharedResolveToBuffer, VISUAL_DNA_MAX_BYTES, projectIdField, projectScopeReadField, compactList } = require('./_shared');
 const { UI, uiResult, listResult } = require('../apps');
 
 // Reference sheets are a blocking multi-panel render; the 120s client default
@@ -378,9 +378,10 @@ function registerVisualDnaTools(server, client, options = {}) {
       image_urls: z.array(z.string()).min(1).describe('Reference image URLs of the subject (for characters: front/side/varied angles work best). Use generated-image URLs or upload_media output.'),
       sheet_type: z.enum(['character', 'character_headless', 'character_bible', 'product', 'environment', 'style']).optional().describe('Sheet layout. character = front/back/face turnaround. character_headless = wardrobe/body refs with a headless front panel (use when clothing must change without fighting the face sheet). character_bible = denser production model-sheet (turnaround + faces + wardrobe + color swatches). product / environment / style = matching DNA types. Defaults to character. This IS the Character Sheet / Headless / Bible preset — do not call list_presets for those names.'),
       model: z.string().optional().describe('Image model for the sheet. Default GPT Image 2.5 Flare edit. Accepts gpt-image-2.5-flare / gpt-image-2.5-sunburst, gpt-image-2 and nano-banana-2. GPT Image 2.6, Nano Banana 2.1 and Nano Banana 3 are not supported by this tool yet (the server maps them to the 2.5 / Nano Banana 2 rows).'),
-      resolution: z.enum(['2K', '4K']).optional().describe('Sheet resolution. 2K or 4K only — never 1K. Default 2K. Use 4K for character_bible, high-detail leads, or when the user asks.')
+      resolution: z.enum(['2K', '4K']).optional().describe('Sheet resolution. 2K or 4K only — never 1K. Default 2K. Use 4K for character_bible, high-detail leads, or when the user asks.'),
+      project_id: projectIdField
     },
-    async ({ image_urls, sheet_type, model, resolution }) => {
+    async ({ image_urls, sheet_type, model, resolution, project_id }) => {
       // The endpoint is blocking and a 2K multi-panel sheet routinely runs past the
       // 120s default: the MCP aborted while kolbo-api kept going, finished, and
       // billed — the user saw "Failed" for a sheet they had already paid for.
@@ -391,6 +392,7 @@ function registerVisualDnaTools(server, client, options = {}) {
           ...(sheet_type ? { sheet_type } : {}),
           ...(model ? { model } : {}),
           ...(resolution ? { resolution } : {}),
+          ...(project_id ? { project_id } : {}),
         },
         { timeoutMs: CHARACTER_SHEET_TIMEOUT_MS },
       );
