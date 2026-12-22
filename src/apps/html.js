@@ -280,7 +280,8 @@ function peekItem(node) {
     url: node.getAttribute('data-peek'),
     kind: node.getAttribute('data-peek-kind') || 'image',
     cap: node.getAttribute('data-peek-cap') || '',
-    dl: node.getAttribute('data-peek-dl') || ''
+    dl: node.getAttribute('data-peek-dl') || '',
+    thumb: node.tagName === 'IMG' ? node.getAttribute('src') : '' // small, and already loaded
   };
 }
 document.addEventListener('click', function (e) {
@@ -348,7 +349,7 @@ function showPeekItem(time) {
 function buildPeekStrip() {
   var strip = el('peek-strip');
   strip.innerHTML = peekList.length > 1 ? peekList.map(function (it, i) {
-    var inner = it.kind === 'video'
+    var inner = it.thumb ? '<img src="' + esc(it.thumb) + '" alt="" loading="lazy">' : it.kind === 'video'
       ? '<video src="' + esc(it.url) + '#t=0.1" muted playsinline preload="metadata"></video>'
       : it.kind === 'image' ? '<img src="' + esc(it.url) + '" alt="" loading="lazy">' : kindIcon(it.kind);
     return '<button type="button" class="k-peek-thumb" data-strip="' + i + '" aria-label="Item ' + (i + 1) + '">' + inner + '</button>';
