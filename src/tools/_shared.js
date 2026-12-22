@@ -1369,11 +1369,14 @@ async function insufficientCreditsResult(client, err, options = {}) {
   // has to be inside the object too â€” an agent that only reads structured
   // content must still understand that nothing was generated.
   structured.error = err.message;
-  structured._hint = 'The generation did NOT run and nothing was charged. An upgrade card is shown to the user. Tell them they are out of credits and point at the card; '
-    + (pack ? 'the quickest fix is the one-time credit pack it leads with (recommended_pack), with plans as the alternative; '
-      : shortfall > 0 ? 'no single credit pack covers what is missing, so mention a plan or several packs; '
-        : 'a one-time credit pack or a plan adds credits, but how many this generation needs is not known, so never say that a certain pack is enough; ')
-    + 'do not retry the generation, and do not attempt to purchase anything for them.';
+  structured._hint = 'The generation did NOT run and nothing was charged. Tell the user they are out of credits and point at the upgrade card. '
+    + (credit_packs.length || structured.plans.length
+      ? 'If this app does not show Kolbo cards, say the credit packs and plans with their prices in words (credit_packs, plans) and give pack_url for packs or pricing_url for plans. '
+      : 'If this app does not show Kolbo cards, give them pricing_url; the prices are not available here right now. ')
+    + (pack ? 'The quickest fix is the one-time credit pack in recommended_pack, with plans as the alternative. '
+      : shortfall > 0 ? 'No single credit pack covers what is missing, so mention a plan or several packs. '
+        : 'A one-time credit pack or a plan adds credits, but how many this generation needs is not known, so never say that a certain pack is enough. ')
+    + 'Do not retry the generation, and do not attempt to purchase anything for them.';
 
   const text = JSON.stringify({
     error: err.message,
@@ -1387,6 +1390,9 @@ async function insufficientCreditsResult(client, err, options = {}) {
       currency: pack.currency,
       url: pack_url,
     },
+    credit_packs,
+    plans: structured.plans,
+    pack_url,
     pricing_url: structured.pricing_url,
     _hint: structured._hint,
   }, null, 2);
