@@ -12,6 +12,8 @@ const SECRET_PATH_PARTS = [
   '/google/chrome/', '/google-chrome/', '/chromium/', '/microsoft/edge/', '/microsoft-edge/', '/bravesoftware/', '/brave-browser/',
   '/mozilla/firefox/', '/.mozilla/', '/library/keychains/', '/etc/shadow', '/etc/sudoers',
   '/.config/git/credentials', '/.config/doctl/', '/.terraform.d/credentials', '/.cargo/credentials', '/.local/share/keyrings/',
+  '/appdata/roaming/gcloud/', '/github cli/', // gcloud and gh on Windows
+  '/.cursor/mcp.json', '/.vscode/mcp.json', '/.codex/config.toml', '/.claude/settings', // agent settings: API keys in env blocks
 ];
 const SECRET_NAMES = [
   /^(.*\.)?env$/, // .env, prod.env
@@ -19,6 +21,7 @@ const SECRET_NAMES = [
   /^\.(envrc|npmrc|netrc|pgpass|pypirc|git-credentials|claude\.json|credentials\.json|vault-token)$/,
   /^_netrc$/, // Windows netrc
   /^\.(bash|zsh|sh|python|psql|mysql)_history$/,
+  /^(claude_desktop_config|mcp_config|\.mcp|application_default_credentials)\.json$/, // install.js writes the first two
   /^(credentials\.json|secrets?\.(json|ya?ml|toml)|partner\.json|auth\.json|rclone\.conf)$/,
   /\.(tfstate|tfstate\.backup|pem|pfx|p12|ppk|kdbx|keystore)$/,
   /^id_(rsa|dsa|ecdsa|ed25519)(\.pub)?$/,
@@ -58,9 +61,19 @@ function isSensitiveLocalPath(p) {
   });
 }
 
+// On Windows //host/logo.png opens a network share, and Windows may sign in to whatever host
+// that is. It is also how web pages write an address without its https:, so an agent copies
+// one by accident. Call this before ANY fs call on a path. Backslash shares (\\nas\...) stay
+// allowed: studios pass those on purpose. Elsewhere //tmp/x.png is an ordinary path.
+function assertNotWebAddress(p) {
+  if (process.platform !== 'win32' || !/^\/\/(?!\/)/.test(p)) return;
+  throw new Error(`${p} was not opened: on Windows it means another computer. If it is a web address, write it as https:${p}`);
+}
+
 function assertLocalPathAllowed(p) {
+  assertNotWebAddress(p);
   if (process.env.KOLBO_ALLOW_SENSITIVE_LOCAL_FILES === '1' || !isSensitiveLocalPath(p)) return;
   throw new Error(`Refusing to upload ${p}: it looks like a credential or key file (.env, .ssh, cloud/CLI credentials, private keys). Upload media or documents instead.`);
 }
 
-module.exports = { isSensitiveLocalPath, assertLocalPathAllowed };
+module.exports = { isSensitiveLocalPath, assertLocalPathAllowed, assertNotWebAddress };

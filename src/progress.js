@@ -51,7 +51,8 @@ function wait(ms) {
 /**
  * Associate a submitted backend generation with the current MCP tool call.
  * If Kolbo Code, Claude, or another MCP host cancels the tool while it is
- * polling, every submitted generation is cancelled server-side as well.
+ * polling, every submitted generation is cancelled server-side as well. A host
+ * request timeout is not a cancel.
  */
 function trackGeneration(id, cancel) {
   const extra = storage.getStore();
@@ -64,6 +65,10 @@ function trackGeneration(id, cancel) {
     const tracked = extra.__kolboTrackedGenerations;
     if (!tracked) return;
     extra.__kolboTrackedGenerations = new Map();
+    // The host gave up waiting (the usual MCP limit is 60s); nobody asked to stop. The job
+    // is rendering and paid for, so it finishes and stays in the library.
+    const reason = extra.signal.reason;
+    if (/timed? ?out/i.test(String(reason?.message || reason || ''))) return;
     for (const cancelOne of tracked.values()) {
       Promise.resolve().then(cancelOne).catch(() => {});
     }

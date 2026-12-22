@@ -13,6 +13,7 @@ const fs = require('fs');
 const path = require('path');
 const FormData = require('form-data');
 const { resolveToBuffer } = require('./_shared');
+const { assertNotWebAddress } = require('../localPathPolicy');
 
 const MAX_UPLOAD_BYTES = 200 * 1024 * 1024;
 // Free-text fields are skipped so a prompt is never stat()ed.
@@ -49,6 +50,7 @@ async function rehostLocalPaths(client, body, opts = {}) {
   const walk = async (value, key) => {
     if (typeof value === 'string') {
       if (TEXT_KEYS.has(key) || !looksLikeLocalFile(value)) return value;
+      assertNotWebAddress(value);
       if (opts.allowLocalFiles !== false && !(fs.existsSync(value) && fs.statSync(value).isFile())) return value;
       if (!cache.has(value)) cache.set(value, uploadLocal(client, value, projectId, opts));
       return cache.get(value);

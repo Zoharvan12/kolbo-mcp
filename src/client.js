@@ -16,10 +16,28 @@ function publicApiErrorMessage(value, fallback) {
     : stripped;
 }
 
+/** The API's list of what exactly was wrong (story blocks, sessions, editor fields), as " (a; b)". */
+function publicApiErrorReasons(data) {
+  const rows = [data.errors, data.failed, data.details].filter(Array.isArray).flat()
+    .filter((row) => row && typeof row.message === 'string');
+  if (!rows.length) return '';
+  const list = rows.slice(0, 5).map((row) => {
+    const label = Number.isInteger(row.index) ? `block ${row.index}` : row.session_id || row.path;
+    return `${label ? `${label}: ` : ''}${publicApiErrorMessage(row.message, 'not accepted')}`;
+  }).join('; ') + (rows.length > 5 ? `; and ${rows.length - 5} more` : '');
+  return ` (${list.length > 500 ? `${list.slice(0, 500)}…` : list})`;
+}
+
 function publicApiErrorData(data) {
   if (!data || typeof data !== 'object') return null;
+  // The customer's own credits, never a cost of ours. With required_is_minimum the
+  // number is only the least any job needs, not the price of this one.
+  const credits = data.code === 'INSUFFICIENT_CREDITS';
   return {
     ...(data.code && { code: data.code }),
+    ...(credits && Number.isFinite(data.balance) && { balance: data.balance }),
+    ...(credits && Number.isFinite(data.required) && { required: data.required }),
+    ...(credits && typeof data.required_is_minimum === 'boolean' && { required_is_minimum: data.required_is_minimum }),
     ...(typeof data.retryable === 'boolean' && { retryable: data.retryable }),
     ...(data.category && { category: data.category }),
     ...(data.failure && typeof data.failure === 'object' && {
@@ -51,9 +69,24 @@ class KolboApiError extends Error {
     super(message);
     this.name = 'KolboApiError';
     this.code = code || null;
-    this.status = status || null;
+    this.status = status ?? null; // 0 = no answer at all (NETWORK_ERROR)
     this.data = data || null;
   }
+}
+
+// fetch() reports every connection problem as "fetch failed". Status 0 keeps it a passing
+// problem for polling.js, so one dropped status read never ends the wait for a paid job.
+const NEVER_SENT = new Set(['ECONNREFUSED', 'ENOTFOUND', 'EAI_AGAIN', 'UND_ERR_CONNECT_TIMEOUT']);
+function networkError(err, url, method) {
+  if (err.name === 'TypeError' && err.message !== 'fetch failed') return err; // a bad address or key, not the network
+  const maybeStarted = method === 'POST' && !NEVER_SENT.has(err.cause?.code)
+    ? ' If this was a generation, check get_generation_status or list_media before trying again; it may have started.' : '';
+  const error = new KolboApiError(
+    `Could not reach Kolbo at ${new URL(url).host}. Check the internet connection, VPN or firewall.${maybeStarted}`,
+    { code: 'NETWORK_ERROR', status: 0 }
+  );
+  error.cause = err;
+  return error;
 }
 
 // Per-REQUEST ceilings. These are not the generation timeouts — a long job is a
@@ -64,6 +97,15 @@ class KolboApiError extends Error {
 const REQUEST_TIMEOUT_MS = Number(process.env.KOLBO_HTTP_TIMEOUT_MS) || 120000;
 // Uploads legitimately run long — up to 25MB/file over a slow uplink.
 const UPLOAD_TIMEOUT_MS = Number(process.env.KOLBO_UPLOAD_TIMEOUT_MS) || 600000;
+
+// Cloudflare refuses a request body over 100 MB (100,000,000 bytes) in front of these API
+// hosts. Each has a DNS-only `upload-` twin that accepts this one route directly
+// (kolbo-api cloudflareOrigin.middleware.js; 500 MB there). Other hosts have no twin.
+const PROXY_BODY_BYTES = 95 * 1024 * 1024;
+function uploadUrl(url, reqPath, bytes) {
+  if (reqPath !== '/v1/media/upload' || bytes <= PROXY_BODY_BYTES) return url;
+  return url.replace(/^https:\/\/(api|stagingapi|sapirapi)\.kolbo\.ai\//, 'https://upload-$1.kolbo.ai/');
+}
 
 // AbortSignal.timeout is Node 18+; package engines already require >=18.
 function timeoutSignal(ms) {
@@ -254,9 +296,15 @@ class KolboClient {
    */
   constructor(opts = {}) {
     this.baseUrl = opts.apiBase ? String(opts.apiBase).replace(/\/$/, '') : resolveApiBase();
-    this._explicitKey = opts.apiKey || null;
-    this._envKey = process.env.KOLBO_API_KEY || null;
-    this._authStoreKey = null; // lazy-loaded
+    // One shared object, not plain fields: withLocalRehost() wraps this client with
+    // Object.create(), so a key set through the wrapper must reach the client under it.
+    // source: 'host' (injected per request) | 'env' | 'store' | 'login' (this process).
+    const envKey = process.env.KOLBO_API_KEY || null;
+    this._auth = {
+      key: opts.apiKey || envKey || readCliAuthKey(),
+      source: opts.apiKey ? 'host' : envKey ? 'env' : 'store',
+      login: null, // the sign-in in progress
+    };
     // Local stdio servers (raw `npx @kolbo/mcp` in Claude Desktop / Code / Cursor)
     // may start with no key and log in via the browser on first use. Disabled when:
     //   - the host opts out (remote HTTP connector passes allowBrowserLogin:false —
@@ -268,8 +316,9 @@ class KolboClient {
       opts.allowBrowserLogin !== undefined
         ? opts.allowBrowserLogin
         : !process.env.KOLBO_CALLER_SESSION_ID;
-    this._loginPromise = null;
-    this.apiKey = this._explicitKey || this._envKey || this._readAuthStore();
+
+    // Below the shortest host limit (60s), so the user gets the link, not a timeout.
+    this._loginWaitMs = 40000;
 
     if (!this.apiKey && !this._allowBrowserLogin) {
       throw new Error(
@@ -280,27 +329,50 @@ class KolboClient {
     // the first request triggers an interactive browser login (see _ensureLogin).
   }
 
+  get apiKey() { return this._auth.key; }
+  set apiKey(key) { this._auth.key = key; }
+
   /**
-   * Ensure we have a key before a request. If none, run the one-time browser
-   * login (single-flight so concurrent first calls share one login window).
+   * Ensure we have a key before a request. If none, run the browser login.
    */
   async _ensureLogin() {
     if (this.apiKey) return;
     if (!this._allowBrowserLogin) {
       throw new Error('Kolbo API key not found. Sign in to Kolbo to continue. [KOLBO_AUTH_MISSING]');
     }
-    if (!this._loginPromise) {
-      const { browserLogin } = require('./auth');
-      this._loginPromise = browserLogin({ apiBase: this.baseUrl })
-        .then((key) => { this.apiKey = key; this._explicitKey = key; return key; })
-        .catch((err) => { this._loginPromise = null; throw err; });
-    }
-    await this._loginPromise;
+    await this._login();
   }
 
-  _readAuthStore() {
-    this._authStoreKey = readCliAuthKey();
-    return this._authStoreKey;
+  /** A key the user typed into their config can only be replaced there. Kolbo Code sets its own. */
+  _envKeyHint() {
+    return this._auth.source === 'env' && this._allowBrowserLogin
+      ? ' The key in KOLBO_API_KEY was refused: create a new one at https://app.kolbo.ai/developer, or remove KOLBO_API_KEY to sign in with your browser.'
+      : '';
+  }
+
+  /**
+   * Browser login, single-flight: concurrent calls share one login window. A call stops
+   * waiting after _loginWaitMs and hands over the link; the sign-in itself goes on, and
+   * the next call joins it or uses its key.
+   */
+  async _login() {
+    const auth = this._auth;
+    if (!auth.login) {
+      const { browserLogin } = require('./auth');
+      auth.loginUrl = null;
+      auth.login = browserLogin({ apiBase: this.baseUrl, onUrl: (url) => { auth.loginUrl = url; } })
+        .then((key) => { auth.key = key; auth.source = 'login'; })
+        .finally(() => { auth.login = null; });
+    }
+    let timer;
+    const waited = new Promise((resolve) => { timer = setTimeout(resolve, this._loginWaitMs, true); });
+    try {
+      // race() also takes a refusal that comes after this call gave up.
+      if (!await Promise.race([auth.login, waited])) return;
+    } finally { clearTimeout(timer); }
+    throw new KolboApiError(auth.loginUrl
+      ? `Kolbo is waiting for you to sign in. Open this link in your browser, click Allow, then ask again: ${auth.loginUrl}`
+      : 'The Kolbo sign-in page is taking too long to load. Ask again in a moment.', { code: 'LOGIN_PENDING' });
   }
 
   /**
@@ -308,35 +380,43 @@ class KolboClient {
    * since the MCP server started. Returns true if a new key was found.
    */
   _tryRefreshKey() {
-    // Host-injected per-request key is authoritative — never override it from
-    // the local CLI auth store (which may not even exist in a server context).
-    if (this._explicitKey) return false;
-    if (this._envKey) {
-      // Env var is set but invalid — can't override it, but try auth store
-      const fresh = readCliAuthKey();
-      if (fresh && fresh !== this._envKey) {
-        this.apiKey = fresh;
-        return true;
-      }
-      return false;
-    }
     const fresh = readCliAuthKey();
-    if (fresh && fresh !== this.apiKey) {
-      this.apiKey = fresh;
-      return true;
+    if (!fresh || fresh === this.apiKey) return false;
+    this.apiKey = fresh;
+    this._auth.source = 'store';
+    return true;
+  }
+
+  /**
+   * Run a request; when the server refuses the key, get a working one and retry ONCE.
+   * A 401 is refused before the route runs, so replaying a paid submit is safe. Saved
+   * logins die on a password change and after a year: take a newer key from the auth
+   * store, else sign in again. Never for a key the host injected (the host owns it).
+   * `background` reads (cards repeat a status read on a timer) never open a browser, and
+   * neither does a 401 a route passed on from somewhere else (err.keyRefused is unset).
+   */
+  async _withAuth(attempt, { background = false } = {}) {
+    const auth = this._auth;
+    if (!auth.key) await this._ensureLogin();
+    const usedKey = auth.key;
+    try {
+      return await attempt();
+    } catch (err) {
+      if (err?.status !== 401 || auth.source === 'host' || require('./usd').refusal(err)) throw err;
+      // Another call may have replaced the key while this one was in flight.
+      if (auth.key === usedKey && !this._tryRefreshKey()) {
+        if (background || !err.keyRefused || auth.source === 'env' || !this._allowBrowserLogin) throw err;
+        await this._login();
+      }
+      return attempt();
     }
-    return false;
   }
 
   async request(method, reqPath, body = null, requestOptions = {}) {
-    if (!this.apiKey) await this._ensureLogin();
-    const result = await this._doRequest(method, reqPath, body, requestOptions);
-
-    // On 401, try re-reading auth store and retry once
-    if (result._status === 401 && this._tryRefreshKey()) {
-      return this._doRequest(method, reqPath, body, requestOptions);
-    }
-    return result;
+    return this._withAuth(
+      () => this._doRequest(method, reqPath, body, requestOptions),
+      { background: method === 'GET' && /\/status(\?|$)/.test(reqPath) }
+    );
   }
 
   async _doRequest(method, reqPath, body = null, requestOptions = {}) {
@@ -385,7 +465,7 @@ class KolboClient {
           { code: 'REQUEST_TIMEOUT', status: 504 }
         );
       }
-      throw err;
+      throw networkError(err, url, method);
     } finally {
       composed.cleanup();
     }
@@ -406,25 +486,24 @@ class KolboClient {
       const message = publicApiErrorMessage(
         data.error || data.message,
         `The Kolbo request could not be completed (HTTP ${response.status}).`
-      );
+      ) + publicApiErrorReasons(data);
       const code = data.code || null;
       let fullMessage = code ? `${message} [${code}]` : message;
       if (response.status === 401) {
-        // Tag the response so the retry logic in request() can see it AND so
-        // the Kolbo Code parent process can intercept this error before the
+        // Tag the message so the Kolbo Code parent process can intercept this error before the
         // agent sees it — trigger the in-app reconnect flow, refresh the key,
         // and transparently retry the tool call. Never instruct the user to
         // open a terminal: most users run Kolbo Code as a desktop / web app
         // and have no terminal context.
-        data._status = 401;
-        data._kolbo_auth_expired = true;
-        fullMessage = `${fullMessage} [KOLBO_AUTH_EXPIRED]`;
+        fullMessage = `${fullMessage}${this._envKeyHint()} [KOLBO_AUTH_EXPIRED]`;
       }
       const apiError = new KolboApiError(fullMessage, {
         code,
         status: response.status,
         data: publicApiErrorData(data)
       });
+      // kolbo-api's key check, and only it, sends `tokenExpired` with a 401.
+      if (response.status === 401) apiError.keyRefused = typeof data.tokenExpired === 'boolean';
       if (response.status === 429) apiError.retryAfterSeconds = retryAfterSeconds(response);
       throw apiError;
     }
@@ -492,18 +571,10 @@ class KolboClient {
   }
 
   async _multipart(method, reqPath, formData) {
-    if (!this.apiKey) await this._ensureLogin();
-    return retryOnce429(async () => {
-      const result = await this._doMultipart(method, reqPath, formData);
-      if (result._status === 401 && this._tryRefreshKey()) {
-        return this._doMultipart(method, reqPath, formData);
-      }
-      return result;
-    });
+    return retryOnce429(() => this._withAuth(() => this._doMultipart(method, reqPath, formData)));
   }
 
   async _doMultipart(method, reqPath, formData) {
-    const url = `${this.baseUrl}${reqPath}`;
     const headers = {
       'X-API-Key': this.apiKey,
       ...formData.getHeaders()
@@ -519,6 +590,7 @@ class KolboClient {
     // the `form-data` package, causing "fetch failed" on local file uploads.
     const body = formData.getBuffer();
     headers['Content-Length'] = String(body.length);
+    const url = uploadUrl(`${this.baseUrl}${reqPath}`, reqPath, body.length);
 
     const callerSignal = progress.signal();
     const composed = composeSignals([callerSignal, timeoutSignal(UPLOAD_TIMEOUT_MS)]);
@@ -544,7 +616,7 @@ class KolboClient {
           { code: 'UPLOAD_TIMEOUT', status: 504 }
         );
       }
-      throw err;
+      throw networkError(err, url, method);
     } finally {
       composed.cleanup();
     }
@@ -553,7 +625,9 @@ class KolboClient {
     try {
       data = await response.json();
     } catch (_) {
-      throw new KolboApiError(`API error: ${response.status} ${response.statusText}`, {
+      const hint = response.status === 413 && reqPath !== '/v1/media/upload'
+        ? '. The file is too large to send with this call: upload it with upload_media first, then pass the URL it returns' : '';
+      throw new KolboApiError(`API error: ${response.status} ${response.statusText}${hint}`, {
         status: response.status,
         data: null
       });
@@ -565,22 +639,22 @@ class KolboClient {
       const message = publicApiErrorMessage(
         data.error || data.message,
         `The Kolbo request could not be completed (HTTP ${response.status}).`
-      );
+      ) + publicApiErrorReasons(data);
       const code = data.code || null;
       let fullMessage = code ? `${message} [${code}]` : message;
       if (response.status === 401) {
         // Multipart uploads: same auth-expired contract as _doRequest. The
         // Kolbo Code parent process intercepts [KOLBO_AUTH_EXPIRED] and runs
         // the in-app reconnect flow — no terminal command needed.
-        data._status = 401;
-        data._kolbo_auth_expired = true;
-        fullMessage = `${fullMessage} [KOLBO_AUTH_EXPIRED]`;
+        fullMessage = `${fullMessage}${this._envKeyHint()} [KOLBO_AUTH_EXPIRED]`;
       }
       const apiError = new KolboApiError(fullMessage, {
         code,
         status: response.status,
         data: publicApiErrorData(data)
       });
+      // kolbo-api's key check, and only it, sends `tokenExpired` with a 401.
+      if (response.status === 401) apiError.keyRefused = typeof data.tokenExpired === 'boolean';
       if (response.status === 429) apiError.retryAfterSeconds = retryAfterSeconds(response);
       throw apiError;
     }
@@ -596,3 +670,4 @@ class KolboClient {
 
 module.exports = KolboClient;
 module.exports.KolboApiError = KolboApiError;
+module.exports.networkError = networkError;
