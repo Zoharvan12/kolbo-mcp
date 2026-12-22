@@ -25,6 +25,18 @@ const commentsPath = ({ post_id, account_id, platform_post_id }) => {
   if (account_id && platform_post_id) return `/v1/social/accounts/${account_id}/posts/${encodeURIComponent(platform_post_id)}/comments`;
   throw new Error('Pass post_id, or account_id with platform_post_id.');
 };
+// The API posts at once when scheduled_at has passed (a public post nobody can take back on Instagram or
+// TikTok), so a time that is clearly over is refused here. It reads a time without an offset as UTC: same here.
+const PAST_GRACE_MS = 5 * 60000;
+const postTime = (v) => new Date(/^\d{4}-\d\d-\d\d[T ][\d:.]+$/.test(v) ? `${v}Z` : v).getTime();
+const refusePast = (times) => {
+  const past = times.find((v) => typeof v === 'string' && postTime(v) < Date.now() - PAST_GRACE_MS);
+  return past && {
+    content: [{ type: 'text', text: `scheduled_at ${past} has already passed (it is ${new Date().toISOString()} now), so nothing was posted. To post now, leave scheduled_at out. To post later, pass a future time with its timezone offset, e.g. ...T18:00:00+02:00; a time without an offset is read as UTC.` }],
+    isError: true,
+  };
+};
+const WHEN = 'ISO 8601 with the timezone offset, e.g. 2027-01-15T18:00:00+02:00. The offset is required: a time without one is read as UTC and goes out hours off. A time that has just passed posts at once; one more than 5 minutes in the past is refused';
 const PLATFORMS = ['instagram', 'facebook', 'threads', 'tiktok', 'youtube', 'linkedin', 'x', 'bluesky', 'pinterest'];
 // A recurring post: every run is its own post; the next one is queued when a run goes out or is skipped.
 const repeat = z.object({
@@ -180,10 +192,10 @@ function registerSocialTools(server, client, options = {}) {
       caption: z.string().max(5000).optional(),
       title: z.string().max(200).optional().describe('YouTube title, TikTok photo title, LinkedIn document/article title'),
       settings: z.record(z.any()).optional().describe('Platform options from get_social_capabilities, e.g. {"trial":"SS_PERFORMANCE"} for an Instagram trial reel, {"privacy_level":"PUBLIC_TO_EVERYONE"} for TikTok'),
-      scheduled_at: z.string().optional().describe('ISO 8601 with timezone offset, up to 180 days ahead, or "next_slot" for the account\'s next free queue slot (set_social_queue). Omit to post now'),
+      scheduled_at: z.string().optional().describe(`${WHEN}. Up to 180 days ahead, or "next_slot" for the account's next free queue slot (set_social_queue). Omit to post now`),
       repeat,
     },
-    async (args) => result(await client.post('/v1/social/posts', args)));
+    async (args) => refusePast([args.scheduled_at]) || result(await client.post('/v1/social/posts', args)));
 
   tool('cross_post_social', ANN.write,
     'Social Planner (beta): the same content to several accounts in ONE call (up to 20), e.g. a Reel to Instagram + TikTok + YouTube Short + Threads. Top-level fields are defaults; each target can override format, caption, title, settings, media_ids or scheduled_at (platforms name formats differently: Instagram "reel", TikTok "video", YouTube "short"). Every account succeeds or fails on its own; results come back per account with a shared group_id. Needs the user\'s explicit approval first, like publish_social_post.',
@@ -195,17 +207,17 @@ function registerSocialTools(server, client, options = {}) {
         title: z.string().max(200).optional(),
         settings: z.record(z.any()).optional(),
         media_ids: z.array(id).max(35).optional(),
-        scheduled_at: z.string().optional(),
+        scheduled_at: z.string().optional().describe(`This account only, instead of the shared time. ${WHEN}`),
       })).min(1).max(20),
       format: z.string().max(40).optional(),
       media_ids: z.array(id).max(35).optional(),
       caption: z.string().max(5000).optional(),
       title: z.string().max(200).optional(),
       settings: z.record(z.any()).optional().describe('Shared settings, merged under each target\'s own (e.g. first_comment)'),
-      scheduled_at: z.string().optional().describe('ISO 8601, or "next_slot" per account; omit to post now'),
+      scheduled_at: z.string().optional().describe(`${WHEN}. Or "next_slot" per account; omit to post now`),
       repeat: repeat.describe('Repeat on every account; one stop_social_post_repeat on any of the posts stops them all'),
     },
-    async (args) => result(await client.post('/v1/social/posts/batch', args)));
+    async (args) => refusePast(args.targets.map((t) => t.scheduled_at ?? args.scheduled_at)) || result(await client.post('/v1/social/posts/batch', args)));
 
   tool('retry_social_post', ANN.write,
     'Social Planner (beta): send a FAILED post again as a new post (the failed one stays as history). An "unconfirmed" post may already be live: retry it only after the user checked the account, with confirm_not_live=true.',
@@ -425,7 +437,7 @@ function registerSocialTools(server, client, options = {}) {
     'Social Planner (beta): change a QUEUED (scheduled, not yet sent) post: move scheduled_at, edit caption, title or settings. A post that is sending or done cannot change.',
     {
       post_id: id,
-      scheduled_at: z.string().optional().describe('ISO 8601; a past time sends it within a minute'),
+      scheduled_at: z.string().optional().describe('ISO 8601 with the timezone offset (a time without one is read as UTC); a past time sends it within a minute'),
       caption: z.string().max(5000).optional(),
       title: z.string().max(200).optional(),
       settings: z.record(z.any()).optional(),

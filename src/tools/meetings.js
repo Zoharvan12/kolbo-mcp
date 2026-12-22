@@ -242,7 +242,7 @@ function registerMeetingTools(server, client) {
       meeting_url: z.string().min(8).max(2000).describe('The meeting link (https://zoom.us/..., https://meet.google.com/..., https://teams.microsoft.com/... or teams.live.com).'),
       title: z.string().max(200).optional().describe('Meeting title. Omit to name it from the call.'),
       project_id: z.string().max(64).optional().describe('Link the meeting to this project (id from list_projects).'),
-      join_at: z.string().max(40).optional().describe('ISO 8601 date-time to join later, e.g. 2026-12-14T09:00:00+02:00. Omit to join now.'),
+      join_at: z.string().max(40).optional().describe('ISO 8601 date-time with the timezone offset to join later, e.g. 2026-12-14T09:00:00+02:00. The offset is required: a time without one is read as UTC and the notetaker comes hours off. A time that has passed joins now. Omit to join now.'),
     },
     async ({ meeting_url, title, project_id, join_at }) => {
       if (!/^https:\/\//i.test(meeting_url)) throw new Error('meeting_url must be the full https:// meeting link.');
@@ -605,7 +605,7 @@ function registerMeetingTools(server, client) {
     `Move a booking to a new time the host picks (ISO 8601 start). The Google event moves and the guest is told. Fails with SLOT_TAKEN when the calendar is busy then. Confirm the new time with the user first. (${PRODUCT} booking pages)`,
     {
       booking_id: BOOKING_ID,
-      start: z.string().min(10).max(40).describe('New start, ISO 8601 with offset or Z.'),
+      start: z.string().min(10).max(40).describe('New start, ISO 8601 with the timezone offset (or Z). The offset is required: a time without one is read as UTC and the guest is emailed the wrong hour.'),
       duration: z.number().int().min(5).max(480).optional().describe('Minutes; default the booking\'s length.'),
     },
     async ({ booking_id, ...rest }) => text(await call(() => client.post(`/v1/meetings/booking/bookings/${enc(booking_id)}/move`, compact(rest))))

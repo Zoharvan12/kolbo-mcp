@@ -1,0 +1,60 @@
+'use strict';
+// Social Planner: what an agent is told before it posts in public, and what it gets back.
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const { z } = require('zod');
+const { registerSocialTools } = require('../src/tools/social');
+
+const ID = 'a'.repeat(24);
+const ID2 = 'b'.repeat(24);
+
+function setup(reply = () => ({ success: true })) {
+  const reg = {};
+  const calls = [];
+  const server = { _registeredTools: reg, tool(name, description, shape, fn) { reg[name] = { description, shape, fn }; } };
+  const rec = (method) => async (path, body, options) => { calls.push({ method, path, body, options }); return reply({ method, path, body }); };
+  registerSocialTools(server, { get: rec('GET'), post: rec('POST'), patch: rec('PATCH'), put: rec('PUT'), delete: rec('DELETE') });
+  const call = (name, args) => reg[name].fn(z.object(reg[name].shape).parse(args));
+  return { reg, calls, call };
+}
+const ago = (minutes) => new Date(Date.now() - minutes * 60000).toISOString();
+const parse = (r) => JSON.parse(r.content[0].text);
+
+// ---- F132: a time that has passed
+test('a scheduled time that has passed is refused before anything is posted', async () => {
+  const { calls, call } = setup();
+  const past = ['2020-01-01T18:00:00', '2020-01-01T18:00:00+02:00', ago(6), ago(6).replace('Z', ''), ago(6).replace('T', ' ').replace('Z', '')];
+  for (const scheduled_at of past) {
+    const r = await call('publish_social_post', { account_id: ID, format: 'reel', scheduled_at });
+    assert.equal(r.isError, true, scheduled_at);
+    assert.match(r.content[0].text, /has already passed/);
+    assert.match(r.content[0].text, /nothing was posted/i);
+  }
+  // One target in the past refuses the whole batch; a target's own time wins over the shared one.
+  assert.equal((await call('cross_post_social', { targets: [{ account_id: ID }, { account_id: ID2, scheduled_at: past[0] }], format: 'reel' })).isError, true);
+  assert.equal((await call('cross_post_social', { targets: [{ account_id: ID }], scheduled_at: past[1], format: 'reel' })).isError, true);
+  assert.deepEqual(calls, []);
+});
+
+test('every other schedule value still reaches the API unchanged', async () => {
+  const { calls, call } = setup();
+  const future = new Date(Date.now() + 3600000).toISOString();
+  const ok = [undefined, '', 'next_slot', future, future.replace('Z', ''), ago(4), 'not a date'];
+  for (const scheduled_at of ok) assert.ok(!(await call('publish_social_post', { account_id: ID, format: 'reel', scheduled_at })).isError, String(scheduled_at));
+  assert.deepEqual(calls.map((c) => c.body.scheduled_at), ok);
+  await call('cross_post_social', { targets: [{ account_id: ID, scheduled_at: 'next_slot' }], scheduled_at: ago(600), format: 'reel' });
+  assert.equal(calls.length, ok.length + 1);
+  // Moving a queued post to a past time is the documented way to send it now.
+  await call('update_social_post', { post_id: ID, scheduled_at: ago(600) });
+  assert.equal(calls.length, ok.length + 2);
+});
+
+test('every schedule argument says that the offset is required and what a past time does', () => {
+  const { reg } = setup();
+  const target = reg.cross_post_social.shape.targets.element.shape.scheduled_at;
+  for (const field of [reg.publish_social_post.shape.scheduled_at, reg.cross_post_social.shape.scheduled_at, target, reg.update_social_post.shape.scheduled_at]) {
+    assert.match(field.description, /offset/);
+    assert.match(field.description, /read as UTC/);
+    assert.match(field.description, /past|passed/);
+  }
+});
