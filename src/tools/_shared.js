@@ -953,6 +953,9 @@ async function uiGenerating(p) {
     // every browser-loadable image supplied to the generation.
     ...mediaRefs(p),
     ...linkFields(p.tool, p.gen),
+    // Hosts that show the card give the assistant this object, not the text below.
+    ...(p.failed_submissions && p.failed_submissions.length ? { failed_submissions: p.failed_submissions } : {}),
+    ...(p.warning ? { warning: p.warning } : {}),
   };
   // Batch mode (prompts[] fan-out): ONE widget tracks every id in the set.
   if (Array.isArray(p.generation_ids) && p.generation_ids.length > 1) {
@@ -1148,6 +1151,7 @@ async function uiCompleted(p, textPayload, extraContent) {
     // above which assume everything finished together. Only set when the
     // caller actually has this shape; every existing caller is unaffected.
     ...(Array.isArray(p.items) ? { items: p.items } : {}),
+    ...(p.failed_submissions && p.failed_submissions.length ? { failed_submissions: p.failed_submissions } : {}),
     // Transcription payload. get_generation_status is the ONLY way the live
     // transcript widget learns its result, and it reads text/srt_url/txt_url off
     // this object â€” but uiCompleted is shaped for the generation card and

@@ -40,6 +40,7 @@ const BODY = `
     <div class="k-prompt" id="prompt"></div>
     <div class="k-chips" id="chips"></div>
     <div id="stage"></div>
+    <div class="k-refused" id="refused"></div>
     <div class="k-prompt-row" id="prompt-row">
       <input class="k-input" id="action-input" placeholder="">
       <button class="k-btn primary" id="action-send">Send</button>
@@ -243,6 +244,7 @@ function boot(sc) {
   el('tool-title').textContent = TOOL_TITLES[sc.tool] || 'Generation';
   setPrompt(sc.prompt ? promptHTML(sc.prompt, sc) : '', sc.prompt);
   renderChips(sc);
+  el('refused').innerHTML = refusedHTML(sc);
   el('credits').textContent = sc.credits_used != null ? fmtCredits(sc.credits_used) : '';
   // Every legitimate completed payload sets phase:'completed' explicitly
   // (uiCompleted, completedFromPlain, the visual_dna character-sheet path) —
@@ -675,6 +677,15 @@ function capAt(sc, i) {
   return sc._caps[i] || sc.prompts[i];
 }
 
+// Prompts of a set the server would not take: they never became a tile, so say so.
+function refusedHTML(sc) {
+  return (sc.failed_submissions || []).map(function (f) {
+    var what = batchCaptions((sc.prompts || []).concat([f.prompt])).pop();
+    if (what.length > 80) what = what.slice(0, 79) + '…';
+    return '<div>' + ICONS.warn + '<span>Not accepted: “' + esc(what) + '”. ' + esc(f.error || '') + '</span></div>';
+  }).join('');
+}
+
 // A completed TOOL CALL is not a completed GENERATION. When a generate_* call
 // outlives its poll window on a text host (Claude desktop over stdio), the
 // server answers with a kind:'status' grid whose items are still processing,
@@ -995,6 +1006,12 @@ function poll(sc) {
   }
   var args = Object.assign({}, sc.status_args || { generation_id: sc.generation_id }, { wait: false });
   delete args.wait_seconds;
+  // A set where only one prompt was accepted is one generation: the list form answers
+  // in the set's shape, which has no state of its own and read as finished.
+  if (args.generation_ids && args.generation_ids.length === 1) {
+    args.generation_id = args.generation_ids[0];
+    delete args.generation_ids;
+  }
   pollInFlight = true;
   var answered = false;
   var silentTimer = setTimeout(function () { if (!answered) showSilentHost(sc); }, SILENT_HOST_MS);
