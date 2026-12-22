@@ -120,14 +120,17 @@ var OPEN_ROUTES = {
   transcribe_audio: { path: '/audio-tools', tool: 'speech-to-text' },
   generate_creative_director: { path: '/creative-director' }
 };
+// The page of a tool, on one session of it when there is one.
+function toolPage(route, sid) {
+  var q = [sid && 'session=' + encodeURIComponent(sid), route.tool && 'tool=' + route.tool, route.mode && 'mode=' + route.mode];
+  return 'https://app.kolbo.ai' + route.path + '?' + q.filter(Boolean).join('&');
+}
 function kolboUrl(sc) {
   if (sc && typeof sc.open_url === 'string' && sc.open_url) return sc.open_url;
   var sid = sc && (sc.session_id || sc.sessionId);
   var route = OPEN_ROUTES[(sc && sc.tool) || originTool];
   if (!route || !sid) return 'https://app.kolbo.ai';
-  var url = 'https://app.kolbo.ai' + route.path + '?session=' + encodeURIComponent(sid);
-  if (route.tool) url += '&tool=' + route.tool;
-  if (route.mode) url += '&mode=' + route.mode;
+  var url = toolPage(route, sid);
   var pid = sc && (sc.project_id || sc.projectId);
   if (pid) url += '&project=' + encodeURIComponent(pid);
   return url;
@@ -1767,6 +1770,19 @@ function renderOutOfCredits(sc) {
   window.kolbo.notifySize();
 }
 
+// Sent, but never answered: there is no id to check, and it may well be running. The error
+// itself is written for the assistant, which has it too.
+function renderUnconfirmed() {
+  setPhaseChip('Not confirmed', false);
+  el('stage').innerHTML = '<div class="k-error">' + ICONS.clock + ' Kolbo did not confirm this request. It may still be running. Look in Kolbo before you try again.</div>';
+  el('actions').innerHTML = '<button class="k-btn primary" id="tracking-open">Open in Kolbo ' + ICONS.open + '</button>';
+  once(el('tracking-open'), function () {
+    var route = OPEN_ROUTES[originTool];
+    return window.kolbo.openLink(route ? toolPage(route) : 'https://app.kolbo.ai');
+  });
+  window.kolbo.notifySize();
+}
+
 function renderTrackingIssue(msg) {
   clearTimeout(pollTimer);
   setPhaseChip('Tracking paused', false);
@@ -2049,9 +2065,8 @@ window.kolbo.onToolResult(function (result) {
   // Tool errored (or returned plain text): show it instead of a dead blank card.
   var txt = '';
   try { txt = (result.content || []).filter(function (c) { return c.type === 'text'; }).map(function (c) { return c.text; }).join(' '); } catch (e) {}
-  if (/timed out|timeout/i.test(txt)) {
-    return renderTrackingIssue((txt || 'Tracking timed out. The generation may still be running.').slice(0, 300));
-  }
+  // An upload that ran out of time comes before the request, so nothing is running.
+  if (/timed out|timeout|may have started/i.test(txt) && !/(upload|lookup) timed out/i.test(txt)) return renderUnconfirmed();
   if (result.isError || /error|failed/i.test(txt)) {
     renderError((txt || 'The request failed.').slice(0, 300));
   }
