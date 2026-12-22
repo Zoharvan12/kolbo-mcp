@@ -166,3 +166,40 @@ test('F076: the player works from the keyboard', () => {
   press(scrub, 'Tab'); press(stage, 'Tab');
   assert.equal(kept, 7, 'other keys belong to the page');
 });
+
+test('F077: a cut can be muted and opened larger', () => {
+  const page = html('review');
+  assert.match(page, /<button type="button" class="k-vmute" id="muteBtn" aria-label="Mute">/);
+  assert.match(page, /<button type="button" class="k-vexp" id="expandBtn" aria-label="Larger view">/);
+  assert.doesNotMatch(page.match(/<div class="rv-stage" id="stage"[\s\S]*?<\/div>\s*<\/div>/)[0], /<button/, 'a button inside the play button');
+  const hevc = cut('a1');
+  hevc.versions[0].playback_url = 'https://media.kolbo.ai/proxy.mp4';
+  const w = open({ asset: hevc, comments: [] });
+  const vid = w.node('vid'), big = w.node('peek-video');
+  vid.play = big.play = () => Promise.resolve();
+  w.node('peek-strip').children = [];
+  loaded(w, 12);
+  w.click('muteBtn');
+  assert.equal(vid.muted, true); assert.equal(w.node('muteBtn').attrs['aria-label'], 'Unmute');
+  w.node('scrub').fire('pointerdown', { clientX: 50, pointerId: 1 });
+  w.node('peek').hidden = true;
+  w.click('expandBtn');
+  assert.equal(w.node('peek').hidden, false, 'the larger view did not open');
+  assert.equal(big.attrs.src, 'https://media.kolbo.ai/proxy.mp4');
+  big.fire('loadedmetadata', {});
+  assert.equal(big.currentTime, 6, 'it must open at the same moment');
+  assert.equal(big.muted, true, 'and stay muted');
+  assert.equal(w.node('stage').attrs['aria-label'], 'Play video', 'opening it must not play the small one');
+  // A picture has no sound; pressing it opens the larger view.
+  const pic = { ...cut('p1'), versions: [{ url: 'https://media.kolbo.ai/p1.png', media_type: 'image' }] };
+  const p = open({ asset: pic, comments: [] });
+  assert.equal(p.node('muteBtn').hidden, true); assert.equal(p.node('expandBtn').hidden, false);
+  assert.equal(p.node('stage').attrs['aria-label'], 'Larger view');
+  p.node('peek').hidden = true; p.node('peek-strip').children = [];
+  p.click('stage');
+  assert.equal(p.node('peek').hidden, false);
+  assert.equal(p.node('stage').attrs['aria-label'], 'Larger view');
+  assert.equal(p.node('peek-img').attrs.src, 'https://media.kolbo.ai/p1.png');
+  const sound = open({ asset: { ...cut('s1'), versions: [{ url: 'https://media.kolbo.ai/s1.mp3', media_type: 'audio' }] }, comments: [] });
+  assert.equal(sound.node('expandBtn').hidden, true);
+});

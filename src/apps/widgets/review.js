@@ -39,6 +39,13 @@ const BODY = `
 .rv-stage:focus-visible { outline: 2px solid var(--brand); outline-offset: 2px; }
 .rv-scrub:focus-visible { outline: 2px solid var(--brand); border-radius: 8px; }
 .rv-stage video, .rv-stage img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; display: block; }
+.rv-frame { position: relative; }
+/* Beside the stage, not inside it: the stage is itself a button. */
+.rv-tools { position: absolute; right: 8px; bottom: 8px; display: flex; gap: 8px; }
+.rv-tools button { width: 34px; height: 34px; background: rgba(0,0,0,.5); }
+.rv-tools button svg { width: 18px; height: 18px; }
+.rv-tools button:hover { background: var(--brand); }
+.rv-tools button:focus-visible { outline: 2px solid var(--brand); outline-offset: 2px; }
 .rv-play { position: absolute; inset: 0; margin: auto; width: 48px; height: 48px; border-radius: 50%; background: rgba(0,0,0,.5);
   display: grid; place-items: center; color: #fff; font-size: 20px; transition: opacity 200ms var(--smooth); pointer-events: none; }
 .rv-stage.playing .rv-play { opacity: 0; }
@@ -107,11 +114,17 @@ const BODY = `
       <div class="rv-strip" id="strip" hidden></div>
       <div class="rv-body" id="rvBody">
         <div class="rv-player">
-          <div class="rv-stage" id="stage" role="button" tabindex="0" aria-label="Play video">
-            <video id="vid" playsinline preload="metadata"></video>
-            <img id="img" alt="" hidden>
-            <div class="rv-pin" id="pin"></div>
-            <div class="rv-play" id="playIc"></div>
+          <div class="rv-frame">
+            <div class="rv-stage" id="stage" role="button" tabindex="0" aria-label="Play video">
+              <video id="vid" playsinline preload="metadata"></video>
+              <img id="img" alt="" hidden>
+              <div class="rv-pin" id="pin"></div>
+              <div class="rv-play" id="playIc"></div>
+            </div>
+            <div class="rv-tools">
+              <button type="button" class="k-vmute" id="muteBtn" aria-label="Mute"></button>
+              <button type="button" class="k-vexp" id="expandBtn" aria-label="Larger view"></button>
+            </div>
           </div>
           <div id="timeline" aria-live="off">
             <div class="rv-scrub" id="scrub" role="slider" tabindex="0" aria-label="Seek" aria-valuemin="0"><div class="rv-track"></div><div class="rv-fill" id="fill"></div><div id="markers"></div><div class="rv-hd" id="hd"></div></div>
@@ -168,6 +181,8 @@ el('shareBtn').innerHTML = ICONS.copy + ' Share with client';
 el('agentBtn').innerHTML = ICONS.sparkle + ' Send notes to agent';
 el('openBtn').innerHTML = ICONS.open + ' Open in Kolbo';
 el('playIc').innerHTML = ICONS.play;
+el('muteBtn').innerHTML = ICONS.sound;
+el('expandBtn').innerHTML = ICONS.expand;
 
 function fmt(s) { s = Math.max(0, Number(s) || 0); var m = Math.floor(s / 60); return m + ':' + String(Math.floor(s - m * 60)).padStart(2, '0'); }
 function A() { return S.assets[S.ai]; }
@@ -240,16 +255,19 @@ function renderHead() {
   el('openBtn').hidden = !a.open_url;
 }
 
+// HEVC / 10-bit masters do not decode in many browsers; playback_url is the H.264 proxy.
+function playUrl(v) { return kindOf(v) === 'image' ? (v.url || '') : (v.playback_url || v.url || ''); }
 function loadMedia() {
   var v = version(A()); var vid = el('vid'); var img = el('img');
   var isImg = kindOf(v) === 'image';
-  // HEVC / 10-bit masters do not decode in many browsers; playback_url is the H.264 proxy.
-  var src = isImg ? (v.url || '') : (v.playback_url || v.url || '');
+  var src = playUrl(v);
   // Same cut re-delivered (host resends the result): keep playback, time and duration.
   if (!isImg && src && vid.getAttribute('src') === src) { renderHead(); renderTime(); return; }
   setPlaying(false); S.t = 0; S.dur = 0; msg('');
   el('rvBody').classList.remove('portrait'); el('stage').style.aspectRatio = '';
   img.hidden = !isImg; vid.hidden = isImg; el('playIc').hidden = isImg; el('timeline').hidden = isImg; el('tcBtn').hidden = isImg; el('rangeBtn').hidden = isImg;
+  el('muteBtn').hidden = isImg; el('expandBtn').hidden = !isImg && kindOf(v) !== 'video';
+  if (isImg) el('stage').setAttribute('aria-label', 'Larger view');
   if (isImg) {
     vid.removeAttribute('src');
     img.onload = function () { fitStage(img.naturalWidth, img.naturalHeight); };
@@ -343,6 +361,13 @@ function setPlaying(on) {
   el('stage').setAttribute('aria-label', on ? 'Pause video' : 'Play video');
   if (on) { var p = vid.play(); if (p && p.catch) p.catch(function () { setPlaying(false); }); tick(); }
   else if (vid.pause) vid.pause();
+}
+// The shared lightbox, at the same moment and with the sound as it was.
+function expand() {
+  var a = A(), v = version(a), src = playUrl(v), kind = kindOf(v);
+  if (S.playing) setPlaying(false);
+  openPeek(src, kind, a.name, { time: S.t, list: [{ url: src, kind: kind, cap: a.name || '', dl: v.url }] });
+  el('peek-video').muted = !!el('vid').muted;
 }
 function tick() { if (!S.playing) return; S.t = el('vid').currentTime || 0; renderTime(); requestAnimationFrame(tick); }
 function seek(s) {
@@ -470,7 +495,13 @@ el('vid').addEventListener('loadedmetadata', function () {
 });
 el('vid').addEventListener('timeupdate', function () { if (!S.playing) return; S.t = el('vid').currentTime || 0; renderTime(); });
 el('vid').addEventListener('ended', function () { setPlaying(false); });
-el('stage').onclick = function () { setPlaying(!S.playing); };
+el('stage').onclick = function () { if (el('vid').hidden) expand(); else setPlaying(!S.playing); };
+el('muteBtn').onclick = function () {
+  var v = el('vid'); v.muted = !v.muted;
+  el('muteBtn').innerHTML = v.muted ? ICONS.mute : ICONS.sound;
+  el('muteBtn').setAttribute('aria-label', v.muted ? 'Unmute' : 'Mute');
+};
+el('expandBtn').onclick = expand;
 // On the player itself, never on the document: a space in the note box is a space.
 el('stage').onkeydown = function (e) { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); if (!e.repeat) el('stage').onclick(); } };
 el('scrub').onkeydown = function (e) {
