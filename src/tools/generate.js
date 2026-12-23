@@ -7,7 +7,7 @@ const { z } = require('zod');
 const FormData = require('form-data');
 const { pollUntilDone, isTransientPollError, waitWindowMs, failureReason } = require('../polling');
 const progress = require('../progress');
-const { resolveToBuffer, pollOrTimedOut, INLINE_WAIT_MS, creditFields, projectIdField, sessionIdField, inlineImageBlocks, linkFields, uiGenerating, asyncGenerating, uiCompleted, playbackFor, noCardHint, appsEnabled } = require('./_shared');
+const { resolveToBuffer, pollOrTimedOut, INLINE_WAIT_MS, creditFields, projectIdField, sessionIdField, inlineImageBlocks, linkFields, uiGenerating, asyncGenerating, uiCompleted, playbackFor, noCardHint, appsEnabled, partlyFailedHint } = require('./_shared');
 const { ownedUrl } = require('./owned-url');
 const { UI, uiResult, canonicalModelId, assertModelSupportsType, modelInfo, voiceInfo, resolveCatalogAspectRatio } = require('../apps');
 const { modelTypeForEditOperation, assertExecutableEditModel } = require('./editModelCatalog');
@@ -140,15 +140,17 @@ async function pollBatch(client, batch, { interval, timeout }, toolName, submitt
     if (p.timedOut) return { ...running, status: 'processing', note: 'Still running — call get_generation_status with wait=true to collect it.' };
     return { ...row, status: 'completed', ...creditFields(p.result), urls: p.result.result.urls, playback_urls: p.result.result.playback_urls };
   });
+  const _hint = partlyFailedHint(generations, batch.failed);
   const text = JSON.stringify({
     batch: true,
     session_id: batch.ok[0].gen.session_id,
     generations,
-    failed_submissions: batch.failed.length ? batch.failed : undefined
+    failed_submissions: batch.failed.length ? batch.failed : undefined,
+    _hint
   }, null, 2);
   // Name the model that actually ran — every id in one batch ran the same one.
   const modelsRan = [...new Set(polls.map((p) => p.result?.result?.model).filter(Boolean))];
-  return uiCompleted({
+  const out = await uiCompleted({
     tool: toolName, kind: 'status', client,
     model: modelsRan.length === 1 ? modelsRan[0] : (submittedModel || 'Generations'),
     gen: { generation_id: batch.ids[0], session_id: batch.ok[0].gen.session_id },
@@ -166,6 +168,8 @@ async function pollBatch(client, batch, { interval, timeout }, toolName, submitt
       credits_used: g.credits_used,
     })),
   }, text);
+  if (_hint && out.structuredContent) out.structuredContent._hint = _hint;
+  return out;
 }
 
 // Same extension sniff the generation widget already does (kindFromTool in

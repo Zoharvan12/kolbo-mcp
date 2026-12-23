@@ -996,6 +996,19 @@ async function uiGenerating(p) {
   return uiResult(UI.generation, text, structured);
 }
 
+/**
+ * A set of which some failed. Without this the assistant may order the whole set again, and pay twice
+ * for the finished ones. kolbo-api's Kobi adds the same words for older versions and tests for "N of M failed".
+ */
+function partlyFailedHint(rows, refused = []) {
+  const stateOf = (g) => g.state || g.status;
+  const failed = rows.filter((g) => ['failed', 'cancelled'].includes(stateOf(g))).length + refused.length;
+  if (!failed) return undefined;
+  const running = rows.some((g) => !['completed', 'failed', 'cancelled'].includes(stateOf(g)));
+  return `${failed} of ${rows.length + refused.length} failed. The others are kept and paid: never submit those again. Only a failed one may be sent again.`
+    + (running ? ' One that is still processing is read later with get_generation_status.' : '');
+}
+
 // Images and audio finish inside one tool call (production, 2026-12: 96-100% within
 // 170s), so hand back the FINISHED card. Claude's desktop app often never answers the
 // card's own get_generation_status reads, and a card that only learns its result by
@@ -1045,12 +1058,14 @@ async function completeInline(p, structured) {
     card.error = batch ? `All ${ids.length} generations failed: ${settled[0].error}` : settled[0].error;
   }
   delete card.status_args; delete card.poll_tool;
+  const partly = ok.length ? partlyFailedHint(settled, p.failed_submissions || []) : undefined;
+  if (partly) card._hint = partly;
   const text = JSON.stringify({
     state: card.phase, generation_id: p.gen.generation_id, session_id: p.gen.session_id,
     ...(batch ? { batch: true, generations: settled } : ok.length ? { result: r, ...creditFields(ok[0]) } : { error: card.error }),
     ...(p.failed_submissions && p.failed_submissions.length ? { failed_submissions: p.failed_submissions } : {}),
     ...(p.warning ? { _warning: p.warning } : {}),
-    _hint: 'FINAL: the outcome is shown on the card. Do not poll.',
+    _hint: `FINAL: the outcome is shown on the card. Do not poll.${partly ? ` ${partly}` : ''}`,
   }, null, 2);
   return uiResult(UI.generation, text, card);
 }
@@ -1431,6 +1446,7 @@ async function insufficientCreditsResult(client, err, options = {}) {
 }
 
 module.exports = {
+  partlyFailedHint,
   MAX_FILE_BYTES,
   MAX_TEXT_CHARS,
   compactList,
