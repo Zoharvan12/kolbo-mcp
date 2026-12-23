@@ -38,13 +38,13 @@ test('an error after the parts are stored names the upload and how to go on', as
     [status, { status: 502, raw: '<html>' }, /API error: 502/],
     [complete, { status: 503, body: { success: false, error: 'Storage is busy, try again' } }, /Storage is busy, try again/],
     [complete, () => { throw new TypeError('fetch failed'); }, /Could not reach Kolbo/],
-    [complete, { status: 401, body: { message: 'Sign in again.', tokenExpired: true } }, /\[KOLBO_AUTH_EXPIRED\]$/],
+    [complete, { status: 401, body: { message: 'Sign in again.', tokenExpired: true } }, /\[KOLBO_AUTH_EXPIRED\]/],
   ]) {
     const { upload, bytes } = setup(t, { [route]: answer });
     await assert.rejects(upload(), (err) => {
       assert.match(err.message, /"up-77"/);
       assert.match(err.message, /finish_large_upload/);
-      assert.match(err.message, /action "status"/);
+      assert.match(err.message, /action: "status"/);
       assert.match(err.message, reason);
       return true;
     });

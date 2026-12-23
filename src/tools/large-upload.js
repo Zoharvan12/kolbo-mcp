@@ -21,6 +21,7 @@ const path = require('path');
 const https = require('https');
 const { z } = require('zod');
 const { assertLocalPathAllowed } = require('../localPathPolicy');
+const { KolboApiError } = require('../client');
 const progress = require('../progress');
 
 const LARGE_PURPOSES = ['social-publish', 'review', 'shorts-source', 'transcription', 'video-tool', 'meeting'];
@@ -94,6 +95,30 @@ const uploads = new WeakMap();
 const KEEP_UNSEEN_MS = 600000;
 const gaveUp = (signal) => /timed? ?out/i.test(String(signal?.reason?.message || signal?.reason || ''));
 
+// The server drops the stored bytes with these answers: only a new upload helps.
+const UPLOAD_GONE = new Set(['NOT_FOUND', 'UPLOAD_ABORTED', 'SIZE_MISMATCH', 'UNSUPPORTED_TYPE', 'INSUFFICIENT_PERMISSION', 'REVIEW_ATTACH_FAILED']);
+
+/**
+ * A failure after the upload started names the upload_id, so the caller resumes it instead of sending up to
+ * 5 GB again. It starts at "status": only the server knows which parts it holds and whether the file is still there.
+ */
+function unfinishedUpload(err, uploadId) {
+  if (UPLOAD_GONE.has(err.code)) return err;
+  // The client's timeout text points at get_generation_status, which knows nothing about uploads.
+  const what = err.code === 'REQUEST_TIMEOUT' ? 'Kolbo did not answer in time and may still be finishing this upload.' : err.message;
+  // Review storage can fill up before the file is assembled (parts kept) or after (file deleted).
+  const first = err.code === 'REVIEW_STORAGE_LIMIT' ? 'Once there is Review storage space, call' : 'Do not send the whole file again yet. Call';
+  const next = `${first} finish_large_upload { upload_id: "${uploadId}", action: "status" } and follow its status:
+- "complete": the upload is done.
+- "aborted": the file is gone, upload it again.
+- "uploading" with missing_parts: PUT only those parts to the returned URLs (part n is bytes [(n-1)*part_size, n*part_size) of the file, Content-Length header only), then call action "complete".
+- "uploading" with no missing parts: call action "complete". While it still answers "uploading", wait a minute and call it again.
+If you cannot PUT parts yourself, or it keeps answering UPLOAD_FAILED, call action "cancel" and upload the file again.`;
+  const out = new KolboApiError(`${what}\n${next}`, { code: err.code, status: err.status, data: { ...err.data, upload_id: uploadId } });
+  out.cause = err;
+  return out;
+}
+
 /**
  * Local install: the whole flow from a path on disk. Parts stream from the file (memory
  * stays at a few socket buffers), each retried on its own; whatever still fails is
@@ -158,10 +183,7 @@ async function uploadLargeFromFd(client, fd, filePath, args) {
     }
     const done = await client.post(`/v1/uploads/large/${u.upload_id}/complete`, {}, goOn());
     return done.data || done;
-  } catch (err) {
-    err.message = `Upload "${u.upload_id}" may not be finished: call finish_large_upload with that upload_id and action "status" before uploading the file again; the parts already stored are kept unless it says aborted. ${err.message}`;
-    throw err;
-  }
+  } catch (err) { throw unfinishedUpload(err, u.upload_id); }
 }
 
 function registerLargeUploadTools(server, client) {
