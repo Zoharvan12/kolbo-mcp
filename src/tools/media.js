@@ -569,7 +569,7 @@ function registerMediaTools(server, client, options = {}) {
   // ─── add_media_to_folder ───────────────────────────────────
   server.tool(
     'add_media_to_folder',
-    'Add one or more media items to a folder. Caller must own the folder or be a shared member. Idempotent — items already in the folder are skipped silently. Up to 500 items per call.',
+    'Add one or more media items to a folder. Caller must own the folder, be a shared member, or have edit rights on the project the folder belongs to. Idempotent — items already in the folder are skipped silently. Up to 500 items per call.',
     {
       folder_id: z.string().describe('Target folder id.'),
       media_ids: z.array(z.string()).describe('Array of MediaLibraryItem ids (from `list_media`). Up to 500.')
@@ -586,7 +586,7 @@ function registerMediaTools(server, client, options = {}) {
   // ─── remove_media_from_folder ──────────────────────────────
   server.tool(
     'remove_media_from_folder',
-    'Remove one or more media items from a folder. Caller must own the folder or be a shared member. Items themselves remain in the library. Up to 500 items per call.',
+    'Remove one or more media items from a folder. Caller must own the folder, be a shared member, or have edit rights on the project the folder belongs to. Items themselves remain in the library. Up to 500 items per call.',
     {
       folder_id: z.string().describe('Folder id.'),
       media_ids: z.array(z.string()).describe('Array of MediaLibraryItem ids to remove from the folder.')
