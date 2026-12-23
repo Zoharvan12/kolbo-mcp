@@ -741,5 +741,6 @@ class KolboClient {
 
 module.exports = KolboClient;
 module.exports.KolboApiError = KolboApiError;
+module.exports.publicApiErrorMessage = publicApiErrorMessage;
 module.exports.networkError = networkError;
 module.exports.sendableKey = sendableKey;

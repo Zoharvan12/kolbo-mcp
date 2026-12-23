@@ -977,6 +977,8 @@ async function uiGenerating(p) {
     structured.generation_ids = p.generation_ids;
     structured.prompts = p.prompts;
   }
+  // Hosts that show the model structuredContent never show it the text.
+  if (p.failed_submissions && p.failed_submissions.length) structured.failed_submissions = p.failed_submissions;
   const text = JSON.stringify({
     status: 'submitted',
     generation_id: p.gen.generation_id,
@@ -1221,6 +1223,8 @@ async function uiCompleted(p, textPayload, extraContent) {
     // from its own iframe and reads `state` FIRST; without it, a processing job
     // resolved as completed-with-no-media and painted a red failure card.
     ...(p.state ? { state: p.state } : {}),
+    ...(p.hint ? { _hint: p.hint } : {}),
+    ...(p.failed_submissions && p.failed_submissions.length ? { failed_submissions: p.failed_submissions } : {}),
     ...(p.error ? { error: p.error } : {}),
     ...(p.http_status ? { http_status: p.http_status } : {}),
     ...(p.generation_id ? { generation_id: p.generation_id } : {}),
@@ -1244,6 +1248,15 @@ async function uiCompleted(p, textPayload, extraContent) {
 // id/title/thumbnail; the text path has to do the same or the tool is unusable
 // on exactly the text hosts (Claude Code, Cursor, Codex) that depend on it.
 const MAX_TEXT_CHARS = 20000;
+
+// A library search with no exact match drops filters until something is found, and names them.
+function droppedFiltersNote(names, source) {
+  const dropped = [...new Set(names || [])];
+  if (!dropped.length) return '';
+  return source
+    ? `${source} had no exact match and dropped these filters, so its results may not match them: ${dropped.join(', ')}. Tell the user.`
+    : `No exact match. These filters were dropped, so the results may not match them: ${dropped.join(', ')}. Tell the user.`;
+}
 
 /**
  * Build a compact text payload for a list-shaped result.
@@ -1450,6 +1463,7 @@ module.exports = {
   MAX_FILE_BYTES,
   MAX_TEXT_CHARS,
   compactList,
+  droppedFiltersNote,
   VISUAL_DNA_MAX_BYTES,
   LOCAL_FILE_ROUTING,
   FILE_INPUT_TOOLS,

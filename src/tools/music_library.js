@@ -2,6 +2,7 @@
 
 const { z } = require('zod');
 const { UI, uiResult, appsEnabled } = require('../apps');
+const { droppedFiltersNote } = require('./_shared');
 
 // What a clean copy of THIS track costs this caller. The API stamps the price only on tracks the
 // caller would pay for, and cleanTrackOwned on the ones already bought.
@@ -33,6 +34,9 @@ function trackItem(track) {
     thumbnail: track.artworkUrl || null,
     media_type: 'audio',
     preview_audio: track.previewAudioUrl || track.audioUrl || track.audioUrl128 || null,
+    badge: track.cleanTrackOwned ? 'Purchased' : (trackPrice(track) || undefined),
+    price_credits: track.cleanTrackCredits || undefined,
+    owned: track.cleanTrackOwned || undefined,
     // For the agent: hosts that show the card drop the text, and WAV is only sold where this is true.
     hq_available: !!track.hqAvailable,
     bpm: track.bpm || undefined,
@@ -41,13 +45,19 @@ function trackItem(track) {
 }
 
 function tracksResult(ui, title, result, paging) {
-  const { tracks = [], total, cleanAccess, cleanTrackCredits } = result;
+  const { total, cleanAccess, cleanTrackCredits } = result;
+  const tracks = result.tracks || [];
   if (!tracks.length) return { content: [{ type: 'text', text: 'No SYNCI tracks found.' }] };
+  const price = cleanAccess
+    ? 'Clean tracks are free for this account (cleanAccess: true).'
+    : cleanTrackCredits > 0
+      ? `This account pays ${cleanTrackCredits} credits per track (cleanTrackCredits: ${cleanTrackCredits}), once per track; a track marked "already bought" is free. Say the price and get the user's agreement BEFORE calling synci_acquire_track or synci_import_track.`
+      : "Free for subscribers, org members and anyone who already bought the track; for everyone else it COSTS CREDITS. State the cost and get the user's agreement BEFORE calling it.";
+  const dropped = droppedFiltersNote(result.relaxedFilters);
   const text = [
     `Found ${tracks.length} track${tracks.length === 1 ? '' : 's'}${total ? ` (of ${total})` : ''}.`,
-    'Playback URLs are watermarked previews. Use synci_acquire_track for final use. ' + "Free for subscribers, org members and anyone who already bought the track; for everyone else it COSTS CREDITS. State the cost and get the user's agreement BEFORE calling it.",
-    ...(cleanAccess === true ? ['This account: clean copies are free (cleanAccess: true).'] : []),
-    ...(cleanAccess === false && cleanTrackCredits > 0 ? [`This account pays per track (cleanAccess: false, cleanTrackCredits: ${cleanTrackCredits}). Tracks marked "already bought" are free.`] : []),
+    ...(dropped ? [dropped] : []),
+    `Playback URLs are watermarked previews. Use synci_acquire_track for final use. ${price}`,
     '',
     tracks.map(trackLine).join('\n\n'),
   ].join('\n');
@@ -55,6 +65,7 @@ function tracksResult(ui, title, result, paging) {
   return uiResult(UI.mediaGrid, text, {
     widget: 'media-grid',
     title,
+    note: [dropped, price].filter(Boolean).join(' '),
     items: tracks.map(trackItem),
     total: total != null ? total : tracks.length,
     ...(typeof cleanAccess === 'boolean' && { clean_access: cleanAccess, clean_track_credits: cleanAccess ? 0 : cleanTrackCredits }),

@@ -5,6 +5,7 @@
 
 const { z } = require('zod');
 const FormData = require('form-data');
+const { publicApiErrorMessage } = require('../client');
 const { pollUntilDone, isTransientPollError, waitWindowMs, failureReason } = require('../polling');
 const progress = require('../progress');
 const { resolveToBuffer, pollOrTimedOut, INLINE_WAIT_MS, creditFields, projectIdField, sessionIdField, inlineImageBlocks, linkFields, uiGenerating, asyncGenerating, uiCompleted, playbackFor, noCardHint, appsEnabled, partlyFailedHint } = require('./_shared');
@@ -156,11 +157,13 @@ async function pollBatch(client, batch, { interval, timeout }, toolName, submitt
     gen: { generation_id: batch.ids[0], session_id: batch.ok[0].gen.session_id },
     settings: {},
     ...inputs,
+    hint: _hint,
     failed_submissions: batch.failed,
     items: generations.map(g => ({
       id: g.generation_id,
       state: g.status,
       error: g.error,
+      note: g.note,
       title: g.prompt,
       url: Array.isArray(g.urls) ? g.urls[0] : undefined,
       urls: Array.isArray(g.urls) ? g.urls : undefined,
@@ -3494,11 +3497,11 @@ function registerGenerateTools(server, client, options = {}) {
         } catch (err) {
           if (!isTransientPollError(err)) throw err;
         }
-        if (last.status === 'completed' || last.url || last.videoUrl || last.status === 'failed') break;
+        if (last.url || last.videoUrl || ['completed', 'failed', 'cancelled'].includes(last.status)) break;
         await progress.tick();
       }
       const video = last.url || last.videoUrl || null;
-      const failed = !video && last.status === 'failed';
+      const failed = !video && ['failed', 'cancelled'].includes(last.status);
       return {
         content: [{
           type: 'text',
@@ -3506,7 +3509,7 @@ function registerGenerateTools(server, client, options = {}) {
             job_id: jobId,
             status: last.status || 'processing',
             video_url: video,
-            ...(failed ? { error: last.error || last.message || 'The trim failed and Kolbo gave no reason.' } : {}),
+            ...(failed ? { error: publicApiErrorMessage(last.error || last.message, 'The trim failed and Kolbo gave no reason.') } : {}),
             ...(!video && !failed ? { _hint: `Still cutting on the server; nothing is lost. Call trim_video again with the same video_url, start_time and end_time plus job_id="${jobId}": that only checks this job.` } : {})
           }, null, 2)
         }],

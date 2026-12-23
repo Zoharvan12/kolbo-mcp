@@ -3,7 +3,7 @@
 
 const { z } = require('zod');
 const { UI, uiResult, appsEnabled } = require('../apps');
-const { compactList } = require('./_shared');
+const { compactList, droppedFiltersNote } = require('./_shared');
 
 // Compact one-line render of a normalized stock asset.
 function assetLine(a) {
@@ -62,8 +62,21 @@ function registerStockLibraryTools(server, client, options = {}) {
       const q = buildQuery(args);
       const result = await client.get(`/v1/stock/search${q ? '?' + q : ''}`);
       const assets = result.assets || [];
-      if (!assets.length) return { content: [{ type: 'text', text: 'No assets found. Try a broader query, a different source/mediaType, or call get_stock_sources.' }] };
-      const head = `Found ${assets.length} asset${assets.length === 1 ? '' : 's'}${result.total ? ` (≈${result.total} total)` : ''}${result.hasMore ? ' — more available (increment page)' : ''}:`;
+      // What the search could not do as asked: filters it dropped, sources that did not answer.
+      const sources = result.sources || [];
+      const failed = sources.filter((s) => s.error).map((s) => s.source);
+      // The server lists every filter a source could drop: also ones this search did not set, and
+      // also for a source that found nothing at all.
+      const dropped = (names, source) => (assets.some((a) => !source || a.source === source)
+        ? droppedFiltersNote((names || []).filter((name) => args[name]), source)
+        : '');
+      const note = [
+        dropped(result.relaxedFilters),
+        ...sources.map((s) => dropped(s.relaxedFilters, s.source)),
+        failed.length ? `These sources did not answer, so results may be missing: ${failed.join(', ')}. Try again in a moment.` : '',
+      ].filter(Boolean).join(' ');
+      if (!assets.length) return { content: [{ type: 'text', text: `No assets found. ${note ? note + ' ' : ''}Try a broader query, a different source/mediaType, or call get_stock_sources.` }] };
+      const head = `Found ${assets.length} asset${assets.length === 1 ? '' : 's'}${result.total ? ` (≈${result.total} total)` : ''}${result.hasMore ? ' — more available (increment page)' : ''}:${note ? '\n' + note : ''}`;
       // A wide `source=all` search interleaves providers and overran the text
       // budget at ~27K. Cap the rendered rows; `page` still reaches the rest.
       const ASSET_CAP = 30;
@@ -112,6 +125,7 @@ function registerStockLibraryTools(server, client, options = {}) {
         return uiResult(UI.mediaGrid, text, {
           widget: 'media-grid',
           title: 'Stock — "' + (args.query || 'browse') + '"',
+          note: note || undefined,
           items,
           // null = not known: the size of this page is not the number of results.
           total: result.total ?? null,
@@ -275,7 +289,7 @@ function registerStockLibraryTools(server, client, options = {}) {
     async (args) => {
       const result = await client.post('/v1/stock/import', args);
       const it = result.libraryItem || {};
-      return { content: [{ type: 'text', text: `${result.alreadyImported ? 'Already in library' : 'Imported'}: ${it.url || '(no url)'}\n${JSON.stringify({ id: it._id, mediaType: it.mediaType, filename: it.filename, url: it.url }, null, 2)}` }] };
+      return { content: [{ type: 'text', text: `${result.alreadyImported ? 'Already in library' : 'Imported'}: ${it.url || '(no url)'}\n${JSON.stringify({ id: it._id, project_id: it.project_id, mediaType: it.mediaType, filename: it.filename, url: it.url }, null, 2)}` }] };
     }
   );
 }
