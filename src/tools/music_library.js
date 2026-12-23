@@ -3,12 +3,19 @@
 const { z } = require('zod');
 const { UI, uiResult, appsEnabled } = require('../apps');
 
+// What this caller pays for the clean file; the API stamps it per track. Nothing = the plan includes it.
+function trackPrice(track) {
+  if (track.cleanTrackOwned) return 'already bought, free';
+  return track.cleanTrackCredits ? `${track.cleanTrackCredits} credits` : null;
+}
+
 function trackLine(track) {
   const meta = [
     track.durationSeconds != null ? `${Math.round(track.durationSeconds)}s` : null,
     track.artist || null,
     track.bpm ? `${track.bpm} BPM` : null,
     track.hqAvailable ? 'WAV available' : 'MP3 only',
+    trackPrice(track),
   ].filter(Boolean).join(' · ');
   return `[${track.id}] ${track.title || '(untitled)'}${meta ? `\n   ${meta}` : ''}`;
 }
@@ -22,15 +29,25 @@ function trackItem(track) {
     thumbnail: track.artworkUrl || null,
     media_type: 'audio',
     preview_audio: track.previewAudioUrl || track.audioUrl || track.audioUrl128 || null,
+    badge: track.cleanTrackOwned ? 'Purchased' : (trackPrice(track) || undefined),
+    price_credits: track.cleanTrackCredits || undefined,
+    owned: track.cleanTrackOwned || undefined,
     use_hint: `Acquire a clean track with synci_acquire_track track_id="${track.id}" format="mp3".`,
   };
 }
 
-function tracksResult(ui, title, tracks, total, paging) {
+function tracksResult(ui, title, result, paging) {
+  const { total } = result;
+  const tracks = result.tracks || [];
   if (!tracks.length) return { content: [{ type: 'text', text: 'No SYNCI tracks found.' }] };
+  const price = result.cleanAccess
+    ? 'Clean tracks are free for this account.'
+    : result.cleanTrackCredits
+      ? `This account pays ${result.cleanTrackCredits} credits per track, once per track; a track marked "already bought" is free. Say the price and get the user's agreement BEFORE calling synci_acquire_track or synci_import_track.`
+      : "Free for subscribers, org members and anyone who already bought the track; for everyone else it COSTS CREDITS. State the cost and get the user's agreement BEFORE calling it.";
   const text = [
     `Found ${tracks.length} track${tracks.length === 1 ? '' : 's'}${total ? ` (of ${total})` : ''}.`,
-    'Playback URLs are watermarked previews. Use synci_acquire_track for final use. ' + "Free for subscribers, org members and anyone who already bought the track; for everyone else it COSTS CREDITS (the search response carries the exact price in cleanTrackCredits, and cleanAccess:false means this caller will be charged). State the cost and get the user's agreement BEFORE calling it.",
+    `Playback URLs are watermarked previews. Use synci_acquire_track for final use. ${price}`,
     '',
     tracks.map(trackLine).join('\n\n'),
   ].join('\n');
@@ -38,6 +55,7 @@ function tracksResult(ui, title, tracks, total, paging) {
   return uiResult(UI.mediaGrid, text, {
     widget: 'media-grid',
     title,
+    note: price,
     items: tracks.map(trackItem),
     total: total != null ? total : tracks.length,
     ...(paging && total != null && (paging.offset + tracks.length) < total
@@ -86,7 +104,7 @@ function registerMusicLibraryTools(server, client, options = {}) {
     },
     async (args) => {
       const result = await client.post('/v1/music-library/search', args);
-      return tracksResult(ui, `SYNCI — ${args.query || 'Search'}`, result.tracks || [], result.total,
+      return tracksResult(ui, `SYNCI — ${args.query || 'Search'}`, result,
         { tool: 'synci_search', args, offset: args.offset || 0, limit: args.limit || (result.tracks || []).length || 20 });
     },
   );
@@ -115,7 +133,7 @@ function registerMusicLibraryTools(server, client, options = {}) {
       if (limit != null) params.set('limit', String(limit));
       if (offset != null) params.set('offset', String(offset));
       const result = await client.get(`/v1/music-library/catalog?${params.toString()}`);
-      return tracksResult(ui, 'SYNCI Music Library', result.tracks || [], result.total,
+      return tracksResult(ui, 'SYNCI Music Library', result,
         { tool: 'synci_browse', args: { sort }, offset: offset || 0, limit: limit || (result.tracks || []).length || 20 });
     },
   );
