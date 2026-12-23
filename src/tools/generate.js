@@ -114,27 +114,42 @@ async function submitBatch(rawItems, submitOne) {
 // kind:'status' grid, which already renders any mix of completed/processing
 // items correctly.
 async function pollBatch(client, batch, { interval, timeout }, toolName, submittedModel, inputs = {}) {
-  const polls = await Promise.all(batch.ids.map((id) => pollOrTimedOut(client, id, { interval, timeout })));
-  const generations = polls.map((p, i) => p.timedOut
-    ? { generation_id: batch.ids[i], prompt: batch.ok[i].prompt, status: 'processing', note: 'Still running — call get_generation_status with wait=true to collect it.' }
-    : { prompt: batch.ok[i].prompt, generation_id: batch.ids[i], status: 'completed', ...creditFields(polls[i].result), urls: p.result.result.urls, playback_urls: p.result.result.playback_urls });
+  const polls = await Promise.all(batch.ids.map((id) => pollOrTimedOut(client, id, { interval, timeout }).catch((error) => ({ error }))));
+  const madeNothing = (p) => p.error && p.error.name === 'GenerationFailedError';
+  // One failed member never hides the others: they are finished or running, and paid.
+  if (polls.every(madeNothing)) throw polls[0].error;
+  const generations = polls.map((p, i) => {
+    const job = { generation_id: batch.ids[i], prompt: batch.ok[i].prompt };
+    if (madeNothing(p)) return { ...job, status: 'failed', error: p.error.reason || 'Generation failed' };
+    if (p.error) return { ...job, status: 'processing', note: `Its status could not be read (${p.error.message}). It may be finished and paid: call get_generation_status with wait=true, do NOT submit it again.` };
+    if (p.timedOut) return { ...job, status: 'processing', note: 'Still running — call get_generation_status with wait=true to collect it.' };
+    return { ...job, status: 'completed', ...creditFields(p.result), urls: p.result.result.urls, playback_urls: p.result.result.playback_urls };
+  });
+  const failedCount = generations.filter((g) => g.status === 'failed').length;
+  const hint = failedCount
+    ? `${failedCount} of ${generations.length} failed. The others are kept and paid: do NOT submit those again. Tell the user which prompt failed and why.`
+    : undefined;
   const text = JSON.stringify({
     batch: true,
     session_id: batch.ok[0].gen.session_id,
+    _hint: hint,
     generations,
     failed_submissions: batch.failed.length ? batch.failed : undefined
   }, null, 2);
   // Name the model that actually ran — every id in one batch ran the same one.
-  const modelsRan = [...new Set(polls.filter((p) => !p.timedOut).map((p) => p.result.result && p.result.result.model).filter(Boolean))];
+  const modelsRan = [...new Set(polls.filter((p) => p.result).map((p) => p.result.result && p.result.result.model).filter(Boolean))];
   return uiCompleted({
     tool: toolName, kind: 'status', client,
     model: modelsRan.length === 1 ? modelsRan[0] : (submittedModel || 'Generations'),
     gen: { generation_id: batch.ids[0], session_id: batch.ok[0].gen.session_id },
     settings: {},
     ...inputs,
+    hint,
     items: generations.map(g => ({
       id: g.generation_id,
       state: g.status,
+      error: g.error,
+      note: g.note,
       title: g.prompt,
       url: Array.isArray(g.urls) ? g.urls[0] : undefined,
       urls: Array.isArray(g.urls) ? g.urls : undefined,

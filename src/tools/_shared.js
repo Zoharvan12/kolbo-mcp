@@ -1167,6 +1167,7 @@ async function uiCompleted(p, textPayload, extraContent) {
     // from its own iframe and reads `state` FIRST; without it, a processing job
     // resolved as completed-with-no-media and painted a red failure card.
     ...(p.state ? { state: p.state } : {}),
+    ...(p.hint ? { _hint: p.hint } : {}),
     credits_used: p.credits_used,
     ...linkFields(p.tool, p.gen),
   };
