@@ -1192,6 +1192,14 @@ async function uiCompleted(p, textPayload, extraContent) {
 // on exactly the text hosts (Claude Code, Cursor, Codex) that depend on it.
 const MAX_TEXT_CHARS = 20000;
 
+// A library search with no exact match drops filters until something is found, and names them.
+function droppedFiltersNote(names) {
+  const dropped = [...new Set(names || [])];
+  return dropped.length
+    ? `No exact match. These filters were dropped, so the results may not match them: ${dropped.join(', ')}. Tell the user.`
+    : '';
+}
+
 /**
  * Build a compact text payload for a list-shaped result.
  *
@@ -1385,6 +1393,7 @@ module.exports = {
   MAX_FILE_BYTES,
   MAX_TEXT_CHARS,
   compactList,
+  droppedFiltersNote,
   VISUAL_DNA_MAX_BYTES,
   LOCAL_FILE_ROUTING,
   FILE_INPUT_TOOLS,

@@ -2,6 +2,7 @@
 
 const { z } = require('zod');
 const { UI, uiResult, appsEnabled } = require('../apps');
+const { droppedFiltersNote } = require('./_shared');
 
 // What this caller pays for the clean file; the API stamps it per track. Nothing = the plan includes it.
 function trackPrice(track) {
@@ -45,8 +46,10 @@ function tracksResult(ui, title, result, paging) {
     : result.cleanTrackCredits
       ? `This account pays ${result.cleanTrackCredits} credits per track, once per track; a track marked "already bought" is free. Say the price and get the user's agreement BEFORE calling synci_acquire_track or synci_import_track.`
       : "Free for subscribers, org members and anyone who already bought the track; for everyone else it COSTS CREDITS. State the cost and get the user's agreement BEFORE calling it.";
+  const dropped = droppedFiltersNote(result.relaxedFilters);
   const text = [
     `Found ${tracks.length} track${tracks.length === 1 ? '' : 's'}${total ? ` (of ${total})` : ''}.`,
+    ...(dropped ? [dropped] : []),
     `Playback URLs are watermarked previews. Use synci_acquire_track for final use. ${price}`,
     '',
     tracks.map(trackLine).join('\n\n'),
@@ -55,7 +58,7 @@ function tracksResult(ui, title, result, paging) {
   return uiResult(UI.mediaGrid, text, {
     widget: 'media-grid',
     title,
-    note: price,
+    note: [dropped, price].filter(Boolean).join(' '),
     items: tracks.map(trackItem),
     total: total != null ? total : tracks.length,
     ...(paging && total != null && (paging.offset + tracks.length) < total

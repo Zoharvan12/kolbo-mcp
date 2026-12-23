@@ -3,6 +3,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { registerMusicLibraryTools } = require('../src/tools/music_library');
+const { registerStockLibraryTools } = require('../src/tools/stock_library');
 
 function tool(register, wanted, answer, options) {
   let run;
@@ -35,4 +36,27 @@ test('licensed music is said to be free only when the server says so', async () 
   assert.match(await text({ cleanAccess: true, cleanTrackCredits: 40 }), /Clean tracks are free for this account/);
   assert.match(await text({}), /COSTS CREDITS/); // no price in the answer: ask first
   assert.match(await text({ tracks: null }), /No SYNCI tracks found/);
+});
+
+test('a search says which filters it dropped and which sources did not answer', async () => {
+  const music = { tracks: [{ id: 'a', title: 'New' }], relaxedFilters: ['mood', 'bpmMin'] };
+  const dropped = /No exact match\. These filters were dropped.*: mood, bpmMin\. Tell the user\./;
+  assert.match((await tool(registerMusicLibraryTools, 'synci_search', music)({})).content[0].text, dropped);
+  assert.match((await tool(registerMusicLibraryTools, 'synci_search', music, card)({})).structuredContent.note, dropped);
+
+  const sources = [{ source: 'kolbo-ai', relaxedFilters: ['category'] }, { source: 'pexels', relaxedFilters: undefined }, { source: 'pixabay', error: true }];
+  const said = /were dropped.*: category\. .*did not answer, so results may be missing: pixabay\./;
+  const found = await tool(registerStockLibraryTools, 'search_stock_media', { assets: [{ source: 'pexels', sourceId: '1' }], sources })({});
+  assert.match(found.content[0].text, said);
+  assert.match(found.structuredContent.note, said); // Kobi reads this one
+  assert.match((await tool(registerStockLibraryTools, 'search_stock_media', { assets: [], sources })({})).content[0].text, said);
+});
+
+test('a search with nothing dropped or failed reads as before', async () => {
+  const asset = { source: 'pexels', sourceId: '1', title: 'Rain' };
+  for (const extra of [{}, { relaxedFilters: [], sources: [{ source: 'pexels' }] }]) {
+    const found = await tool(registerStockLibraryTools, 'search_stock_media', { assets: [asset], ...extra })({});
+    assert.match(found.content[0].text, /^Found 1 asset:/);
+    assert.equal(found.structuredContent.note, undefined);
+  }
 });
