@@ -145,6 +145,7 @@ async function pollBatch(client, batch, { interval, timeout }, toolName, submitt
     settings: {},
     ...inputs,
     hint,
+    failed_submissions: batch.failed,
     items: generations.map(g => ({
       id: g.generation_id,
       state: g.status,

@@ -959,6 +959,8 @@ async function uiGenerating(p) {
     structured.generation_ids = p.generation_ids;
     structured.prompts = p.prompts;
   }
+  // Hosts that show the model structuredContent never show it the text.
+  if (p.failed_submissions && p.failed_submissions.length) structured.failed_submissions = p.failed_submissions;
   const text = JSON.stringify({
     status: 'submitted',
     generation_id: p.gen.generation_id,
@@ -1168,6 +1170,7 @@ async function uiCompleted(p, textPayload, extraContent) {
     // resolved as completed-with-no-media and painted a red failure card.
     ...(p.state ? { state: p.state } : {}),
     ...(p.hint ? { _hint: p.hint } : {}),
+    ...(p.failed_submissions && p.failed_submissions.length ? { failed_submissions: p.failed_submissions } : {}),
     credits_used: p.credits_used,
     ...linkFields(p.tool, p.gen),
   };

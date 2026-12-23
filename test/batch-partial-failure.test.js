@@ -54,3 +54,12 @@ test('a batch where all succeeded says nothing about failures', async () => {
   assert.equal('_hint' in result.structuredContent, false);
   assert.deepEqual(result.structuredContent.items.map((i) => i.state), ['completed', 'completed']);
 });
+
+test('prompts refused at the start are named where the model reads, with and without a card', async () => {
+  const jobs = { cat: done('cat'), dog: { submit: new Error('Not enough credits [INSUFFICIENT_CREDITS]') } };
+  for (const options of [{}, { apps: true }]) {
+    const result = await generateImage(jobs, options);
+    assert.deepEqual(result.structuredContent.failed_submissions, [{ prompt: 'dog', error: 'Not enough credits [INSUFFICIENT_CREDITS]' }]);
+    assert.deepEqual(JSON.parse(result.content[0].text).failed_submissions, result.structuredContent.failed_submissions);
+  }
+});
