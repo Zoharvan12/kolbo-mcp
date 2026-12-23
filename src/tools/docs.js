@@ -3,6 +3,7 @@
  * `npx @kolbo/mcp` installs in the wild will break silently. Add new tools or
  * new OPTIONAL args only. Full rules: ../index.js top-of-file and CLAUDE.md. */
 
+const crypto = require('crypto');
 const { z } = require('zod');
 const { projectIdField } = require('./_shared');
 const { listResult } = require('../apps');
@@ -86,18 +87,24 @@ function registerDocTools(server, client) {
   // ─── update_doc ────────────────────────────────────────────
   server.tool(
     'update_doc',
-    'Edit an AI Doc in place: title and/or content. NEVER delete and recreate a doc to change its text — existing share links and the sidebar entry stay on this id. Content REPLACES the whole document — call `get_doc` first, apply the user\'s edits to the full HTML, and send the complete result back.',
+    'Edit an AI Doc in place: title and/or content. NEVER delete and recreate a doc to change its text — existing share links and the sidebar entry stay on this id. Content REPLACES the whole document — call `get_doc` first, apply the user\'s edits to the full HTML, and send the complete result back with its `revision` as `base_revision`.',
     {
       doc_id: z.string().describe('The doc ObjectId to update.'),
       title: z.string().optional().describe('New title. Omit to keep the current one.'),
       content: z.string().optional().describe('Full replacement ' + CONTENT_GUIDE),
-      destructive_intent: z.enum(['replace-document', 'clear-document']).optional().describe('Only when the update intentionally removes most of the document. The server rejects with 409 DESTRUCTIVE_DOCUMENT_REPLACEMENT when new content drops most of the text or every table/image/video, and with 409 DOCUMENT_CLEAR_REQUIRES_INTENT when it empties a populated doc. "replace-document" = the user asked for a rewrite/replacement; "clear-document" = the user asked to empty the doc (send empty content). Never pass it to get past a 409 the user did not ask for — re-read with get_doc and merge instead.')
+      destructive_intent: z.enum(['replace-document', 'clear-document']).optional().describe('Only when the update intentionally removes most of the document. The server rejects with 409 DESTRUCTIVE_DOCUMENT_REPLACEMENT when new content drops most of the text or every table/image/video, and with 409 DOCUMENT_CLEAR_REQUIRES_INTENT when it empties a populated doc. "replace-document" = the user asked for a rewrite/replacement; "clear-document" = the user asked to empty the doc (send empty content). Never pass it to get past a 409 the user did not ask for — re-read with get_doc and merge instead.'),
+      base_revision: z.number().int().min(0).optional().describe('The `revision` that get_doc returned. Pass it with content: if somebody changed the doc since, the update is refused with 409 CONCURRENT_EDIT_CONFLICT instead of replacing their text. Then read the doc again and merge.')
     },
-    async ({ doc_id, title, content, destructive_intent }) => {
+    async ({ doc_id, title, content, destructive_intent, base_revision }) => {
       const body = {};
       if (title !== undefined) body.title = title;
       if (content !== undefined) body.content = content;
       if (destructive_intent !== undefined) body.destructive_intent = { kind: destructive_intent };
+      if (content !== undefined && base_revision !== undefined) {
+        body.base_revision = base_revision;
+        // Required beside base_revision. The server tells agent text from user text by the mcp- prefix.
+        body.mutation_id = `mcp-${crypto.randomUUID()}`;
+      }
       const result = await client.put(`/v1/docs/${encodeURIComponent(doc_id)}`, body);
       return { content: [{ type: 'text', text: JSON.stringify(result.doc, null, 2) }] };
     }
