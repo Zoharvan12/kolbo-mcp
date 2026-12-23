@@ -25,3 +25,12 @@ test('a guest link for certain people asks for full email addresses', () => {
   assert.ok(allowed_emails.isOptional());
   assert.match(allowed_emails.description, /Full email addresses only/);
 });
+
+test('deleting for good says what stays, and what an answer of 0 means', () => {
+  const tools = toolsOf(registerMediaTools);
+  for (const name of ['permanently_delete_media', 'bulk_permanently_delete_media']) {
+    assert.match(tools[name].description, /source generation record when no other file of that run is left/);
+    assert.match(tools[name].description, /NOT REVERSIBLE/);
+  }
+  assert.match(tools.permanently_delete_media.description, /`deleted_count` is 0, nothing was deleted/);
+});
