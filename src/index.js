@@ -250,10 +250,10 @@ function createServer(opts = {}) {
   registerVisualDnaTools(server, client, toolOptions);
   registerMoodboardTools(server, client, toolOptions);
   registerColorPaletteTools(server, client, toolOptions);
-  registerFontTools(server, client, { allowLocalFiles: opts.allowLocalFiles === true && !toolOptions.remote });
+  registerFontTools(server, client, { apps: toolOptions.apps, allowLocalFiles: opts.allowLocalFiles === true && !toolOptions.remote });
   registerEditorTools(server, client);
   registerFlowTools(server, client);
-  registerTrendTools(server, client);
+  registerTrendTools(server, client, toolOptions);
   registerMorphiousStyleTools(server, client);
   registerAvatarTools(server, client);
   registerAnalyzeTools(server, client, toolOptions);

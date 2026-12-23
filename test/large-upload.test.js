@@ -12,7 +12,7 @@ const { resolvePurpose, PART_PAGE } = require('../src/tools/large-upload');
 
 function harness(reply) {
   const tools = new Map(), calls = [];
-  const client = Object.fromEntries(['post', 'get', 'delete'].map(method => [method, async (...args) => {
+  const client = Object.fromEntries(['post', 'get', 'delete', 'postMultipart'].map(method => [method, async (...args) => {
     calls.push({ method, args });
     return reply(method, ...args);
   }]));
@@ -82,6 +82,37 @@ test('upload_media never puts a private recording in the public library', async 
   await assert.rejects(upload({ source: 'https://example.com/call.mp3', purpose: 'meeting' }), /create_upload_ticket/);
   await assert.rejects(upload({ source_base64: 'AAAA', filename: 'call.mp3', purpose: 'meeting' }), /create_upload_ticket/);
   assert.equal(calls.length, 0);
+});
+
+test('upload_media refuses a review or publish-only upload it cannot do, before anything is sent', async (t) => {
+  const { tools, calls } = harness(() => ({}));
+  const upload = tools.get('upload_media').handler;
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'kolbo-up-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const small = path.join(dir, 'cut2.mp4');
+  fs.writeFileSync(small, 'x');
+  const b64 = { source_base64: 'AAAA', filename: 'cut2.mp4' };
+  const review = /Nothing was uploaded.*add_review_version/;
+  for (const args of [{ ...b64, purpose: 'review' }, { ...b64, review_asset_id: 'a1' }, { ...b64, review_asset_name: 'Cut' },
+    { source: 'https://media.kolbo.ai/x.mp4', purpose: 'review', review_asset_id: 'a1' }, { source: small, review_asset_id: 'a1' }]) {
+    await assert.rejects(upload(args), review, JSON.stringify(args));
+  }
+  const temp = /Nothing was uploaded.*create_upload_ticket/;
+  for (const args of [{ ...b64, purpose: 'social-publish' }, { ...b64, retention: 'temp' }, { source: 'https://media.kolbo.ai/x.mp4', purpose: 'social-publish' }]) {
+    await assert.rejects(upload(args), temp, JSON.stringify(args));
+  }
+  // A mistyped path says so instead.
+  await assert.rejects(upload({ source: path.join(dir, 'nope.mp4'), purpose: 'review' }), /Local file not found/);
+  assert.equal(calls.length, 0);
+});
+
+test('upload_media still stores the purposes that mean the media library', async () => {
+  const { tools, calls } = harness(() => ({ media: { id: 'm1' } }));
+  for (const args of [{}, { purpose: 'video-tool' }, { purpose: 'shorts-source' }, { purpose: 'transcription' }, { purpose: 'transcription', retention: 'persistent' }]) {
+    const out = await tools.get('upload_media').handler({ source_base64: 'AAAA', filename: 'a.mp4', ...args });
+    assert.equal(JSON.parse(out.content[0].text).id, 'm1');
+  }
+  assert.deepEqual(calls.map((c) => c.args[0]), Array(5).fill('/v1/media/upload'));
 });
 
 /** upload_media of a small local file; storage takes every part except `lost`, then `fail(step)` may throw at "status" or "complete". */

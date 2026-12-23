@@ -4,7 +4,7 @@ const fs = require('node:fs/promises');
 const path = require('node:path');
 const FormData = require('form-data');
 const { assertLocalPathAllowed } = require('../localPathPolicy');
-const { UI, uiResult } = require('../apps');
+const { UI, uiResult, appsEnabled } = require('../apps');
 const id = z.string().regex(/^[a-f0-9]{24}$/i);
 const result = value => ({ content: [{ type: 'text', text: JSON.stringify(value) }] });
 
@@ -43,9 +43,22 @@ function registerFontTools(server, client, options = {}) {
   server.tool('create_font_upload_ticket', 'Create a one-use, ten-minute ticket for a remote client with shell access. POST multipart field file to upload_url with Authorization: Bearer <ticket>. Never use upload_media for fonts. Poll returned upload ID with get_font_upload_status.', {}, async () => result(await client.post('/v1/fonts/upload-tickets', {})));
   server.tool('font_upload_widget', 'Show a dedicated font upload picker for browser-only clients. Uploads ONE OTF/TTF/WOFF2 up to 5 MiB into My Fonts. Create another widget for another file or retry. Poll returned upload ID until ready.', {}, async () => {
     const { data } = await client.post('/v1/fonts/upload-tickets', {});
-    return uiResult(UI.fontUpload, 'Choose a font in the upload card, then poll get_font_upload_status with the returned upload ID.', {
-      widget: 'font-upload', upload_url: data.upload_url, token: data.ticket, expires_at: data.expires_at,
-    });
+    const card = { widget: 'font-upload', upload_url: data.upload_url, token: data.ticket, expires_at: data.expires_at };
+    if (appsEnabled(server, options)) {
+      const instructions = 'Choose a font in the upload card, then poll get_font_upload_status with the returned upload ID.';
+      return uiResult(UI.fontUpload, instructions, { ...card, instructions });
+    }
+    // Maybe no card: hand over both ways to finish without one.
+    const info = {
+      ...card,
+      // Same page and ticket as the card's own "Open browser upload" button.
+      upload_page_url: new URL('upload-ui#ticket=' + encodeURIComponent(data.ticket), data.upload_url).href,
+      how_to_upload: 'curl -X POST "<upload_url>" -H "Authorization: Bearer <token>" -F "file=@/absolute/path/to/font.ttf" (OTF, TTF or WOFF2, up to 5 MiB)',
+      instructions: 'Ready for ONE font upload. If the user sees an upload card, they choose the font there. If no card appears: when you can reach the file, '
+        + (options.allowLocalFiles ? 'call upload_font with its absolute path, or ' : '')
+        + 'POST it to upload_url with the token (how_to_upload); otherwise give the user upload_page_url, and ask for the preparation ID that page shows. Then poll get_font_upload_status with that upload ID until ready.',
+    };
+    return uiResult(UI.fontUpload, JSON.stringify(info), info);
   });
 }
 module.exports = { registerFontTools };

@@ -15,7 +15,7 @@ function bridge(openai) {
     setTimeout(fn, ms) { timers.set(++next, { fn, ms }); return next; },
     clearTimeout(id) { timers.delete(id); } });
   return { window, sent, timers,
-    reply(id, result) { listener({ data: { jsonrpc: '2.0', id, result } }); },
+    reply(id, result) { listener({ source: window.parent, data: { jsonrpc: '2.0', id, result } }); },
     fire(ms) { for (const [id, t] of [...timers]) if (t.ms === ms) { timers.delete(id); t.fn(); } } };
 }
 const flush = () => new Promise(r => setImmediate(r));

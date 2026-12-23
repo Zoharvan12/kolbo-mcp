@@ -292,7 +292,7 @@ function listResult(text, structured) {
 /* ------------------------------------------------------------------ */
 
 const ICON_TTL_MS = 10 * 60 * 1000;
-const infoCache = new Map(); // apiBase → { at, byKey: Map<lowername, info>, all: info[] }
+const infoCache = new Map(); // apiBase → { at, value: Promise<{ byKey: Map<lowername, info>, all: info[] }> }
 
 /**
  * Resolve a Model.avatar value to an absolute URL. Avatars are bare filenames
@@ -322,10 +322,42 @@ function resolveAvatarUrl(avatar) {
   return `${ICON_CDN_BASE}/${encodeURIComponent(String(avatar).replace(/^\/+/, ''))}`;
 }
 
-async function modelCatalog(client) {
-  const cacheKey = client.apiBase || 'default';
-  const hit = infoCache.get(cacheKey);
-  if (hit && Date.now() - hit.at < ICON_TTL_MS) return hit;
+const CACHE_MAX = 200; // about 225 KB per account with voices
+
+/**
+ * Read through `cache`. Callers that come while a read is running share it: ten finished
+ * speech ids in one status call used to fetch the whole catalog ten times. The hosted
+ * connector serves every account from one process, so the store is bounded: a new entry
+ * clears the expired ones and, when full, the oldest (a Map keeps insertion order).
+ * `load` never throws; it returns { byKey } and an empty byKey means the read failed.
+ */
+async function cachedRead(cache, key, load, retry = true) {
+  const hit = cache.get(key);
+  if (hit && Date.now() - hit.at < ICON_TTL_MS) {
+    const shared = await hit.value;
+    // Empty: that caller may just have been cancelled. Ask once more, not once per caller.
+    return shared.byKey.size || !retry ? shared : cachedRead(cache, key, load, false);
+  }
+  cache.delete(key);
+  for (const [k, e] of cache) {
+    if (cache.size < CACHE_MAX && Date.now() - e.at < ICON_TTL_MS) break;
+    cache.delete(k);
+  }
+  const entry = { at: Date.now(), value: load() };
+  cache.set(key, entry);
+  const value = await entry.value;
+  // Never keep an empty map: the first request in a fresh worker (typical
+  // right after a deploy restart) can fail transiently, and caching that
+  // failure blanks every model icon for the TTL window.
+  if (!value.byKey.size && cache.get(key) === entry) cache.delete(key);
+  return value;
+}
+
+function modelCatalog(client) {
+  return cachedRead(infoCache, client.apiBase || 'default', () => readModels(client));
+}
+
+async function readModels(client) {
   const byKey = new Map();
   const all = [];
   try {
@@ -367,12 +399,7 @@ async function modelCatalog(client) {
   } catch (_) {
     /* fail open — widgets fall back to monogram chips, no ETA */
   }
-  const entry = { at: Date.now(), byKey, all };
-  // Never cache an empty map: the first request in a fresh worker (typical
-  // right after a deploy restart) can fail transiently, and caching that
-  // failure blanks every model icon for the TTL window.
-  if (byKey.size > 0) infoCache.set(cacheKey, entry);
-  return entry;
+  return { byKey, all };
 }
 
 async function modelInfoMap(client) {
@@ -562,15 +589,17 @@ async function resolveCatalogAspectRatio(client, modelId, requested, type) {
 // Keyed per caller, not per server: /v1/voices includes the caller's own cloned
 // voices, so one shared entry (the remote connector serves every user from one
 // process) left everyone else's clones unresolved for the whole TTL.
-const voiceCache = new Map(); // apiBase + key hash → { at, byKey }
+const voiceCache = new Map(); // apiBase + key hash → { at, value: Promise<{ byKey }> }
 
 async function voiceInfoMap(client) {
   const keyHash = client.apiKey
     ? crypto.createHash('sha256').update(String(client.apiKey)).digest('hex').slice(0, 16)
     : 'anon';
   const cacheKey = `${client.apiBase || 'default'}|${keyHash}`;
-  const hit = voiceCache.get(cacheKey);
-  if (hit && Date.now() - hit.at < ICON_TTL_MS) return hit.byKey;
+  return (await cachedRead(voiceCache, cacheKey, () => readVoices(client))).byKey;
+}
+
+async function readVoices(client) {
   const byKey = new Map();
   try {
     const res = await client.request('GET', '/v1/voices', null, { retry429: false });
@@ -588,8 +617,7 @@ async function voiceInfoMap(client) {
   } catch (_) {
     /* fail open — cards fall back to the raw voice string */
   }
-  if (byKey.size > 0) voiceCache.set(cacheKey, { at: Date.now(), byKey });
-  return byKey;
+  return { byKey };
 }
 
 /** Resolve a voice id OR display name to { id, name, thumbnail }; null if unknown. */
@@ -853,6 +881,9 @@ const TOOL_WIDGETS = {
   // iframe from the tool DECLARATION (claude.ai reads tools/list, not the result)
   // never saw it as widget-carrying. Result-level _meta alone isn't enough.
   list_color_palettes: UI.mediaGrid,
+  list_trends: UI.mediaGrid,
+  list_trend_runs: UI.mediaGrid,
+  list_avatars: UI.mediaGrid,
   // upload widget
   media_upload_widget: UI.upload,
   font_upload_widget: UI.fontUpload,
@@ -864,6 +895,7 @@ const TOOL_WIDGETS = {
   list_session_generations: UI.list,
   list_project_context: UI.list,
   list_agents: UI.list,
+  list_skills: UI.list,
   list_docs: UI.list,
   list_media_folders: UI.list,
   list_visual_dna_folders: UI.list,

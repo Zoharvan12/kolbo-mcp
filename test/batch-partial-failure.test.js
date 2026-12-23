@@ -41,7 +41,7 @@ test('a batch keeps the finished images and names the one that failed', async ()
   assert.deepEqual([dog.state, dog.title, dog.error], ['failed', 'dog', 'The prompt was refused.']);
   // A job whose status could not be read may be finished and paid: never reported as failed.
   assert.equal(owl.state, 'processing');
-  assert.match(owl.note, /do NOT submit it again/);
+  assert.match(owl.note, /do not generate it again/);
   assert.match(result.structuredContent._hint, /1 of 3 failed\. The others are kept and paid/);
 });
 

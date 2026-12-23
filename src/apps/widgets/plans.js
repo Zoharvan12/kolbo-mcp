@@ -62,7 +62,7 @@ el('kolbo-link').onclick = function (e) { e.preventDefault(); window.kolbo.openL
 el('logo').onclick = function (e) { e.stopPropagation(); window.kolbo.openLink(homeUrl()); };
 
 function pricingUrl() {
-  return (state && state.pricing_url) || 'https://app.kolbo.ai/pricing';
+  return (state && state.pricing_url) || 'https://app.kolbo.ai/pricing?upgrade_entry=mcp_plans_card';
 }
 function packUrl() { return (state && state.pack_url) || pricingUrl(); }
 function money(v, currency) {
@@ -73,9 +73,26 @@ function money(v, currency) {
 }
 function fmtCredits(n) { return n == null ? '' : Number(n).toLocaleString('en-US'); }
 function isAnnual(p) { return /^(year|annual|yearly)/i.test(String(p.interval || '')); }
+// Plan credits are a MONTHLY grant, on personal annual plans too. Only the
+// organization annual plan gets the whole year's credits at once.
+function yearOfCredits(p) { return isAnnual(p) && /(^|[^a-z])org/i.test(p.key + ' ' + p.name); }
+
+function isCurrent(p) {
+  var c = state.current_plan;
+  return !!c && (c.key && p.key ? c.key === p.key : !!c.name && c.name === p.name);
+}
+// What moving to this plan is. By monthly credits: prices mix monthly and yearly
+// totals. '' = no button. A current plan that is not on the list says nothing.
+function planMove(p) {
+  var now = (state.plans || []).filter(isCurrent)[0];
+  var per = function (x) { return x.credits / (yearOfCredits(x) ? 12 : 1); };
+  if (!now || now.credits == null || p.credits == null || per(p) > per(now)) return 'Upgrade';
+  if (p.price != null && !Number(p.price)) return '';
+  return per(p) === per(now) && isAnnual(p) && !isAnnual(now) ? 'Switch to annual' : 'View plan';
+}
 
 function planCard(p, opts) {
-  var current = state.current_plan && ((state.current_plan.key && state.current_plan.key === p.key) || (state.current_plan.name && state.current_plan.name === p.name));
+  var current = isCurrent(p);
   var pricing = '<div class="k-plan-pricing"><span class="k-plan-price">' + esc(money(p.price, p.currency)) + '</span>' +
     (p.original_price != null && p.original_price !== p.price ? '<span class="k-plan-was">' + esc(money(p.original_price, p.currency)) + '</span>' : '') +
     (opts.pack ? '' : '<span class="k-plan-note">/ ' + (isAnnual(p) ? 'year' : 'month') + '</span>') + '</div>';
@@ -85,11 +102,12 @@ function planCard(p, opts) {
     : (opts.pack && p.is_subscriber && p.subscriber_price != null ? '<div class="k-plan-note">Subscriber price applied</div>' : '')
       + (!opts.pack && p.top_up_discount ? '<div class="k-plan-note">Cheaper credit packs included</div>' : '');
   if (opts.lead) note += '<div class="k-plan-note">One-time top-up, no subscription</div>';
-  var primary = opts.pack ? opts.lead : !state.recommended_pack;
-  var cta = current ? '' : '<button class="k-btn ' + (primary ? 'primary' : 'ghost') + '" data-open="' + (opts.pack ? 'pack' : 'plan') + '">' + (opts.pack ? 'Buy pack' : 'Upgrade') + ' ' + ICONS.open + '</button>';
+  var move = opts.pack ? 'Buy pack' : planMove(p);
+  var primary = opts.pack ? opts.lead : !state.recommended_pack && move !== 'View plan';
+  var cta = current || !move ? '' : '<button class="k-btn ' + (primary ? 'primary' : 'ghost') + '" data-open="' + (opts.pack ? 'pack' : 'plan') + '">' + move + ' ' + ICONS.open + '</button>';
   return '<div class="k-plan' + (current ? ' current' : '') + '">' +
     '<div class="k-plan-top"><span class="k-plan-name">' + esc(p.name || p.key || 'Plan') + '</span>' + badge + '</div>' +
-    (p.credits != null ? '<div class="k-plan-credits">' + ICONS.sparkle + ' ' + esc(fmtCredits(p.credits)) + ' credits' + (opts.pack ? '' : ' / ' + (isAnnual(p) ? 'year' : 'month')) + '</div>' : '') +
+    (p.credits != null ? '<div class="k-plan-credits">' + ICONS.sparkle + ' ' + esc(fmtCredits(p.credits)) + ' credits' + (opts.pack ? '' : ' / ' + (yearOfCredits(p) ? 'year' : 'month')) + '</div>' : '') +
     pricing + note + cta + '</div>';
 }
 
@@ -113,8 +131,10 @@ function renderStage() {
   }
   if (shown.length) html += '<div class="k-plan-grid">' + shown.map(function (p) { return planCard(p, {}); }).join('') + '</div>';
   if (packs.length) {
-    html += '<div class="k-pack-head">' + (lead ? 'Other credit packs' : 'Credit packs') + '</div><div class="k-plan-grid">' +
+    var packHtml = '<div class="k-pack-head">' + (lead ? 'Other credit packs' : 'Credit packs') + '</div><div class="k-plan-grid">' +
       packs.map(function (p) { return planCard(p, { pack: true }); }).join('') + '</div>';
+    // Out of credits: a one-time pack solves it now, so it goes above the plans.
+    html = !lead && state.reason === 'insufficient_credits' ? packHtml + (html && '<div class="k-pack-head">Plans</div>' + html) : html + packHtml;
   }
   if (!html) html = '<div class="k-plan-note">Live plans and prices are on the Kolbo pricing page.</div>';
   el('stage').innerHTML = html;
@@ -129,18 +149,19 @@ function boot(sc) {
   state = sc;
   el('tool-title').textContent = sc.reason === 'insufficient_credits' ? 'Out of credits' : 'Plans';
 
-  if (sc.balance != null) {
+  if (sc.balance != null && !isNaN(sc.balance)) {
     var chip = el('balance-chip');
     chip.style.display = '';
-    chip.innerHTML = ICONS.sparkle + ' ' + esc(String(sc.balance)) + ' credits left';
+    chip.innerHTML = ICONS.sparkle + ' ' + Number(sc.balance).toLocaleString('en-US', { maximumFractionDigits: 2 }) + ' credits left';
   }
 
   if (sc.reason === 'insufficient_credits') {
     var need = sc.shortfall != null ? sc.shortfall
       : (sc.required != null && sc.balance != null ? Math.max(0, sc.required - sc.balance) : null);
+    need = Math.ceil(need - 1e-6); // whole credits; the margin absorbs float noise
     el('notice').style.display = '';
     el('notice').innerHTML = ICONS.warn + ' ' +
-      esc(need ? ('That generation needs ' + need + ' more credit' + (need === 1 ? '' : 's') + '.')
+      esc(need ? ('That generation needs ' + fmtCredits(need) + ' more credit' + (need === 1 ? '' : 's') + '.')
                : 'That generation needs more credits than you have left.');
   }
 
@@ -155,10 +176,15 @@ function renderActions() {
   el('btn-pricing').onclick = function () { window.kolbo.openLink(pricingUrl()); };
 }
 
-window.kolbo.onToolResult(function (result) {
+function onResult(result) {
   var sc = result.structuredContent || structured(result);
-  if (sc) boot(sc);
-});
+  if (sc && (sc.widget === 'plans' || !result.isError)) return boot(sc);
+  if (state) return;
+  el('stage').innerHTML = '<div class="k-error">' + ICONS.warn + ' <span>' + esc('Plans could not be loaded. ' + (result.isError ? resultText(result) : '')) + '</span></div>';
+  renderActions();
+  window.kolbo.notifySize();
+}
+window.kolbo.onToolResult(onResult);
 window.kolbo.onToolInput(function () {
   if (state) return;
   el('stage').innerHTML = '<div class="k-skel square" style="min-height:240px"></div>';
@@ -166,9 +192,7 @@ window.kolbo.onToolInput(function () {
 });
 window.kolbo.ready(function (ctx) {
   var info = ctx && ctx.toolInfo;
-  if (state || !info) return;
-  var raw = info.result && (info.result.structuredContent || structured(info.result));
-  if (raw) boot(raw);
+  if (!state && info && info.result) onResult(info.result);
 });
 `;
 

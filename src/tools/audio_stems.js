@@ -20,6 +20,33 @@ const { projectIdField } = require('./_shared');
 // no explanation. Matches the pattern used for other long single-request tools.
 const STEMS_TIMEOUT_MS = 11 * 60 * 1000;
 
+// For the case where the chat app gives up before we can say anything.
+const TIMEOUT_NOTE =
+  ' If the call times out, the job may still finish and be charged: look in Audio Studio in the Kolbo app before calling again (with generation_id a repeat is safe).';
+
+/**
+ * Post, and when the ANSWER is lost (gateway page, dropped connection, our own timeout) say what
+ * that means: the server keeps working and charges. A failure the server reports itself has a JSON
+ * body and was not charged, so it passes through unchanged.
+ */
+async function postStems(client, reqPath, body) {
+  try {
+    return await client.post(reqPath, body, { timeoutMs: STEMS_TIMEOUT_MS });
+  } catch (err) {
+    // mayHaveStarted = the connection dropped after the request left. No `data` = the body was not the API's JSON.
+    const lost = err.mayHaveStarted || err.code === 'REQUEST_TIMEOUT'
+      || (!err.data && (err.status >= 500 || err.status === 200));
+    if (lost) {
+      err.message = 'No answer arrived in time. The job may still finish on the server and be charged. '
+        + (body.generation_id
+          // The API claims the video: a repeat gets the saved layers, or "already in progress".
+          ? 'The layers are saved on the video: call this tool again with the same generation_id in a minute or two, that is not charged twice.'
+          : 'Do NOT call this tool again yet, a repeat runs and charges the same work twice. Finished layers appear in the Audio Studio history (https://app.kolbo.ai/audio-tools?tool=audio-studio): ask the user to look there in a few minutes, and run it again only if nothing arrived.');
+    }
+    throw err;
+  }
+}
+
 const SOURCE_HINT =
   'Either a public media URL (audio or video — a Kolbo generation, an upload_media result, '
   + 'or any direct link) OR `generation_id` of a Kolbo video you already generated. '
@@ -65,7 +92,7 @@ function registerAudioStemTools(server, client) {
     + 'costs 20 credits per started input minute (default engine: 20 credits per started 30 s). Runs inline and '
     + 'returns the finished layer URLs (usually 20–90 seconds); there is nothing to poll. '
     + 'Sources up to 15 minutes long — trim longer files first. NOTE: there is no cache on the '
-    + 'URL form, so calling it twice on the same file separates twice and bills twice.',
+    + 'URL form, so calling it twice on the same file separates twice and bills twice.' + TIMEOUT_NOTE,
     {
       audio_url: z.string().optional()
         .describe('Public URL of the audio or video to separate. ' + SOURCE_HINT),
@@ -84,7 +111,7 @@ function registerAudioStemTools(server, client) {
       if (mode) body.mode = mode;
       if (engine) body.engine = engine;
       if (stems) body.stems = stems;
-      const result = await client.post('/v1/audio/separate', body, { timeoutMs: STEMS_TIMEOUT_MS });
+      const result = await postStems(client, '/v1/audio/separate', body);
       return textResult({
         ...summarize(result),
         has_dialogue: result.has_dialogue,
@@ -113,7 +140,7 @@ function registerAudioStemTools(server, client) {
     + '(each cleanup pass re-separates the bed, so the M&E comes back less faithful than the '
     + 'original split; it runs up to 3 passes until the voices are gone). Typical on dense crowd scenes; unnecessary on clean '
     + 'dialogue. Costs 17 credits, charged even when the track turns out to be already clean '
-    + '(the analysis pass still runs) — the response says which happened. Runs inline.',
+    + '(the analysis pass still runs) — the response says which happened. Runs inline.' + TIMEOUT_NOTE,
     {
       audio_url: z.string().optional()
         .describe('URL of the "me" / without-dialogue layer returned by separate_audio_stems.'),
@@ -123,7 +150,7 @@ function registerAudioStemTools(server, client) {
     },
     async ({ audio_url, generation_id, project_id }) => {
       const body = buildBody({ audio_url, generation_id, project_id }, 'clean_dialogue_leftovers');
-      const result = await client.post('/v1/audio/clean-dialogue', body, { timeoutMs: STEMS_TIMEOUT_MS });
+      const result = await postStems(client, '/v1/audio/clean-dialogue', body);
       return textResult({
         ...summarize(result),
         ...(result.passes !== undefined && { cleanup_passes: result.passes }),
@@ -142,7 +169,7 @@ function registerAudioStemTools(server, client) {
     + 'still carries room tone. Run separate_audio_stems first '
     + 'and pass the resulting "sfx" (or "music") layer URL. Costs 17 credits, charged even '
     + 'when the bed turns out to have no separable ambience — the response reports '
-    + 'skipped: true in that case. Runs inline.',
+    + 'skipped: true in that case. Runs inline.' + TIMEOUT_NOTE,
     {
       audio_url: z.string().optional()
         .describe('URL of the Effects ("sfx") or Music layer returned by separate_audio_stems.'),
@@ -155,7 +182,7 @@ function registerAudioStemTools(server, client) {
     async ({ audio_url, source_type, generation_id, project_id }) => {
       const body = buildBody({ audio_url, generation_id, project_id }, 'separate_ambience');
       if (source_type && !generation_id) body.source_type = source_type;
-      const result = await client.post('/v1/audio/ambience', body, { timeoutMs: STEMS_TIMEOUT_MS });
+      const result = await postStems(client, '/v1/audio/ambience', body);
       return textResult({
         ...summarize(result),
         ...(result.skipped !== undefined && { skipped: result.skipped }),

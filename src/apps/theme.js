@@ -23,11 +23,17 @@ const KOLBO_CSS = `
   --border-strong: rgba(255, 255, 255, 0.14);
   --text: #f5f5f2;
   --text-muted: rgba(245, 245, 242, 0.62);
-  --text-faint: rgba(245, 245, 242, 0.40);
+  /* Small print, but still print: below 0.58 it drops under 4.5:1 on a row (test/card-contrast). */
+  --text-faint: rgba(245, 245, 242, 0.58);
   --brand: #3b82f6;
   --brand-soft: rgba(59, 130, 246, 0.16);
   --success: #22c55e;
   --error: #ef4444;
+  /* Words, as opposed to icons, borders and fills: the plain blue, red and green are
+     too pale to read as small text, so each theme has its own shade. */
+  --brand-text: #93c5fd;
+  --error-text: #fca5a5;
+  --success-text: #4ade80;
   --warning: #f59e0b;
   --radius-card: 24px;
   --radius-btn: 10px;
@@ -53,7 +59,10 @@ const KOLBO_CSS = `
   --border-strong: rgba(0, 0, 0, 0.14);
   --text: #0a0a0c;
   --text-muted: rgba(10, 10, 12, 0.62);
-  --text-faint: rgba(10, 10, 12, 0.40);
+  --text-faint: rgba(10, 10, 12, 0.58);
+  --brand-text: #1d4ed8;
+  --error-text: #b91c1c;
+  --success-text: #166534;
   --brand-soft: rgba(59, 130, 246, 0.10);
   --specular: inset 0 1px 0 rgba(255, 255, 255, 0.65);
 }
@@ -103,9 +112,12 @@ body {
   user-select: text; -webkit-user-select: text; cursor: text; }
 .k-prompt.expanded { -webkit-line-clamp: unset; white-space: pre-wrap; }
 .k-text-tools { display: flex; gap: 2px; justify-content: flex-end; margin: -2px 0 6px; }
-/* The prompt's Copy / Expand sit on the prompt's own line, not a row of their own. */
-#prompt { padding-right: 132px; }
+/* The prompt's Copy / Expand sit on the prompt's own line, not a row of their own, at the end of
+   the text: on the right, for Hebrew and Arabic on the left. 152px is Copy and Collapse on a phone. */
+#prompt { padding-right: 152px; }
 #prompt + .k-text-tools { margin: -24px 0 8px; }
+#prompt:dir(rtl) { padding-right: 0; padding-left: 152px; }
+#prompt:dir(rtl) + .k-text-tools { justify-content: flex-start; }
 .k-text-btn {
   display: inline-flex; align-items: center; gap: 4px;
   padding: 3px 8px; border: 0; border-radius: 8px;
@@ -120,7 +132,7 @@ body {
    prompt shows which references it pulls in. */
 .k-mention {
   display: inline; padding: 1px 5px; border-radius: 8px;
-  background: var(--brand-soft); color: var(--brand);
+  background: var(--brand-soft); color: var(--brand-text);
   font-size: 0.94em; font-weight: 500;
 }
 /* Single-line media caption (scene / batch prompt under the viewer) */
@@ -129,6 +141,12 @@ body {
   user-select: text; -webkit-user-select: text; cursor: text; }
 .k-caption.expanded { white-space: normal; word-break: break-word; }
 .k-caption + .k-text-tools { margin: 0 2px 6px; justify-content: flex-start; }
+
+/* Hebrew and Arabic read in order: names carry dir="auto", long text goes through
+   linesHTML() (html.js), and these two pick their direction here. */
+.k-prompt, .k-caption { unicode-bidi: plaintext; text-align: start; }
+/* A name stays beside its picture whatever its direction; only its reading order changes. */
+.k-audio-meta, .k-tile-cap { text-align: left; }
 
 /* ---- Chips ---- */
 .k-chips { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; margin: 0 0 10px; }
@@ -144,7 +162,7 @@ body {
   animation: k-chip-in 200ms var(--spring);
 }
 @keyframes k-chip-in { from { opacity: 0; transform: translateX(-6px); } to { opacity: 1; transform: none; } }
-.k-chip.brand { background: var(--brand-soft); color: var(--brand); }
+.k-chip.brand { background: var(--brand-soft); color: var(--brand-text); }
 .k-chip img { width: 14px; height: 14px; border-radius: 8px; object-fit: cover; }
 .k-chip .k-mono-icon {
   width: 14px; height: 14px; border-radius: 8px; background: var(--brand);
@@ -163,6 +181,10 @@ body {
 .k-template-thumb, .k-template-placeholder { width: 104px; height: 80px; border-radius: 8px; object-fit: contain; background: var(--panel); border: 1px solid var(--border-strong); }
 .k-template-placeholder { display: flex; align-items: center; justify-content: center; color: var(--muted); }
 .k-peek-hit { cursor: zoom-in; }
+/* Rows and pictures that act as buttons. Inside a tile the ring sits on the picture: the tile clips. */
+[role="button"]:focus-visible { outline: 2px solid var(--brand); outline-offset: 2px; }
+.k-tile [role="button"]:focus-visible, .k-skel [role="button"]:focus-visible { outline-offset: -2px; border-radius: 12px; }
+.k-audio-meta { border-radius: 8px; }
 .k-peek {
   position: absolute; inset: 0; z-index: 20;
   display: flex; flex-direction: column;
@@ -177,6 +199,8 @@ html.k-peek-open .k-card { min-height: 460px; }
    where the user is looking, not at the top of a tall card scrolled out of view. */
 html.k-peek-open:not(.k-peek-fs) .k-card > :not(.k-peek) { display: none !important; }
 html.k-peek-open:not(.k-peek-fs) .k-peek { position: relative; height: 480px; }
+/* Fullscreen: the covered card keeps its size, but Tab must not walk through it. */
+html.k-peek-fs .k-card > :not(.k-peek) { visibility: hidden; }
 .k-peek-bar { flex: none; display: flex; align-items: center; gap: 8px; padding: 8px 8px 8px 14px; min-height: 44px; }
 .k-peek-cap { flex: 1; min-width: 0; font-size: 12px; color: rgba(255,255,255,0.78);
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -229,7 +253,8 @@ html.k-peek-fs .k-card { min-height: 0; backdrop-filter: none; -webkit-backdrop-
 /* One video skin for every inline <video> (tiles, scenes, grids): centre play
    button + a bottom bar. The bar shows on hover/focus and always on touch. */
 .k-vui { position: absolute; inset: 0; z-index: 3; pointer-events: none; }
-.k-vplay { position: absolute; left: 50%; top: 50%; width: 48px; height: 48px; margin: -24px 0 0 -24px; border: 0; border-radius: 50%;
+/* z-index: on a small tile the bar's empty upper part lies over this button and took its taps. */
+.k-vplay { position: absolute; z-index: 1; left: 50%; top: 50%; width: 48px; height: 48px; margin: -24px 0 0 -24px; border: 0; border-radius: 50%;
   background: rgba(0, 0, 0, 0.55); color: #fff; display: flex; align-items: center; justify-content: center; cursor: pointer; padding: 0;
   pointer-events: auto; transition: opacity 150ms var(--smooth), transform 150ms var(--smooth); }
 .k-vplay svg { width: 20px; height: 20px; }
@@ -276,9 +301,9 @@ video::-webkit-media-controls-fullscreen-button { display: none !important; }
 .k-plan.current { border-color: var(--brand); }
 .k-plan-top { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
 .k-plan-name { font-size: 15px; font-weight: 700; letter-spacing: -0.01em; }
-.k-plan-badge { padding: 2px 7px; border-radius: 999px; background: var(--brand-soft); color: var(--brand);
+.k-plan-badge { padding: 2px 7px; border-radius: 999px; background: var(--brand-soft); color: var(--brand-text);
   font-size: 11px; font-weight: 700; }
-.k-plan-badge.current { background: var(--surface-2); color: var(--text-faint); }
+.k-plan-badge.current { background: var(--surface-2); color: var(--text-muted); }
 .k-plan-credits { display: flex; align-items: center; gap: 5px; font-size: 12px; color: var(--text-muted); }
 .k-plan-pricing { display: flex; align-items: baseline; gap: 6px; margin-top: 2px; }
 .k-plan-price { font-size: 22px; font-weight: 700; letter-spacing: -0.02em; }
@@ -316,17 +341,21 @@ video::-webkit-media-controls-fullscreen-button { display: none !important; }
 .k-gen:has(#stage > .k-gen-grid.n1) .k-head { position: absolute; z-index: 3; top: 22px; left: 22px; padding: 0; pointer-events: none; }
 .k-gen .k-body { display: flex; flex-direction: column; padding-top: 12px; }
 .k-gen #stage { order: 1; }
+.k-gen #refused { order: 1; }
 .k-gen #chips { order: 2; margin: 12px 2px 6px; gap: 6px 14px; }
 .k-gen #prompt { order: 3; margin-top: 2px; font-size: 13px; line-height: 1.5; -webkit-line-clamp: 2; }
 .k-gen #prompt.expanded { -webkit-line-clamp: unset; }
 .k-gen #prompt + .k-text-tools { order: 3; }
 .k-gen #prompt-row { order: 4; }
 .k-gen #actions { order: 5; }
-.k-gen #phase-chip { background: var(--surface-2); border: 1px solid var(--border); color: var(--brand);
+.k-gen #phase-chip { background: var(--surface-2); border: 1px solid var(--border); color: var(--brand-text);
   padding: 7px 14px; font-size: 13px; font-weight: 600; gap: 8px; }
 .k-gen .k-chip { background: none; padding: 0; font-size: 12px; font-weight: 600; color: var(--text);
   animation: none; }
-.k-gen #chips > .k-chip + .k-chip::before { content: ''; width: 3px; height: 3px; border-radius: 50%;
+/* Only a name wider than the card wraps: a shorter one moves to the next line first. */
+.k-gen #chips > .k-chip { max-width: 100%; white-space: normal; overflow-wrap: anywhere; }
+.k-gen #chips > .k-chip > img, .k-gen #chips > .k-chip > svg, .k-gen #chips > .k-chip > .k-mono-icon { flex: none; }
+.k-gen #chips > .k-chip + .k-chip::before { flex: none; content: ''; width: 3px; height: 3px; border-radius: 50%;
   background: var(--text-faint); margin-right: 8px; }
 /* Template + references live IN the spec row (no rows of their own): the template
    as a thumbnail + name, references pushed to the right edge as a thumb strip. */
@@ -382,10 +411,11 @@ video::-webkit-media-controls-fullscreen-button { display: none !important; }
 .k-track:hover .k-track-head, .k-track.drag .k-track-head { transform: scale(1.2); }
 .k-ptime { font-size: 13px; font-weight: 600; font-variant-numeric: tabular-nums; color: var(--text); white-space: nowrap; }
 .k-viewer:has(video[data-unplayable]) + .k-player { display: none; }
-.k-info-btn[aria-pressed="true"] { background: var(--brand-soft); color: var(--brand); }
+.k-info-btn[aria-pressed="true"] { background: var(--brand-soft); color: var(--brand-text); }
 /* Generating (single result): text sits ON the canvas. The stage spans every row of
    a grid; chips / prompt / tools take the bottom rows, over a fade. */
-.k-gen:has(#stage > .k-gen-grid.n1) .k-body { display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: 1fr auto auto auto auto auto; }
+.k-gen:has(#stage > .k-gen-grid.n1) .k-body { display: grid; grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: minmax(56px, 1fr) auto auto auto auto auto; } /* 56px: the status pill's own room, also on a phone */
 .k-gen:has(#stage > .k-gen-grid.n1) #stage { grid-row: 1 / 5; grid-column: 1; position: relative; }
 .k-gen:has(#stage > .k-gen-grid.n1) #stage::after { content: ''; position: absolute; left: 0; right: 0; bottom: 0; height: 62%;
   border-radius: 0 0 20px 20px; pointer-events: none;
@@ -398,16 +428,15 @@ video::-webkit-media-controls-fullscreen-button { display: none !important; }
 .k-gen:has(#stage > .k-gen-grid.n1) #prompt + .k-text-tools .k-text-btn:hover { color: #fff; background: rgba(255, 255, 255, 0.12); }
 .k-gen:has(#stage > .k-gen-grid.n1) #actions { grid-row: 5; }
 .k-gen:has(#stage > .k-gen-grid.n1) #prompt-row { grid-row: 6; }
+.k-gen:has(#stage > .k-gen-grid.n1) #refused { grid-row: 7; }
 /* Expanded prompt on the canvas: the canvas grows with the text instead of the text spilling below it. */
 .k-gen:has(#prompt.expanded) #stage { align-self: stretch; }
-/* Keep the status pill clear of the text, and give the text room: text sits clear of it. */
-.k-gen:has(#stage > .k-gen-grid.n1):has(#prompt.expanded) .k-body { grid-template-rows: minmax(56px, 1fr) auto auto auto auto auto; }
 .k-gen:has(#prompt.expanded) #stage > .k-gen-grid.n1 { aspect-ratio: auto; max-height: none; height: 100%; min-height: 380px; }
 /* Failed: same canvas, red glow. */
 .k-gen #stage > .k-error { min-height: 220px; align-items: flex-end; border-radius: 20px;
   background: radial-gradient(120% 80% at 50% -10%, rgba(239, 68, 68, 0.18), transparent 70%), var(--panel); }
 /* The empty canvas is the loading state: blue glow from the top edge, no boxes. */
-.k-gen #stage > .k-gen-grid.n1 { padding: 0; aspect-ratio: var(--k-ar, 1.7778); max-height: 440px; border-radius: 20px; overflow: hidden;
+.k-gen #stage > .k-gen-grid.n1 { padding: 0; aspect-ratio: var(--k-ar, 1.7778); max-height: 440px; min-height: 100%; border-radius: 20px; overflow: hidden;
   background: radial-gradient(120% 80% at 50% -10%, rgba(59, 130, 246, 0.28), transparent 70%), #17171a; }
 .k-gen #stage > .k-gen-grid.n1 > div { background: none; height: 100%; width: 100%; min-height: 0; max-height: none; aspect-ratio: auto; border-radius: 20px; }
 
@@ -433,7 +462,7 @@ video::-webkit-media-controls-fullscreen-button { display: none !important; }
 .k-skel.square { aspect-ratio: 1; }
 .k-skel.portrait { aspect-ratio: 3 / 4; }
 .k-skel::after {
-  content: ''; position: absolute; inset: 0;
+  content: ''; position: absolute; top: 0; bottom: 0; left: -200%; width: 300%;
   /* The shimmer covers the WHOLE cell and outlives the skeleton — .k-skel.done
      only clears its paint, not its box. A pseudo-element hit-tests as its
      originating element, so every click on a finished cell landed on the cell
@@ -443,10 +472,18 @@ video::-webkit-media-controls-fullscreen-button { display: none !important; }
      never take a click. */
   pointer-events: none;
   background: linear-gradient(90deg, transparent 0%, rgba(255,255,255,0.06) 40%, rgba(255,255,255,0.10) 50%, rgba(255,255,255,0.06) 60%, transparent 100%);
-  background-size: 200% 100%;
-  animation: k-sweep 1.6s ease-in-out infinite;
+  background-size: 66.6667% 100%;
+  animation: k-sweep 1.6s infinite;
 }
-@keyframes k-sweep { 0% { background-position: 200% 0; } 100% { background-position: -200% 0; } }
+/* The layer moves by exactly one pattern, twice per cycle: the browser slides a finished
+   picture instead of painting a new one 60 times a second. The two curves are the halves
+   of one ease-in-out. */
+@keyframes k-sweep {
+  0% { transform: none; animation-timing-function: cubic-bezier(0.42, 0, 0.71, 0.5); }
+  49.999% { transform: translateX(66.6667%); }
+  50% { transform: none; animation-timing-function: cubic-bezier(0.29, 0.5, 0.58, 1); }
+  100% { transform: translateX(66.6667%); }
+}
 /* Batch grid: per-cell prompt caption + a cell that already finished */
 /* bottom: 0 puts this exactly where a <video> draws its control bar, so it has
    to be click-through too — the caption is a label, not a target. The full text
@@ -473,6 +510,9 @@ video::-webkit-media-controls-fullscreen-button { display: none !important; }
   animation: k-rot 0.8s linear infinite;
 }
 @keyframes k-rot { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) {
+  .k-skel::after, .k-spin { animation: none; }
+}
 
 .k-progress { position: relative; height: 3px; border-radius: 2px; overflow: hidden;
   background: var(--surface-2); margin-top: 12px; }
@@ -521,7 +561,7 @@ video::-webkit-media-controls-fullscreen-button { display: none !important; }
 #stage > .k-gen-grid, #stage > .k-grid { padding: 8px; border-radius: 20px; background: var(--panel); }
 
 .k-expand-hint { display: none; }
-.k-thumbs { display: flex; gap: 6px; margin: 8px 0 0; justify-content: center; }
+.k-thumbs { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0 0; justify-content: center; }
 .k-thumbs .k-thumb { width: 44px; height: 44px; border-radius: 9px; overflow: hidden; cursor: pointer;
   border: 2px solid transparent; opacity: 0.6; transition: all 150ms var(--smooth); flex: none; }
 .k-thumbs .k-thumb:hover { opacity: 1; }
@@ -563,7 +603,7 @@ video::-webkit-media-controls-fullscreen-button { display: none !important; }
   color: var(--text); font-size: 12px; font-family: inherit; outline: none;
 }
 .k-input:focus { border-color: var(--brand); box-shadow: 0 0 0 3px var(--brand-soft); }
-.k-input::placeholder { color: var(--text-faint); }
+::placeholder { color: var(--text-faint); opacity: 1; }
 
 /* ---- Paged media grid (library / stock / presets / DNAs / moodboards) ----
    Media-first tiles: the artwork IS the row. A title rides a gradient scrim
@@ -617,10 +657,28 @@ video::-webkit-media-controls-fullscreen-button { display: none !important; }
   cursor: pointer; transition: background 150ms var(--smooth); }
 .k-pager-btn:hover:not(:disabled) { background: var(--border-strong); }
 .k-pager-btn:disabled { opacity: 0.3; cursor: default; }
-.k-dots { display: flex; align-items: center; gap: 6px; }
-.k-dot { width: 7px; height: 7px; padding: 0; border: 0; border-radius: 999px; cursor: pointer;
+.k-dots { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 6px; }
+.k-dot { position: relative; width: 7px; height: 7px; padding: 0; border: 0; border-radius: 999px; cursor: pointer;
   background: var(--text); opacity: 0.28;
   transition: width 220ms var(--spring), opacity 150ms var(--smooth); }
+/* The dot is 7 px, the spot that answers a click is not. Two spots never overlap. */
+.k-dot::after { content: ''; position: absolute; inset: -9px -3px; }
+@media (pointer: coarse) {
+  .k-dots { gap: 18px 17px; }
+  .k-dot::after { inset: -9px -8.5px; }
+  /* Small buttons keep their size; the spot that answers a finger grows to 44 px high,
+     and sideways only half way to the next button, so two spots never overlap. Where a
+     button has a border, its 1 px counts from the inside. */
+  .k-pbtn, .k-vmute, .k-vexp, .k-tile-act, .k-text-btn, .k-peek-btn, .k-pager-btn { position: relative; }
+  .k-dl::before, .k-pbtn::before, .k-vmute::before, .k-vexp::before, .k-tile-act::before,
+  .k-text-btn::before, .k-peek-btn::before, .k-pager-btn::before { content: ''; position: absolute; inset: -8px; }
+  .k-pbtn::before { inset: -5px; }
+  .k-vmute::before, .k-vexp::before { inset: -9px -4px; }
+  .k-tile-act::before { inset: -8px -3px; }
+  .k-text-btn::before { inset: -6px -1px; }
+  .k-peek-btn::before { inset: -7px -5px; }
+  .k-pager-btn::before { inset: -6px -4px; }
+}
 .k-dot:hover { opacity: 0.6; }
 .k-dot.on { width: 22px; opacity: 0.95; cursor: default; }
 .k-dot.ghost { cursor: default; opacity: 0.14; }
@@ -687,14 +745,14 @@ video::-webkit-media-controls-fullscreen-button { display: none !important; }
 /* ---- Misc ---- */
 .k-error { display: flex; align-items: center; gap: 8px; padding: 10px 12px; border-radius: 12px;
   background: rgba(239, 68, 68, 0.08); border: 1px solid rgba(239, 68, 68, 0.25);
-  color: #fca5a5; font-size: 12px; }
+  color: var(--error-text); font-size: 12px; }
 .k-empty { padding: 22px; text-align: center; color: var(--text-faint); font-size: 12px; }
 .k-footer { display: flex; align-items: center; gap: 6px; padding: 0 14px 10px;
   font-size: 11px; color: var(--text-faint); }
 .k-footer > span:not(.k-credits) { display: none; }
 .k-footer:not(:has(.k-credits:not(:empty))) { display: none; }
 .k-footer a { color: var(--text-faint); text-decoration: none; }
-.k-footer a:hover { color: var(--brand); }
+.k-footer a:hover { color: var(--brand-text); }
 .k-credits { margin-left: auto; font-variant-numeric: tabular-nums; }
 /* Project mosaic: the latest images, 2 x 2, where a project has no cover. */
 .k-mosaic { width: 44px; height: 44px; border-radius: 12px; overflow: hidden; flex: none; display: grid; grid-template-columns: 1fr 1fr; gap: 1px; background: var(--border-strong); }
@@ -712,11 +770,12 @@ video::-webkit-media-controls-fullscreen-button { display: none !important; }
 /* The status pill sits at the left of the header on every card; on a canvas it is dark glass. */
 .k-gen .k-spacer { display: none; }
 .k-gen:has(#stage > .k-gen-grid.n1) #phase-chip { background: rgba(0, 0, 0, 0.45); border-color: rgba(255, 255, 255, 0.14); color: #7fb0ff; }
-.k-gen #phase-chip[data-bad="1"] { color: var(--error); }
+.k-gen #phase-chip[data-bad="1"] { color: var(--error-text); }
 .k-gen:has(#stage > .k-gen-grid.n1) #phase-chip[data-bad="1"] { color: #ff9c9c; }
 /* Everything written ON the dark canvas reads light, whatever the host theme. */
 .k-gen:has(#stage > .k-gen-grid.n1) :is(#chips, #prompt, .k-text-tools) {
-  --text: #f5f5f2; --text-muted: rgba(245, 245, 242, 0.72); --text-faint: rgba(245, 245, 242, 0.5);
+  --text: #f5f5f2; --text-muted: rgba(245, 245, 242, 0.72); --text-faint: rgba(245, 245, 242, 0.58);
+  --brand-text: #93c5fd;
   --surface-2: rgba(255, 255, 255, 0.12); --panel: rgba(255, 255, 255, 0.08);
   --border: rgba(255, 255, 255, 0.16); --border-strong: rgba(255, 255, 255, 0.26); }
 /* Batch tiles are media canvases too: dark in both themes, light text. */
@@ -726,6 +785,18 @@ video::-webkit-media-controls-fullscreen-button { display: none !important; }
 /* Failed: dark canvas, red glow, light red message. */
 .k-gen #stage > .k-error { background: radial-gradient(120% 80% at 50% -10%, rgba(239, 68, 68, 0.28), transparent 70%), #17171a;
   border: 0; color: #ff9c9c; font-weight: 500; }
+/* Prompts of a set the server refused, under the grid. */
+.k-refused { display: grid; gap: 6px; margin: 10px 2px 0; font-size: 12px; line-height: 1.5; color: var(--text-muted); }
+.k-refused:empty { display: none; }
+.k-refused > div { display: flex; gap: 8px; }
+.k-refused .k-ic { flex: none; margin-top: 3px; color: var(--error); }
+/* One failed tile in a grid: the failed card's canvas, its reason where the media would be. The reason
+   lies between the badge and the label; a tile too low for it (a wide clip on a phone) grows. */
+.k-gen .k-gen-grid .k-skel.fail { background: radial-gradient(120% 80% at 50% -10%, rgba(239, 68, 68, 0.28), transparent 70%), #17171a; }
+.k-skel.fail .k-gen-badge { color: #ff9c9c; }
+.k-gen .k-gen-grid:not(.n1) > .k-skel:has(> .k-fail-why) { padding: 44px 12px 36px; min-height: auto; overflow: clip; }
+.k-fail-why { color: #ff9c9c; font-size: 12px; font-weight: 500; line-height: 1.4;
+  display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 12; overflow: hidden; overflow-wrap: anywhere; }
 /* Waveforms use the full row; reference-audio stays compact. */
 .k-generated-audio > .k-wave, .k-audio-row > .k-wave { grid-column: 1 / -1; flex: 1 1 100%; width: 100%; }
 .k-ref-audio .k-wave { width: 240px; max-width: 100%; }
@@ -733,6 +804,17 @@ video::-webkit-media-controls-fullscreen-button { display: none !important; }
 .k-gen-grid.n2, .k-gen-grid.n3, .k-gen-grid.n4 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .k-gen .k-gen-grid:not(.n1) > div { aspect-ratio: var(--k-ar, 1.3333); min-height: 0; max-height: none; height: auto; }
 .k-tile-cap.always { opacity: 1; }
+/* Touch shows the player bar all the time, at the bottom: there the label moves to the top. */
+@media (hover: none) {
+  .k-skel:has(> .k-vui, > video:not([data-unplayable])) > .k-skel-cap { bottom: auto; top: 0; padding: 6px 48px 12px 8px; background: linear-gradient(rgba(0, 0, 0, 0.65), transparent); }
+}
+/* A phone-sized tile: the note keeps its Download button in view. */
+@media (max-width: 520px) {
+  .k-gen .k-skel .k-vnote { min-height: 0; height: 100%; padding: 4px; gap: 4px; }
+  .k-gen .k-skel .k-vnote-t { font-size: 11px; line-height: 1.25; }
+  .k-gen .k-skel .k-vnote-s, .k-gen .k-skel:has(> .k-vnote) > .k-skel-cap { display: none; }
+  .k-gen .k-skel .k-vnote .k-btn { min-height: 32px; height: 32px; padding: 0 10px; font-size: 12px; }
+}
 /* Tiles: media letterboxes onto the card's own tone, never black bars. */
 .k-skel video.k-cell-fill, .k-skel img.k-cell-fill { background: var(--panel); }
 .k-vnote .k-btn.primary { background: var(--surface-2); border-color: var(--border-strong); color: var(--text); }

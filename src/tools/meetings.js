@@ -144,7 +144,7 @@ function importView(job) {
       ? 'No meetings were found. Ask the user whether recorded_by is the email they record with in Fathom, or run it again with scope "all".'
       : job.more
       ? 'This run stopped at its limit and older meetings remain. Run import_meetings again with the same key to continue; meetings already imported are skipped.'
-      : 'Done. The meetings are in list_meetings { source: "import" }, and ask_meetings can answer about them.';
+      : 'Done. The meetings are in list_meetings { source: "import" }, and ask_meetings can answer about them (all together: the 60 meetings added last; an older one: pass its meeting_id).';
   } else if (job.status === 'failed') {
     hint = job.error ? `Failed: ${job.error}` : 'Failed. Try import_meetings again; meetings already imported are skipped.';
   } else if (job.status === 'stopped') {
@@ -157,11 +157,11 @@ function registerMeetingTools(server, client) {
   // ─── reading ────────────────────────────────────────────────
   server.tool(
     'list_meetings',
-    `List the user's meetings in ${PRODUCT} (their meeting notetaker), newest first: title, status, how it was captured (notetaker bot, Chrome extension, phone or upload), platform, date, length, linked project. Filter by text (q), project_id or source. Use get_meeting for the notes and get_meeting_transcript for what was said. ${LANGUAGE}`,
+    `List the user's meetings in ${PRODUCT} (their meeting notetaker), newest first: title, status, how it was captured (notetaker bot, Chrome extension, phone or upload), platform, date, length, linked project. Filter by title (q), project_id or source. Use get_meeting for the notes and get_meeting_transcript for what was said. ${LANGUAGE}`,
     {
       page: z.number().int().min(1).optional().describe('Page, 1-based. Default 1.'),
       limit: z.number().int().min(1).max(50).optional().describe('Meetings per page, max 50. Default 20.'),
-      q: z.string().max(200).optional().describe('Search titles, notes and participants.'),
+      q: z.string().max(200).optional().describe('Words from the meeting title. Titles only: it does not look in the notes, the transcript or the participants, so no result does not mean there was no such meeting. For a person or a topic use ask_meetings, or list without q and read the rows.'),
       project_id: z.string().max(64).optional().describe('Only meetings linked to this project (id from list_projects).'),
       source: z.enum(SOURCES).optional().describe('Only meetings captured this way: bot (notetaker in the call), extension (Chrome, no bot), phone, upload, import (brought in from another notetaker with import_meetings).'),
     },
@@ -222,10 +222,10 @@ function registerMeetingTools(server, client) {
 
   server.tool(
     'ask_meetings',
-    `Ask Kobi a question about the user's ${PRODUCT} meetings ("what did Dana say about the budget?", "which deadlines did we agree last week?"). Searches all meetings, or only one with meeting_id. Answers come with citations (meeting id, title and the second in the recording). Nothing is saved.`,
+    `Ask Kobi a question about the user's ${PRODUCT} meetings ("what did Dana say about the budget?", "which deadlines did we agree last week?"). Without meeting_id it reads the notes of the 60 meetings added last, not their transcripts: never tell the user something was not said, or that no such meeting exists, from this alone. For an older meeting or for exact words, find it with list_meetings and ask again with its meeting_id. An empty answer means there are no finished meetings yet. Answers come with citations (meeting id, title and the second in the recording). Nothing is saved.`,
     {
       question: z.string().min(1).max(2000).describe('The question, in the user\'s words.'),
-      meeting_id: z.string().max(64).optional().describe('Ask about this meeting only. Omit to search every meeting.'),
+      meeting_id: z.string().max(64).optional().describe('Ask about this meeting only: reads its full transcript, whatever its age. Omit to ask over the notes of the 60 meetings added last.'),
     },
     async ({ question, meeting_id }) => text(await call(() => client.post('/v1/meetings/ask', { question, ...(meeting_id ? { meeting_id } : {}) })))
   );
@@ -245,7 +245,7 @@ function registerMeetingTools(server, client) {
       meeting_url: z.string().min(8).max(2000).describe('The meeting link (https://zoom.us/..., https://meet.google.com/..., https://teams.microsoft.com/... or teams.live.com).'),
       title: z.string().max(200).optional().describe('Meeting title. Omit to name it from the call.'),
       project_id: z.string().max(64).optional().describe('Link the meeting to this project (id from list_projects).'),
-      join_at: z.string().max(40).optional().describe('ISO 8601 date-time to join later, e.g. 2026-12-14T09:00:00+02:00. Omit to join now.'),
+      join_at: z.string().max(40).optional().describe('ISO 8601 date-time with the timezone offset to join later, e.g. 2026-12-14T09:00:00+02:00. The offset is required: a time without one is read as UTC and the notetaker comes hours off. A time that has passed joins now. Omit to join now.'),
     },
     async ({ meeting_url, title, project_id, join_at }) => {
       if (!/^https:\/\//i.test(meeting_url)) throw new Error('meeting_url must be the full https:// meeting link.');
@@ -602,12 +602,12 @@ function registerMeetingTools(server, client) {
 
   server.tool(
     'share_booking_link',
-    `Get the user's booking link to send someone: the profile link, or one event type's link (event_type_id or slug). With single_use {name, email} it makes a one-time link with the guest's name and email filled in that works once and expires (expires_in_days, default 14). Nothing is sent: give the link to the user or paste it into the message they are writing. ${LINK_RULE} (${PRODUCT} booking pages)`,
+    `Get the user's booking link to send someone: the profile link, or one event type's link (event_type_id or slug). With single_use {name, email} it makes a one-time link with the guest's name and email filled in that works once and expires (expires_in_days, default 30). Nothing is sent: give the link to the user or paste it into the message they are writing. ${LINK_RULE} (${PRODUCT} booking pages)`,
     {
       event_type_id: z.string().min(1).max(64).optional().describe('Event type id (or pass slug).'),
       slug: z.string().min(1).max(60).optional().describe('Event type slug (or pass event_type_id). Omit both for the profile link.'),
       single_use: z.object({ name: z.string().min(1).max(120), email: z.string().email().max(254) }).optional().describe('Make a one-time link for this guest.'),
-      expires_in_days: z.number().int().min(1).max(90).optional().describe('Single-use link lifetime in days (1-90).'),
+      expires_in_days: z.number().int().min(1).max(90).optional().describe('Single-use link lifetime in days (1-90, default 30).'),
     },
     async (args) => text(await call(() => client.post('/v1/meetings/booking/share-link', compact(args))))
   );
@@ -649,7 +649,7 @@ function registerMeetingTools(server, client) {
     `Move a booking to a new time the host picks (ISO 8601 start). The Google event moves and the guest is told. Fails with SLOT_TAKEN when the calendar is busy then. Confirm the new time with the user first. (${PRODUCT} booking pages)`,
     {
       booking_id: BOOKING_ID,
-      start: z.string().min(10).max(40).describe('New start, ISO 8601 with offset or Z.'),
+      start: z.string().min(10).max(40).describe('New start, ISO 8601 with the timezone offset (or Z). The offset is required: a time without one is read as UTC and the guest is emailed the wrong hour.'),
       duration: z.number().int().min(5).max(480).optional().describe('Minutes; default the booking\'s length.'),
     },
     async ({ booking_id, ...rest }) => text(await call(() => client.post(`/v1/meetings/booking/bookings/${enc(booking_id)}/move`, compact(rest))))

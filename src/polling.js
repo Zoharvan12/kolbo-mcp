@@ -28,11 +28,18 @@ class GenerationFailedError extends Error {
   }
 }
 
+// Why a finished-as-failed job failed. A Creative Director batch carries a generic
+// error of its own; the reason a person can act on is on its scenes.
+function failureReason(result) {
+  const scene = ((result && result.scenes) || []).map((s) => s && s.error).find(Boolean);
+  return [result && result.error, scene].filter(Boolean).join(': ') || undefined;
+}
+
 // HTTP status codes / fetch failure modes we treat as transient when
 // polling. The job is almost always still running on the server (or about
 // to come back up) — bailing out makes the agent give up on a generation
 // that completes 2 seconds later.
-const TRANSIENT_STATUS_CODES = new Set([0, 408, 425, 429, 500, 502, 503, 504, 522, 524]);
+const TRANSIENT_STATUS_CODES = new Set([0, 408, 425, 429, 500, 502, 503, 504, 520, 521, 522, 523, 524, 530]);
 
 function isTransientPollError(err) {
   if (!err) return false;
@@ -44,6 +51,7 @@ function isTransientPollError(err) {
   // KolboApiError tags status on the options object.
   const status = err.status ?? err.options?.status;
   if (typeof status === 'number' && TRANSIENT_STATUS_CODES.has(status)) return true;
+  if (status === 200 && !err.data) return true; // the answer was cut off; a refusal has data
   return false;
 }
 
@@ -95,11 +103,13 @@ async function pollUntilDone(client, generationId, options = {}) {
     }
 
     if (result.state === 'failed') {
-      throw new GenerationFailedError(generationId, result.error);
+      throw new GenerationFailedError(generationId, failureReason(result));
     }
 
     if (result.state === 'cancelled') {
-      throw new GenerationFailedError(generationId, 'generation was cancelled');
+      const err = new GenerationFailedError(generationId, 'generation was cancelled');
+      err.state = 'cancelled'; // the user stopped it: callers must not report a failure
+      throw err;
     }
 
     // Still running: put a byte on the wire before going quiet again, so no
@@ -164,8 +174,10 @@ function waitWindowMs(options = {}) {
 
 module.exports = {
   pollUntilDone,
+  isTransientPollError,
   PollingTimeoutError,
   GenerationFailedError,
+  failureReason,
   waitWindowMs,
   TRANSPORT_CEILING_MS,
   RESULT_ASSEMBLY_BUDGET_MS,

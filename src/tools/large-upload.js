@@ -22,6 +22,7 @@ const https = require('https');
 const { z } = require('zod');
 const { assertLocalPathAllowed } = require('../localPathPolicy');
 const { KolboApiError } = require('../client');
+const progress = require('../progress');
 
 const LARGE_PURPOSES = ['social-publish', 'review', 'shorts-source', 'transcription', 'video-tool', 'meeting'];
 const PART_PAGE = 25;
@@ -89,6 +90,11 @@ function putPart(url, fd, start, end) {
   });
 }
 
+/** Per client: uploads that are running, and for ten minutes those whose answer nobody received because the chat app had given up. */
+const uploads = new WeakMap();
+const KEEP_UNSEEN_MS = 600000;
+const gaveUp = (signal) => /timed? ?out/i.test(String(signal?.reason?.message || signal?.reason || ''));
+
 // The server drops the stored bytes with these answers: only a new upload helps.
 const UPLOAD_GONE = new Set(['NOT_FOUND', 'UPLOAD_ABORTED', 'SIZE_MISMATCH', 'UNSUPPORTED_TYPE', 'INSUFFICIENT_PERMISSION', 'REVIEW_ATTACH_FAILED']);
 
@@ -122,7 +128,26 @@ async function uploadLargeFromPath(client, filePath, args = {}) {
   assertLocalPathAllowed(filePath);
   // One descriptor for the whole upload: re-opening the path per part would follow a symlink swapped in after the policy check.
   const fd = fs.openSync(filePath, 'r');
-  try { return await uploadLargeFromFd(client, fd, filePath, args); } finally { fs.closeSync(fd); }
+  try {
+    // Asked again after a timeout, the same file for the same target joins the upload that is
+    // still going. A second one would add a second version to a review, or a copy to the library.
+    const { size, mtimeMs } = fs.fstatSync(fd);
+    const key = JSON.stringify([filePath, size, mtimeMs, args]);
+    if (!uploads.has(client)) uploads.set(client, new Map());
+    const running = uploads.get(client);
+    const known = running.get(key);
+    if (known) {
+      const done = await known;
+      if (!gaveUp(progress.signal())) running.delete(key); // this caller has the answer now
+      return done;
+    }
+    const signal = progress.signal();
+    const upload = uploadLargeFromFd(client, fd, filePath, args);
+    running.set(key, upload);
+    const forget = () => { if (running.get(key) === upload) running.delete(key); };
+    upload.then(() => { if (gaveUp(signal)) setTimeout(forget, KEEP_UNSEEN_MS).unref(); else forget(); }, forget);
+    return await upload;
+  } finally { fs.closeSync(fd); }
 }
 
 async function uploadLargeFromFd(client, fd, filePath, args) {
@@ -145,15 +170,18 @@ async function uploadLargeFromFd(client, fd, filePath, args) {
     }));
     return failed;
   };
-  await send(u.parts);
+  // A chat app that stops waiting (often after 60 s) did not ask to stop: the upload still finishes and shows up in list_media.
+  const signal = progress.signal();
+  const goOn = () => ({ ignoreCallerSignal: gaveUp(signal) });
   try {
+    await send(u.parts);
     for (let round = 0; round < 3; round++) {
-      const st = await client.get(`/v1/uploads/large/${u.upload_id}`);
+      const st = await client.get(`/v1/uploads/large/${u.upload_id}`, goOn());
       const s = st.data || st;
       if (!s.missing_parts || !s.missing_parts.length) break;
       await send(s.parts);
     }
-    const done = await client.post(`/v1/uploads/large/${u.upload_id}/complete`, {});
+    const done = await client.post(`/v1/uploads/large/${u.upload_id}/complete`, {}, goOn());
     return done.data || done;
   } catch (err) { throw unfinishedUpload(err, u.upload_id); }
 }

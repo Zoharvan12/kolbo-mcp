@@ -49,12 +49,10 @@ function describe(text, rel) {
   return `Kolbo skill reference: ${rel}`;
 }
 
-function registerSkillResources(server) {
-  const docs = listSkillDocs();
-  if (!docs.length) return 0;
-
-  for (const rel of docs) {
-    const uri = URI_PREFIX + rel;
+// Names and blurbs, read once per process: the hosted connector builds a server per request.
+let catalog = null;
+function skillCatalog() {
+  if (!catalog) catalog = listSkillDocs().map((rel) => {
     const abs = path.join(SKILL_DIR, rel);
     // Name the core doc distinctly so it stands out in a resource list.
     const name = rel === 'SKILL.md'
@@ -67,7 +65,15 @@ function registerSkillResources(server) {
     } catch {
       blurb = `Kolbo skill reference: ${rel}`;
     }
+    return { uri: URI_PREFIX + rel, abs, name, blurb };
+  });
+  return catalog;
+}
 
+function registerSkillResources(server) {
+  const docs = skillCatalog();
+
+  for (const { uri, abs, name, blurb } of docs) {
     server.resource(
       name,
       uri,

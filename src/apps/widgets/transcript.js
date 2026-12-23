@@ -46,6 +46,30 @@ function showBusy() {
   window.kolbo.notifySize();
 }
 
+// Wait with the first status check until the card is on screen, like the
+// generation card does: opening a chat with many old transcripts must not send
+// a check for each of them at once. Once seen, a card keeps checking.
+var seen = false, whenSeenFns = [];
+function releaseSeen() {
+  if (seen) return;
+  seen = true;
+  whenSeenFns.splice(0).forEach(function (f) { f(); });
+}
+function whenSeen(f) { if (seen) f(); else whenSeenFns.push(f); }
+(function () {
+  if (!window.IntersectionObserver) return releaseSeen();
+  var fired = false;
+  var io = new IntersectionObserver(function (entries) {
+    fired = true;
+    if (!entries.some(function (e) { return e.isIntersecting; })) return;
+    io.disconnect();
+    releaseSeen();
+  }, { rootMargin: '400px' });
+  io.observe(document.querySelector('.k-card'));
+  // A host where the observer never reports must not strand the card.
+  setTimeout(function () { if (!fired) releaseSeen(); }, 8000);
+})();
+
 function boot(sc) {
   if (!sc) return;
   clearTimeout(pollTimer);
@@ -53,23 +77,30 @@ function boot(sc) {
   el('credits').textContent = sc.credits_used != null ? fmtCredits(sc.credits_used) : '';
   if (sc.phase === 'generating') {
     showBusy();
-    pollTimer = setTimeout(poll, 5000);
+    whenSeen(function () {
+      if (state.phase !== 'generating') return;
+      clearTimeout(pollTimer);
+      pollTimer = setTimeout(poll, 5000);
+    });
     return;
   }
   if (sc.phase === 'failed') {
     el('phase-chip').style.display = 'none';
-    el('stage').innerHTML = '<div class="k-error">' + ICONS.warn + ' ' + esc(sc.error || 'Transcription failed') + '</div>';
+    el('stage').innerHTML = '<div class="k-error">' + ICONS.warn + ' ' + esc(String(sc.error || 'Transcription failed').replace(/\\s*\\[[A-Z_]+\\]/g, '')) + '</div>';
     return;
   }
   el('phase-chip').style.display = '';
   el('phase-chip').textContent = sc.duration ? fmtDur(sc.duration) : 'Done';
   if (sc.audio_url) {
     el('player').innerHTML = '<audio src="' + esc(sc.audio_url) + '" controls style="width:100%;height:36px;margin-bottom:10px"></audio>';
+    // A link the card may not load (another site) or an expired file: no player
+    // beats a play button that does nothing. The transcript is unaffected.
+    el('player').querySelector('audio').addEventListener('error', function () { el('player').innerHTML = ''; window.kolbo.notifySize(); });
   }
   el('stage').classList.remove('k-empty');
   el('stage').innerHTML = '<div style="max-height:280px;overflow-y:auto;padding:10px 12px;border-radius:10px;' +
     'background:var(--surface);border:1px solid var(--border);font-size:12.5px;color:var(--text-muted);white-space:pre-wrap">' +
-    esc(sc.text || '(empty transcript)') + '</div>';
+    linesHTML(sc.text || '(empty transcript)') + '</div>';
   var a = [];
   if (sc.srt_url) a.push('<button class="k-btn primary" data-url="' + esc(sc.srt_url) + '">' + ICONS.download + ' SRT</button>');
   if (sc.word_by_word_srt_url) a.push('<button class="k-btn" data-url="' + esc(sc.word_by_word_srt_url) + '">' + ICONS.download + ' Word-by-word SRT</button>');
@@ -89,8 +120,36 @@ function boot(sc) {
   window.kolbo.notifySize();
 }
 
-var pollStart = 0, pollErrors = 0;
+// Out of credits: the answer is the plans payload, but apps mount the card the tool
+// declares, which is this one (see renderOutOfCredits in the generation card).
+function outOfCredits(sc) {
+  clearTimeout(pollTimer);
+  state = sc;
+  el('phase-chip').style.display = '';
+  el('phase-chip').textContent = 'Out of credits';
+  el('stage').classList.remove('k-empty');
+  var why = String(sc.error || 'Your account does not have enough Kolbo credits.').replace(/\\s*\\[[A-Z_]+\\]/g, '');
+  el('stage').innerHTML = '<div class="k-error">' + ICONS.warn + ' <span>' + esc(why + ' Nothing was transcribed or charged.') + '</span></div>';
+  var url = sc.pack_url || sc.pricing_url;
+  el('actions').innerHTML = url ? '<button class="k-btn primary" id="credits-btn">Get credits ' + ICONS.open + '</button>' : '';
+  if (url) el('credits-btn').onclick = function () { window.kolbo.openLink(url); };
+  window.kolbo.notifySize();
+}
+
+var pollStart = 0, pollErrors = 0, refusals = 0;
 var MAX_POLL_MS = 35 * 60 * 1000, MAX_POLL_ERRORS = 30;
+// Count one failed check; true when it is time to stop. The generation card's rule: a refused
+// check (no such job, signed out) will be refused again, a server error may pass.
+function shouldStopChecking(why, httpStatus) {
+  var refused = [401, 403, 404].indexOf(httpStatus) !== -1 || /not found|KOLBO_AUTH_EXPIRED/i.test(why);
+  refusals = refused ? refusals + 1 : 0;
+  return ++pollErrors >= MAX_POLL_ERRORS || refusals >= 3;
+}
+function checkFailedText(why) {
+  why = why.replace(/\\s*\\[[A-Z_]+\\]/g, '').trim();
+  if (why && !/[.!?]$/.test(why)) why += '.';
+  return why ? 'Kolbo could not check this transcription. ' + why : 'Tracking paused. The transcription may still be running.';
+}
 // Some hosts accept a card's tool call and never answer it. A status read takes
 // about a second, so after this long say so instead of spinning. The request stays
 // open and polling goes on: a late answer still finishes the card.
@@ -121,8 +180,10 @@ function poll() {
       answered = true; clearTimeout(silentTimer);
       var st = structured(res) || {};
       var s = st.state || st.phase;
-      if ((res && res.isError) || st.success === false || (st.error && !s)) {
-        if (++pollErrors >= MAX_POLL_ERRORS) return trackingIssue(st.error || 'Tracking paused. The transcription may still be running.');
+      if ((res && res.isError) || st.success === false || (st.error && !s) || s === 'unknown') {
+        var said = res && res.isError ? (res.content || []).map(function (c) { return c.text || ''; }).join(' ') : '';
+        var why = String(st.error || said).slice(0, 300);
+        if (shouldStopChecking(why, st.http_status)) return trackingIssue(checkFailedText(why));
         pollTimer = setTimeout(poll, pollDelay()); return;
       }
       if (s === 'completed') {
@@ -131,7 +192,7 @@ function poll() {
       } else if (s === 'failed' || s === 'cancelled') {
         boot(Object.assign({}, state, { phase: 'failed', error: st.error }));
       } else {
-        pollErrors = 0;
+        pollErrors = refusals = 0;
         if (hostSilent) { hostSilent = false; el('actions').innerHTML = ''; showBusy(); }
         pollTimer = setTimeout(poll, pollDelay());
       }
@@ -159,7 +220,7 @@ function trackingIssue(msg) {
   // Resume tracking in place (same generation id, never a resubmit).
   el('transcript-status').onclick = function () {
     if (!state) return;
-    pollErrors = 0;
+    pollErrors = refusals = pollStart = 0;
     el('actions').innerHTML = '';
     boot(Object.assign({}, state, { phase: 'generating' }));
   };
@@ -169,6 +230,7 @@ function trackingIssue(msg) {
 window.kolbo.onToolResult(function (result) {
   gotResult = true;
   var sc = result.structuredContent || structured(result);
+  if (sc && sc.widget === 'plans') return outOfCredits(sc);
   // Only boot on a real widget contract (phase present). A text-JSON
   // fallback like { status: 'submitted' } has no phase and would render a
   // bogus "(empty transcript)" completed view.
@@ -181,11 +243,11 @@ window.kolbo.onToolResult(function (result) {
   }
   var txt = '';
   try { txt = (result.content || []).filter(function (c) { return c.type === 'text'; }).map(function (c) { return c.text; }).join(' '); } catch (e) {}
-  if (/timed out|timeout/i.test(txt)) return trackingIssue((txt || 'Tracking timed out.').slice(0, 300));
+  if (/timed out|timeout/i.test(txt)) return trackingIssue(resultText(result) || 'Tracking timed out.');
   if (result.isError || /error|failed/i.test(txt)) {
     el('phase-chip').style.display = 'none';
     el('stage').classList.remove('k-empty');
-    el('stage').innerHTML = '<div class="k-error">' + ICONS.warn + ' ' + esc((txt || 'Transcription failed').slice(0, 300)) + '</div>';
+    el('stage').innerHTML = '<div class="k-error">' + ICONS.warn + ' ' + esc(resultText(result) || 'Transcription failed') + '</div>';
     window.kolbo.notifySize();
     return;
   }

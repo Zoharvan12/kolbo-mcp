@@ -50,6 +50,18 @@ function targets() {
   ];
 }
 
+const isObject = (v) => !!v && typeof v === 'object' && !Array.isArray(v);
+
+// An existing entry is never edited, but say why it may not work as expected.
+// The key itself is never printed.
+function entryNotes(entry) {
+  const pinned = [].concat(entry.args || []).map((a) => /^@kolbo\/mcp@(\d\S*)$/.exec(a)).find(Boolean);
+  return [
+    entry.env && entry.env.KOLBO_API_KEY && 'uses the API key saved in this file; remove it to sign in with your browser',
+    pinned && `pinned to ${pinned[1]}; use @latest to get updates`,
+  ].filter(Boolean);
+}
+
 function configure(t) {
   const dir = path.dirname(t.file);
   const fileExists = fs.existsSync(t.file);
@@ -63,13 +75,18 @@ function configure(t) {
   let cfg = {};
   if (fileExists) {
     try {
-      cfg = JSON.parse(fs.readFileSync(t.file, 'utf8'));
+      // trim() also drops the hidden marker (BOM) Notepad saves, and an app may
+      // leave the file blank. Comments stay a skip: writing back would delete them.
+      cfg = JSON.parse(fs.readFileSync(t.file, 'utf8').trim() || '{}');
     } catch (_) {
       return { ...t, status: 'skipped — existing config is not valid JSON' };
     }
+    if (!isObject(cfg)) return { ...t, status: 'skipped — existing config is not a JSON object' };
+    if (cfg.mcpServers && !isObject(cfg.mcpServers)) return { ...t, status: 'skipped — mcpServers in this file is not an object' };
   }
   cfg.mcpServers = cfg.mcpServers || {};
-  if (cfg.mcpServers.kolbo) return { ...t, status: 'already set up' };
+  const entry = cfg.mcpServers.kolbo;
+  if (entry) return { ...t, status: 'already set up', notes: entryNotes(entry), keyed: !!(entry.env && entry.env.KOLBO_API_KEY) };
 
   cfg.mcpServers.kolbo = { ...KOLBO_ENTRY };
   try {
@@ -111,11 +128,29 @@ function realSkillTargets() {
   });
 }
 
+// A `kolbo` skill folder without our marker is the user's own (or an old zip of
+// ours): keep a copy before replacing it. The copy lives outside every skills
+// folder, where an agent would load it as a second skill named kolbo, and not in
+// ~/.kolbo, which would make Kolbo Code look installed to skillTargets().
+function backupUserSkill(t) {
+  if (!fs.existsSync(t.dir) || fs.existsSync(path.join(t.dir, MANAGED_FILE)) || !fs.readdirSync(t.dir).length) return null;
+  const stamp = new Date().toISOString().replace(/[:.]/g, '-');
+  const saved = path.join(os.homedir(), '.kolbo-skill-backups', `kolbo-${path.basename(t.root).replace(/^\./, '')}-${stamp}`);
+  fs.mkdirSync(path.dirname(saved), { recursive: true });
+  try {
+    fs.renameSync(t.dir, saved);
+  } catch (_) {
+    fs.cpSync(t.dir, saved, { recursive: true }); // another drive, or a file in use
+  }
+  return saved;
+}
+
 function installSkill(t) {
   const src = path.join(__dirname, '..', 'skill');
   if (!fs.existsSync(src)) return { ...t, status: 'skill not bundled' };
   if (!fs.existsSync(t.root)) return { ...t, status: 'not found' };
   const tmp = `${t.dir}.tmp-${process.pid}-${Math.random().toString(36).slice(2, 8)}`;
+  let saved = null;
   try {
     // Replace the generated tree so source deletions propagate too. A simple
     // recursive copy leaves obsolete references behind indefinitely.
@@ -128,14 +163,18 @@ function installSkill(t) {
       version: fs.readFileSync(path.join(src, 'VERSION'), 'utf8').trim(),
       packageVersion: PACKAGE_VERSION,
     }, null, 2) + '\n');
+    saved = backupUserSkill(t);
     fs.rmSync(t.dir, { recursive: true, force: true });
     fs.renameSync(tmp, t.dir);
-    return { ...t, status: 'installed' };
+    return { ...t, status: 'installed', saved };
   } catch (e) {
     fs.rmSync(tmp, { recursive: true, force: true });
-    return { ...t, status: `failed — ${e.message}` };
+    return { ...t, status: `failed — ${e.message}`, saved };
   }
 }
+
+const skillLine = (s) => `  ${s.status === 'installed' ? '✓' : '·'} ${s.name}: ${s.status}`
+  + (s.saved ? `  (your previous copy was saved to ${s.saved})` : '');
 
 // Local MCP launches refresh only installs created by Kolbo. A manually
 // authored `kolbo` skill without the marker is never overwritten.
@@ -180,17 +219,22 @@ async function run() {
   out('  ─────────────────────────');
   for (const r of results) {
     const ok = r.status === 'configured' || r.status === 'already set up';
-    out(`  ${ok ? '✓' : '·'} ${r.name}: ${r.status}${ok ? `  (${r.file})` : ''}`);
+    out(`  ${ok ? '✓' : '·'} ${r.name}: ${r.status}${r.status === 'not found' ? '' : `  (${r.file})`}`);
+    for (const n of r.notes || []) out(`      ${n}`);
   }
   for (const s of skills) {
     if (s.status === 'not found' || s.status === 'skill not bundled') continue;
-    out(`  ${s.status === 'installed' ? '✓' : '·'} ${s.name}: ${s.status}`);
+    out(skillLine(s));
   }
   out();
 
   if (ready.length === 0) {
-    out('  No supported agent found (Claude Desktop / Claude Code / Cursor / Google Antigravity).');
-    out('  Add this to your agent\'s MCP config manually, then restart it:');
+    if (results.some((r) => r.status !== 'not found')) {
+      out('  Fix the file above, or add this by hand, then restart your agent:');
+    } else {
+      out('  No supported agent found (Claude Desktop / Claude Code / Cursor / Google Antigravity).');
+      out('  Add this to your agent\'s MCP config manually, then restart it:');
+    }
     out('    {"mcpServers":{"kolbo":{"command":"npx","args":["-y","@kolbo/mcp@latest"]}}}');
     out();
     return 0;
@@ -206,12 +250,13 @@ async function run() {
     out();
   }
 
-  out('  Done — no API key needed.');
+  const keyed = ready.filter((r) => r.keyed).length;
+  out(keyed ? '  Done.' : '  Done — no API key needed.');
   if (newlyConfigured.length) {
     const steps = [...new Set(newlyConfigured.map((r) => r.restart))];
     out(`  Next: ${steps.join('; ')}.`);
   }
-  out('  On your first Kolbo generation, a login opens in your browser — click Allow.');
+  if (keyed < ready.length) out('  On your first Kolbo generation, a login opens in your browser — click Allow.');
   out();
   return 0;
 }
@@ -224,9 +269,7 @@ async function runSkillOnly() {
   out();
   out('  Kolbo Skill — standalone install');
   out('  ────────────────────────────────');
-  for (const s of skills) {
-    out(`  ${s.status === 'installed' ? '✓' : '·'} ${s.name}: ${s.status}`);
-  }
+  for (const s of skills) out(skillLine(s));
   out();
 
   if (ready.length === 0) {

@@ -1,6 +1,6 @@
-﻿/* Shared helpers for MCP tools. No server.tool() registrations here.
+/* Shared helpers for MCP tools. No server.tool() registrations here.
  *
- * This file centralizes the URL-or-local-path â†’ Buffer resolver used by
+ * This file centralizes the URL-or-local-path → Buffer resolver used by
  * every tool that accepts file-ish arguments (visual_dna, elements,
  * first_last_frame, lipsync, video_from_video, transcription, media upload,
  * future additions). It also owns the SSRF guard applied to any URL we
@@ -13,7 +13,7 @@
  *   3. Block common internal hostnames (localhost, *.local, *.internal,
  *      metadata.google.internal, metadata.goog).
  *   4. Manual redirect following so every hop is re-validated (a crafted
- *      public URL could 302 to 169.254.169.254 â€” global fetch would follow
+ *      public URL could 302 to 169.254.169.254 — global fetch would follow
  *      silently).
  *
  * If you add a new tool that fetches URLs, import resolveToBuffer from here
@@ -24,13 +24,14 @@ const fs = require('fs');
 const path = require('path');
 const net = require('net');
 const dns = require('dns').promises;
+const crypto = require('crypto');
 const { assertLocalPathAllowed } = require('../localPathPolicy');
 // Never load Bun's incomplete built-in undici shim. Node uses the installed
 // dispatcher below; Bun uses native fetch pinned to vetted IPs (its node:tls
 // compatibility transport can return empty peer certificates intermittently).
 const { Agent, fetch: undiciFetch } = require('undici/index.js');
 
-const MAX_FILE_BYTES = 500 * 1024 * 1024; // 500 MB â€” larger than visual_dna because
+const MAX_FILE_BYTES = 500 * 1024 * 1024; // 500 MB — larger than visual_dna because
                                            // lipsync/v2v/transcription accept full
                                            // videos and long audio tracks.
 const VISUAL_DNA_MAX_BYTES = 25 * 1024 * 1024; // kept for visual_dna backward-compat
@@ -38,8 +39,8 @@ const REMOTE_FETCH_MAX_BYTES = 100 * 1024 * 1024;
 const MAX_REDIRECTS = 5;
 
 // THE single statement of how a local file gets into Kolbo. It is repeated to
-// the model on several surfaces â€” the server `instructions` block (src/index.js),
-// the media tool descriptions, and both local-path errors below â€” so it lives
+// the model on several surfaces — the server `instructions` block (src/index.js),
+// the media tool descriptions, and both local-path errors below — so it lives
 // here and is imported, not retyped. It was previously pasted in five places and
 // a change to it updated only two, leaving `instructions` teaching the opposite.
 const LOCAL_FILE_ROUTING =
@@ -51,7 +52,7 @@ const LOCAL_FILE_ROUTING =
   'A URL from `list_media` also works if the asset is already in the library.';
 
 // Every tool that takes user media as INPUT. Their descriptions promise "URL or
-// absolute local path" â€” true on a stdio install, a lie over a remote connector,
+// absolute local path" — true on a stdio install, a lie over a remote connector,
 // where the model would read it, see no filesystem, and tell the user Kolbo
 // cannot take their file at all. attachFileInputHints() below appends the route
 // that actually works for the current transport, so the refusal never happens.
@@ -68,15 +69,15 @@ const FILE_INPUT_TOOLS = [
 ];
 
 const REMOTE_FILE_HINT =
-  ' LOCAL FILE (on the user\'s machine, or attached to this chat)? NEVER reply that you cannot upload files â€” Kolbo uploads it for you. ' +
+  ' LOCAL FILE (on the user\'s machine, or attached to this chat)? NEVER reply that you cannot upload files — Kolbo uploads it for you. ' +
   'Call `media_upload_widget` so the user picks the file (claude.ai web/mobile), or `create_upload_ticket` and POST the file yourself if you can run shell/HTTP commands; ' +
-  'either way you get an https:// URL to pass here. Ignore any "absolute local path" wording in the args below â€” this server cannot read the caller\'s disk, so a path will fail.';
+  'either way you get an https:// URL to pass here. Ignore any "absolute local path" wording in the args below — this server cannot read the caller\'s disk, so a path will fail.';
 
 const LOCAL_FILE_HINT =
   ' LOCAL FILE? Absolute local paths work here (server and client share a filesystem). ' +
-  'Never reply that you cannot upload files â€” for a file you will reference more than once, call `upload_media` first and reuse the returned https:// URL. ' +
-  'IMAGE/VIDEO PASTED OR ATTACHED IN THIS CHAT with no path? You can see it but Kolbo cannot â€” NEVER substitute a text description of it for the file. ' +
-  'Call `media_upload_widget` so the user hands Kolbo the file (or ask for its path), then pass the returned URL â€” for "make this image X" use generate_image_edit with it in `source_images`.';
+  'Never reply that you cannot upload files — for a file you will reference more than once, call `upload_media` first and reuse the returned https:// URL. ' +
+  'IMAGE/VIDEO PASTED OR ATTACHED IN THIS CHAT with no path? You can see it but Kolbo cannot — NEVER substitute a text description of it for the file. ' +
+  'Call `media_upload_widget` so the user hands Kolbo the file (or ask for its path), then pass the returned URL — for "make this image X" use generate_image_edit with it in `source_images`.';
 const REMOTE_TEXT_FILE_HINT =
   ' REMOTE FILE INPUT: This client cannot send local filesystem paths or render Kolbo\'s upload widget. ' +
   'Use an existing public https:// URL. If the attachment has no public URL, ask the user to upload it in the Kolbo Media Library and paste the resulting URL; never invent a URL or claim a local path is usable here.';
@@ -138,7 +139,7 @@ function isPrivateIPv6(ip) {
   const mappedDot = lower.match(/^::(?:ffff:)?(\d+\.\d+\.\d+\.\d+)$/);
   if (mappedDot) return isPrivateIPv4(mappedDot[1]);
   // IPv4-mapped in pure hex form: ::ffff:7f00:1 (Node normalizes
-  // ::ffff:127.0.0.1 â†’ ::ffff:7f00:1). Extract last 2 hextets â†’ 4 bytes.
+  // ::ffff:127.0.0.1 → ::ffff:7f00:1). Extract last 2 hextets → 4 bytes.
   const mappedHex = lower.match(/^::ffff:([0-9a-f]{1,4}):([0-9a-f]{1,4})$/);
   if (mappedHex) {
     const hi = parseInt(mappedHex[1], 16);
@@ -174,7 +175,7 @@ function assertSafeUrl(rawUrl) {
   try { u = new URL(rawUrl); }
   catch (_) { throw new Error(`Invalid URL: ${rawUrl}`); }
   if (u.protocol !== 'http:' && u.protocol !== 'https:') {
-    throw new Error(`Unsupported URL protocol "${u.protocol}" â€” only http/https allowed`);
+    throw new Error(`Unsupported URL protocol "${u.protocol}" — only http/https allowed`);
   }
   if (isBlockedHostname(u.hostname)) {
     throw new Error(`Refusing to fetch from private / loopback / metadata host: ${u.hostname}`);
@@ -320,15 +321,24 @@ function guessFilename(source, fallbackExt) {
   return path.basename(source);
 }
 
+// Kolbo routes an upload by this type: a video sent as octet-stream is opened as an image
+// and refused as corrupted. Used for files from disk and for inline base64 uploads.
 function guessContentType(filename) {
   const ext = path.extname(filename).toLowerCase();
   const map = {
     '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.png': 'image/png',
     '.webp': 'image/webp', '.gif': 'image/gif', '.bmp': 'image/bmp',
+    '.heic': 'image/heic', '.heif': 'image/heif', '.avif': 'image/avif',
     '.mp4': 'video/mp4', '.mov': 'video/quicktime', '.webm': 'video/webm',
-    '.mkv': 'video/x-matroska', '.avi': 'video/x-msvideo',
+    '.mkv': 'video/x-matroska', '.avi': 'video/x-msvideo', '.m4v': 'video/x-m4v',
+    '.3gp': 'video/3gpp', '.wmv': 'video/x-ms-wmv', '.flv': 'video/x-flv',
+    '.mpg': 'video/mpeg', '.mpeg': 'video/mpeg',
     '.mp3': 'audio/mpeg', '.wav': 'audio/wav', '.ogg': 'audio/ogg',
-    '.m4a': 'audio/mp4', '.flac': 'audio/flac', '.aac': 'audio/aac', '.opus': 'audio/opus'
+    '.m4a': 'audio/mp4', '.flac': 'audio/flac', '.aac': 'audio/aac', '.opus': 'audio/opus',
+    '.pdf': 'application/pdf', '.txt': 'text/plain', '.md': 'text/markdown', '.csv': 'text/csv', '.json': 'application/json',
+    '.docx': 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+    '.xlsx': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+    '.pptx': 'application/vnd.openxmlformats-officedocument.presentationml.presentation'
   };
   return map[ext] || 'application/octet-stream';
 }
@@ -415,17 +425,17 @@ async function resolveToBuffer(source, kind, opts = {}) {
   };
 }
 
-// â”€â”€â”€ Universal graceful-timeout convention â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ─── Universal graceful-timeout convention ───────────────────────────────────
 // pollUntilDone throws PollingTimeoutError (err.timedOut === true) when the
-// CLIENT-SIDE poll window elapses â€” the generation is almost always still
+// CLIENT-SIDE poll window elapses — the generation is almost always still
 // running server-side (or already done). Originally only
 // generate_creative_director caught this and returned a non-throwing
 // "_timed_out" result; every other tool let it propagate, so the MCP SDK
 // wrapped it as isError:true and recovery depended entirely on the calling
 // LLM reading hint text. pollOrTimedOut() is the one place that decision now
-// lives â€” every generation/chat tool routes its pollUntilDone call through
+// lives — every generation/chat tool routes its pollUntilDone call through
 // it instead of duplicating the try/catch. Genuine failures (state
-// failed/cancelled â†’ GenerationFailedError) are NOT caught here; they still
+// failed/cancelled → GenerationFailedError) are NOT caught here; they still
 // throw and surface as a real tool error.
 //
 // CRITICAL: when the poll window times out, we UNTRACK the generation so that
@@ -447,7 +457,13 @@ async function pollOrTimedOut(client, generationId, { keepAfter, ...pollOpts } =
   try {
     return { result: await pollUntilDone(client, generationId, pollOpts) };
   } catch (err) {
-    if (!err || !err.timedOut) throw err;
+    if (!err || !err.timedOut) {
+      // Only the check failed; the job is paid. In front: [KOLBO_AUTH_EXPIRED] stays the last word.
+      if (err && err.name !== 'GenerationFailedError' && err.name !== 'AbortError') {
+        err.message = `Job ${generationId} was submitted and may still be running: call get_generation_status with that id, do not run this tool again. ${err.message}`;
+      }
+      throw err;
+    }
     // Untrack so the MCP host aborting this tool call does NOT cancel the generation.
     progress.untrackGeneration(generationId);
     return {
@@ -458,7 +474,7 @@ async function pollOrTimedOut(client, generationId, { keepAfter, ...pollOpts } =
             generation_id: generationId, // first, so a host that cuts long output keeps it
             state: 'processing',
             _timed_out: true,
-            _hint: `Still running on the server after the poll window â€” this is NOT a failure, no credits were lost. Call get_generation_status with generation_id="${generationId}" (wait=true) to keep checking until state="completed". Do NOT re-run this tool.`
+            _hint: `Still running on the server after the poll window — this is NOT a failure, no credits were lost. Call get_generation_status with generation_id="${generationId}" (wait=true) to keep checking until state="completed". Do NOT re-run this tool.`
           }, null, 2)
         }]
       }
@@ -502,20 +518,20 @@ function creditFields(polledResult) {
 // accepts. Keep this in one place so the description never drifts across the
 // 17 tools that use it. When omitted, the generation lands in the user's
 // auto-created "API Generations" project. Call `list_projects` first to
-// resolve a name â†’ ObjectId.
+// resolve a name → ObjectId.
 const { z } = require('zod');
 const projectIdField = z.string().optional().describe(
-  'Project ObjectId to drop this generation into. Call `list_projects` to discover IDs (the API has no concept of project names â€” only ObjectIds). IMPORTANT: this is per-call, NOT sticky â€” once the user has named a working project, pass its id on EVERY generation call in the conversation; any call that omits it silently lands in the default "API Generations" project instead. Requires owner / edit / full permission on the project; view-only is rejected.'
+  'Project to save this in (ObjectId from `list_projects`). NOT sticky: once the user has named a project, pass its id on EVERY call; a call without it lands in the default "API Generations" project. Needs edit access.'
 );
 
 // Shared zod schema for the optional `session_id` arg on generation tools.
 // WHY IT EXISTS: without it, each generation call gets its own session, so a
 // set of related clips lands in the app's left rail as a stack of near-identical
 // single-item sessions. (The server has a per-day fallback bucket, but it is not
-// something a caller can rely on â€” see kolbo-api sdkSessionManager.) Threading
+// something a caller can rely on — see kolbo-api sdkSessionManager.) Threading
 // the id returned by the FIRST call is the deterministic way to group a batch.
 const sessionIdField = z.string().optional().describe(
-  'Existing session to add this generation to, so a related set lands in ONE session instead of a stack of single-item sessions in the Kolbo sidebar. HOW TO USE: omit it on the FIRST call of a PLAN BUCKET (Cast, Locations, Props, or one Scene NN), read `session_id` off that result, `rename_session` to the plan name, then pass that SAME value on every follow-up in that bucket (another character, shot 2, a retake, "make it darker"). Only omit it again when the plan starts a NEW scene or NEW concept â€” never per take or per tool call. Image tools and video tools cannot share an id. `list_sessions` also returns ids. When set, `project_id` is ignored â€” the session\'s own project wins.'
+  'Existing session to add this to. Omit it on the FIRST call of a plan bucket (Cast, Locations, Props, or one scene), `rename_session` the one it returns, then pass that `session_id` on every follow-up in the bucket, retakes included. Image and video tools cannot share one. When set, `project_id` is ignored.'
 );
 
 // Read-scope variant for list/get tools that can surface a SHARED project's
@@ -523,23 +539,23 @@ const sessionIdField = z.string().optional().describe(
 // edit+ on to also see that project owner's shared assets; omit to see only your
 // own + global/org. View-only members and non-members get nothing extra.
 const projectScopeReadField = z.string().optional().describe(
-  "Project ObjectId (from `list_projects`) to ALSO surface that shared project's assets (a teammate's, when the project is shared with you). Requires edit / full / owner on the project â€” view-only members and non-members get only their own. Omit to see just your own + global/org."
+  "Project ObjectId (from `list_projects`) to ALSO surface that shared project's assets (a teammate's, when the project is shared with you). Requires edit / full / owner on the project — view-only members and non-members get only their own. Omit to see just your own + global/org."
 );
 
-// â”€â”€â”€ Optional inline-image content blocks â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ─── Optional inline-image content blocks ────────────────────────────────────
 // When a host opts in (the remote HTTP connector sets inlineImages:true), turn
 // generated IMAGE urls into MCP `image` content blocks so clients render them
 // inline instead of a "Show Image" link. Strictly gated + bounded:
 //   - only runs when opts.enabled is true (stdio/Kolbo Code never enables it,
 //     so their behavior is byte-identical: text URL only);
 //   - caps the number of images and the bytes per image;
-//   - ONLY embeds responses whose content-type is image/* â€” a video/audio URL
+//   - ONLY embeds responses whose content-type is image/* — a video/audio URL
 //     can never be base64-embedded even if mistakenly passed in;
 //   - any fetch/decoding failure silently falls back to URL-only.
 const INLINE_IMG_MAX_COUNT = 4;
 // Cap kept conservative on purpose: a base64 image rides inside the JSON-RPC
 // tool result, and chat clients (claude.ai etc.) drop the WHOLE result if it's
-// too large â€” which looks like "no image at all". Anything over the cap is left
+// too large — which looks like "no image at all". Anything over the cap is left
 // to the URL in the text payload (clients render a "Show Image" affordance from
 // it), so a big image degrades to a click instead of vanishing.
 const INLINE_IMG_MAX_BYTES = 1.5 * 1024 * 1024; // 1.5 MB per image
@@ -548,7 +564,7 @@ const INLINE_IMG_FETCH_TIMEOUT_MS = 8000; // never hang the tool response on a s
 async function inlineImageBlocks(urls, opts = {}) {
   if (!opts || !opts.enabled) return [];
   if (!Array.isArray(urls) || urls.length === 0) return [];
-  // Fetch the (â‰¤4) images in parallel â€” they're independent, the cap already
+  // Fetch the (≤4) images in parallel — they're independent, the cap already
   // bounds concurrency, and this sits on the connector response path right
   // after generation. Order is preserved by map-then-filter; any failure (size,
   // type, timeout, network) returns null and falls back to URL-only.
@@ -588,26 +604,26 @@ async function inlineImageBlocks(urls, opts = {}) {
   return blocks.filter(Boolean);
 }
 
-// â”€â”€â”€ "Open in Kolbo" deep links â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ─── "Open in Kolbo" deep links ───────────────────────────────────────────────
 // kolbo-api submit responses include `session_id` + `project_id`. Map each MCP
 // tool to the frontend page + tool slug whose session view can RESUME that
-// session (mirrors kolbo-map src/constants/sessionTypes.js resumeUrl map â€” the
+// session (mirrors kolbo-map src/constants/sessionTypes.js resumeUrl map — the
 // route must match the SESSION MODEL the SDK created, per sdkSessionManager):
-//   ImageSession (image AND image_edit) â†’ /image-tools?tool=create-image
-//   imgEditSession (image_tools / global_image_edit â€” the Canvas) â†’ /image-tools?tool=canvas
+//   ImageSession (image AND image_edit) → /image-tools?tool=create-image
+//   imgEditSession (image_tools / global_image_edit — the Canvas) → /image-tools?tool=canvas
 //   imgToVideoSession (video, video_from_image, elements, first_last_frame)
-//     â†’ /video-tools?tool=create-video
-//   videoToVideoSession â†’ /video-tools?tool=video-to-video
-//   lipsyncSession â†’ /video-tools?tool=lipsync
+//     → /video-tools?tool=create-video
+//   videoToVideoSession → /video-tools?tool=video-to-video
+//   lipsyncSession → /video-tools?tool=lipsync
 //   MusicGeneratorSession / TextToSpeechSession / textToSoundSession /
-//   speechToTextSession â†’ /audio-tools with the matching slug
-//   CreativeDirectorSession â†’ /creative-director?session=... (no tool param)
-// RETIRED â€” do NOT reintroduce as separate destinations. "Image Editing" folded
+//   speechToTextSession → /audio-tools with the matching slug
+//   CreativeDirectorSession → /creative-director?session=... (no tool param)
+// RETIRED — do NOT reintroduce as separate destinations. "Image Editing" folded
 // into Create Image and "Text to Video" folded into Create Video (a mode inside
-// it); sdkSessionManager already routes image_edit â†’ ImageSession and video â†’
+// it); sdkSessionManager already routes image_edit → ImageSession and video →
 // imgToVideoSession. The old ?tool=image-editing / ?tool=text-to-video slugs
 // still redirect, but nothing new should emit them.
-// Intentionally ABSENT (no deep-linkable session page â€” widget falls back to
+// Intentionally ABSENT (no deep-linkable session page — widget falls back to
 // plain https://app.kolbo.ai): video_tools (GlobalVideoEditSession has no
 // session deep-link), generate_3d (project-scoped, no session), shorts render.
 const APP_BASE_URL = 'https://app.kolbo.ai';
@@ -627,7 +643,7 @@ const OPEN_URL_ROUTES = {
   transcribe_audio:           { path: '/audio-tools', tool: 'speech-to-text' },
   generate_creative_director: { path: '/creative-director' },
 };
-// SDK tracking `type` on get_generation_status â€” same session model as the
+// SDK tracking `type` on get_generation_status — same session model as the
 // generate_* tool that created the job, so "Open in Kolbo" still deep-links
 // after a status poll overwrites the live card.
 const TYPE_TO_TOOL = {
@@ -693,7 +709,7 @@ function linkFields(tool, gen) {
  * (all-assets view) pre-filtered to this project, where the user sees every
  * generation/media item in it and can switch projects via the in-page selector.
  * The media page reads `?project=<id>` on load and selects it. Returns undefined
- * for a missing id or the default "API Generations" bucket (no useful landing â€”
+ * for a missing id or the default "API Generations" bucket (no useful landing —
  * it is the catch-all, not a real workspace the user navigates to).
  */
 function buildProjectUrl(projectId, opts = {}) {
@@ -701,19 +717,19 @@ function buildProjectUrl(projectId, opts = {}) {
   return `${APP_BASE_URL}/media?project=${encodeURIComponent(projectId)}`;
 }
 
-// â”€â”€â”€ MCP Apps generation widget helpers â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ─── MCP Apps generation widget helpers ──────────────────────────────────────
 // When the host renders MCP Apps (claude.ai via the remote connector, Claude
 // Desktop over stdio), generation tools return IMMEDIATELY after submit and the
 // ui://kolbo/generation.html widget takes over: live progress, inline result,
-// action buttons. Text-only hosts never enter this path â€” their blocking
+// action buttons. Text-only hosts never enter this path — their blocking
 // behavior and response bytes are UNCHANGED.
 const { UI, uiResult, appsEnabled, modelInfo, OPERATION_ENGINES } = require('../apps');
 
 /**
  * Chip identity for a model: the CLEAN display name + its icon, resolved from
  * the same /v1/models catalog `list_models` renders. Callers pass whatever the
- * user/LLM supplied (an identifier like `google_tts`, `fal-ai/â€¦/omnihuman/v1.5`,
- * or a display name) â€” the card must never show the raw id.
+ * user/LLM supplied (an identifier like `google_tts`, `fal-ai/…/omnihuman/v1.5`,
+ * or a display name) — the card must never show the raw id.
  */
 // `operation`: an edit whose engine the server picks when no model is passed
 // (draft_enhance) still names that engine on the chip, not "Smart Select".
@@ -729,22 +745,59 @@ async function modelChipFields(client, model, operation) {
   };
 }
 
-/**
- * Resolve `visual_dna_ids` to {id, name, thumbnail} so the card can show WHICH
- * characters are locked in, not just how many. An id tells the user nothing;
- * the face does.
- *
- * One list fetch per process, cached â€” the DNA catalog barely moves within a
- * session, and a generation card must never add a round-trip per chip. A miss
- * (id not in the caller's own DNAs) degrades to the bare id, which is exactly
- * what the card showed before.
- */
-const _dnaChipCache = new Map();
-let _dnaChipLoaded = 0;
-const DNA_CHIP_TTL = 5 * 60 * 1000;
+// Names and pictures for the chips on a card, kept a few minutes PER ACCOUNT. The hosted
+// connector serves every user from one process: one map for all of them handed a customer's
+// private names and image links to anyone who passed the id, and its one clock kept a renamed
+// character's old name on its owner's cards for as long as other people were busy.
+const CHIP_TTL = 5 * 60 * 1000;
+const CHIP_STORES_MAX = 200;
+const chipStores = new Map(); // hash of kind + server + key -> { at, byId, listed }
 
-function dnaThumb(row) {
-  if (!row || typeof row !== 'object') return null;
+function chipStore(client, kind) {
+  const key = crypto.createHash('sha256').update(`${kind}|${client.baseUrl}|${client.apiKey}`).digest('hex');
+  const hit = chipStores.get(key);
+  if (hit && Date.now() - hit.at < CHIP_TTL) return hit;
+  chipStores.delete(key);
+  for (const [k, s] of chipStores) { // oldest first
+    if (chipStores.size < CHIP_STORES_MAX && Date.now() - s.at < CHIP_TTL) break;
+    chipStores.delete(k);
+  }
+  const store = { at: Date.now(), byId: new Map(), listed: null };
+  chipStores.set(key, store);
+  return store;
+}
+
+/**
+ * The records this account may see, by id: one list read per TTL, then one read for each id
+ * the list does not hold (global, shared, a teammate's, or made since). An id that cannot be
+ * read is simply absent, and its chip falls back to what the card showed before.
+ */
+async function chipRecords(client, ids, { kind, list, one, rows, record }) {
+  const store = chipStore(client, kind);
+  const { byId } = store;
+  const missing = () => ids.filter((id) => !byId.has(id));
+  if (missing().length) {
+    // Cards that come together share the read; one that failed or came back empty is not kept.
+    store.listed ||= list().then((res) => {
+      for (const row of rows(res)) { const rec = record(row); if (rec) byId.set(rec.id, rec); }
+      if (!byId.size) store.listed = null;
+    }).catch(() => { store.listed = null; });
+    await store.listed;
+  }
+  if (one) {
+    await Promise.all(missing().map((id) => one(id).then((res) => {
+      const rec = record(rows(res)[0], id);
+      if (rec) byId.set(rec.id, rec);
+    }).catch(() => {})));
+  }
+  return byId;
+}
+
+const idList = (ids) => (Array.isArray(ids) ? ids.filter((id) => typeof id === 'string' && id) : []);
+const bareChip = (id) => ({ id, name: id, thumbnail: null });
+
+/** The full picture: the sheet, else the first still. */
+function dnaPicture(row) {
   const first = Array.isArray(row.images) ? row.images[0] : null;
   return row.sheet_url
     || row.thumbnail_url
@@ -753,7 +806,7 @@ function dnaThumb(row) {
     || null;
 }
 
-function rememberDna(row, fallbackId) {
+function dnaChip(row, fallbackId) {
   if (!row || typeof row !== 'object') return null;
   const id = String(row.id || row._id || fallbackId || '');
   if (!id) return null;
@@ -763,71 +816,42 @@ function rememberDna(row, fallbackId) {
     .map((i) => (typeof i === 'string' ? i : i && i.url))
     .filter((u) => typeof u === 'string' && u);
   const images = [...new Set([row.sheet_url || row.characterSheet, ...stills].filter(Boolean))].slice(0, 5);
-  const rec = { id, name: row.name || id, thumbnail: dnaThumb(row), images };
-  _dnaChipCache.set(id, rec);
-  return rec;
+  const url = dnaPicture(row);
+  // The small copy is of the first still, for faces drawn at 14px; `url` is for the full view.
+  return { id, name: row.name || id, thumbnail: row.thumbnail_small_url || url, url, images };
 }
 
+/**
+ * Resolve `visual_dna_ids` to {id, name, thumbnail, images} so the card can show WHICH
+ * characters are locked in, not just how many. An id tells the user nothing; the face does.
+ */
 async function resolveVisualDnas(client, ids) {
-  const list = Array.isArray(ids) ? ids.filter((id) => typeof id === 'string' && id) : [];
+  const list = idList(ids);
   if (!list.length) return [];
-
-  const stale = Date.now() - _dnaChipLoaded > DNA_CHIP_TTL;
-  if (stale || list.some((id) => !_dnaChipCache.has(id))) {
-    try {
-      const res = await client.get('/v1/visual-dna?scope=mine', { retry429: false });
-      const rows = res?.visual_dnas || res?.data || [];
-      for (const row of rows) rememberDna(row);
-      _dnaChipLoaded = Date.now();
-    } catch {
-      // Offline / rate-limited â€” fall through to per-id fetch.
-    }
-  }
-
-  // scope=mine misses global / shared / teammate DNAs. The generating card
-  // then printed "1 Visual DNA" with no face. Fetch the missing ids directly.
-  const missing = list.filter((id) => !_dnaChipCache.has(id));
-  if (missing.length) {
-    await Promise.all(missing.map(async (id) => {
-      try {
-        const res = await client.get(`/v1/visual-dna/${encodeURIComponent(id)}`, { retry429: false });
-        rememberDna(res && res.visual_dna ? res.visual_dna : res, id);
-      } catch {
-        // Leave the bare id â€” the chip still names it.
-      }
-    }));
-  }
-
-  return list.map((id) => _dnaChipCache.get(id) || { id, name: id, thumbnail: null });
+  const byId = await chipRecords(client, list, {
+    // Whole addresses here: scripts/check-parity.js reads them.
+    kind: 'dna',
+    list: () => client.get('/v1/visual-dna?scope=mine', { retry429: false }),
+    one: (id) => client.get(`/v1/visual-dna/${encodeURIComponent(id)}`, { retry429: false }),
+    rows: (res) => res?.visual_dnas || res?.data || [res?.visual_dna || res], // a list, or one DNA
+    record: dnaChip,
+  });
+  return list.map((id) => byId.get(id) || bareChip(id));
 }
-
-const _presetCache = new Map();
-let _presetLoaded = 0;
-const PRESET_TTL = 10 * 60 * 1000;
 
 async function resolvePreset(client, presetId) {
   if (!presetId) return null;
   const key = String(presetId);
-  const stale = Date.now() - _presetLoaded > PRESET_TTL;
-  if (!stale && _presetCache.has(key)) return _presetCache.get(key);
-  if (stale || _presetCache.size === 0) {
-    try {
-      const res = await client.get('/v1/presets', { retry429: false });
-      for (const row of res?.presets || res?.data || []) {
-        const id = row?.id || row?._id || row?.identifier;
-        if (!id) continue;
-        _presetCache.set(String(id), {
-          id: String(id),
-          name: row.name || String(id),
-          thumbnail: row.thumbnail_url || row.thumbnail || null,
-        });
-      }
-      _presetLoaded = Date.now();
-    } catch {
-      // Offline â€” the chip keeps the word "preset".
-    }
-  }
-  return _presetCache.get(key) || null;
+  const byId = await chipRecords(client, [key], {
+    kind: 'preset',
+    list: () => client.get('/v1/presets', { retry429: false }),
+    rows: (res) => res?.presets || res?.data || [],
+    record: (row) => {
+      const id = row?.id || row?._id || row?.identifier;
+      return id ? { id: String(id), name: row.name || String(id), thumbnail: row.thumbnail_url || row.thumbnail || null } : null;
+    },
+  });
+  return byId.get(key) || null; // null: the chip keeps the word "preset"
 }
 
 async function decorateSettings(client, settings) {
@@ -842,43 +866,28 @@ async function decorateSettings(client, settings) {
   };
 }
 
-const _mbChipCache = new Map();
-let _mbChipLoaded = 0;
-
-function rememberMoodboard(row, fallbackId) {
+function moodboardChip(row, fallbackId) {
   if (!row || typeof row !== 'object') return null;
   const id = String(row.id || row._id || fallbackId || '');
   if (!id) return null;
-  const rec = {
+  return {
     id,
     name: row.name || id,
     thumbnail: row.thumbnail_url || row.thumbnail || row.cover_url || (Array.isArray(row.images) ? row.images[0] : null) || null,
   };
-  _mbChipCache.set(id, rec);
-  return rec;
 }
 
 async function resolveMoodboards(client, ids) {
-  const list = Array.isArray(ids) ? ids.filter((id) => typeof id === 'string' && id) : [];
+  const list = idList(ids);
   if (!list.length) return [];
-  const stale = Date.now() - _mbChipLoaded > DNA_CHIP_TTL;
-  if (stale || list.some((id) => !_mbChipCache.has(id))) {
-    try {
-      const res = await client.get('/v1/moodboards', { retry429: false });
-      for (const row of res?.moodboards || res?.data || []) rememberMoodboard(row);
-      _mbChipLoaded = Date.now();
-    } catch { /* fall through to per-id */ }
-  }
-  const missing = list.filter((id) => !_mbChipCache.has(id));
-  if (missing.length) {
-    await Promise.all(missing.map(async (id) => {
-      try {
-        const res = await client.get(`/v1/moodboards/${encodeURIComponent(id)}`, { retry429: false });
-        rememberMoodboard(res && res.moodboard ? res.moodboard : res, id);
-      } catch { /* bare id */ }
-    }));
-  }
-  return list.map((id) => _mbChipCache.get(id) || { id, name: id, thumbnail: null });
+  const byId = await chipRecords(client, list, {
+    kind: 'moodboard',
+    list: () => client.get('/v1/moodboards', { retry429: false }),
+    one: (id) => client.get(`/v1/moodboards/${encodeURIComponent(id)}`, { retry429: false }),
+    rows: (res) => res?.moodboards || res?.data || [res?.moodboard || res], // a list, or one board
+    record: moodboardChip,
+  });
+  return list.map((id) => byId.get(id) || bareChip(id));
 }
 
 function mediaRefs(p) {
@@ -905,7 +914,7 @@ function moodboardIds(settings) {
 }
 
 /**
- * Build the "submitted â€” widget is live" tool result for a UI host.
+ * Build the "submitted — widget is live" tool result for a UI host.
  * @param {object} p
  *   tool           MCP tool name (e.g. 'generate_image')
  *   kind           'image' | 'video' | 'audio' | '3d' | 'scenes'
@@ -928,9 +937,15 @@ async function outputCount(p) {
 }
 
 async function uiGenerating(p) {
-  // No ETAs anywhere â€” just a spinner until the poll flips to completed.
-  const chip = await modelChipFields(p.client, p.model, p.settings && p.settings.mode);
-  const settings = await decorateSettings(p.client, p.settings || {});
+  // No ETAs anywhere — just a spinner until the poll flips to completed.
+  // The lookups are independent: together they take as long as the slowest one.
+  const [chip, settings, count, visual_dnas, moodboards] = await Promise.all([
+    modelChipFields(p.client, p.model, p.settings && p.settings.mode),
+    decorateSettings(p.client, p.settings || {}),
+    outputCount(p),
+    resolveVisualDnas(p.client, p.settings && p.settings.visual_dna_ids),
+    resolveMoodboards(p.client, moodboardIds(p.settings)),
+  ]);
   const structured = {
     phase: 'generating',
     widget: 'generation',
@@ -945,14 +960,17 @@ async function uiGenerating(p) {
     ...chip,
     ...(p.voice ? { voice_name: p.voice.name, voice_thumbnail: p.voice.thumbnail } : {}),
     prompt: p.prompt,
-    count: await outputCount(p),
+    count,
     settings,
-    visual_dnas: await resolveVisualDnas(p.client, settings.visual_dna_ids),
-    moodboards: await resolveMoodboards(p.client, moodboardIds(settings)),
+    visual_dnas,
+    moodboards,
     // `reference_image` is retained for older widget builds. New widgets render
     // every browser-loadable image supplied to the generation.
     ...mediaRefs(p),
     ...linkFields(p.tool, p.gen),
+    // Hosts that show the card give the assistant this object, not the text below.
+    ...(p.failed_submissions && p.failed_submissions.length ? { failed_submissions: p.failed_submissions } : {}),
+    ...(p.warning ? { warning: p.warning } : {}),
   };
   // Batch mode (prompts[] fan-out): ONE widget tracks every id in the set.
   if (Array.isArray(p.generation_ids) && p.generation_ids.length > 1) {
@@ -972,12 +990,25 @@ async function uiGenerating(p) {
     ...(p.failed_submissions && p.failed_submissions.length
       ? { failed_submissions: p.failed_submissions } : {}),
     ...(p.warning ? { _warning: p.warning } : {}),
-    _widget_note: 'A live Kolbo widget is rendering this generation for the user (progress + final result + action buttons). Tell the user it is generating and the card above will update. CREDIT GUARD: END YOUR TURN now â€” do not keep Thinking, writing skills/files, or planning while the card spins (that burns coding credits). Do NOT poll in a loop. If you need the output URLs for a follow-up step, call get_generation_status ONCE with wait=true as the only next tool â€” it blocks until done. Tracking several generations? Pass ALL their ids in generation_ids in that one call.',
-    _paid_note: 'This generation is RUNNING and the user is paying for it. If you now realize the tool, model, or parameters were wrong, call cancel_generation with this generation_id FIRST, then start the replacement â€” never leave a wrong generation running alongside its retry (the user gets two cards and two charges).',
+    _widget_note: 'A live Kolbo widget is rendering this generation for the user (progress + final result + action buttons). Tell the user it is generating and the card above will update. CREDIT GUARD: END YOUR TURN now — do not keep Thinking, writing skills/files, or planning while the card spins (that burns coding credits). Do NOT poll in a loop. ' + noCardHint(structured.poll_tool) + ' If you need the output URLs for a follow-up step, call ' + structured.poll_tool + ' ONCE with wait=true as the only next tool — it blocks until done.' + (structured.poll_tool === 'get_generation_status' ? ' Tracking several generations? Pass ALL their ids in generation_ids in that one call.' : ''),
+    _paid_note: 'This generation is RUNNING and the user is paying for it. If you now realize the tool, model, or parameters were wrong, call cancel_generation with this generation_id FIRST, then start the replacement — never leave a wrong generation running alongside its retry (the user gets two cards and two charges).',
   }, null, 2);
   const inline = await completeInline(p, structured);
   if (inline) return inline;
   return uiResult(UI.generation, text, structured);
+}
+
+/**
+ * A set of which some failed. Without this the assistant may order the whole set again, and pay twice
+ * for the finished ones. kolbo-api's Kobi adds the same words for older versions and tests for "N of M failed".
+ */
+function partlyFailedHint(rows, refused = []) {
+  const stateOf = (g) => g.state || g.status;
+  const failed = rows.filter((g) => ['failed', 'cancelled'].includes(stateOf(g))).length + refused.length;
+  if (!failed) return undefined;
+  const running = rows.some((g) => !['completed', 'failed', 'cancelled'].includes(stateOf(g)));
+  return `${failed} of ${rows.length + refused.length} failed. The others are kept and paid: never submit those again. Only a failed one may be sent again.`
+    + (running ? ' One that is still processing is read later with get_generation_status.' : '');
 }
 
 // Images and audio finish inside one tool call (production, 2026-12: 96-100% within
@@ -1002,7 +1033,7 @@ async function completeInline(p, structured) {
   const settled = await Promise.all(ids.map((id) => pollOrTimedOut(p.client, id, opts).then(
     (r) => (r.timedOut ? null : { generation_id: id, state: 'completed', ...creditFields(r.result), result: r.result.result || {} }),
     (err) => {
-      if (err && err.name === 'GenerationFailedError') return { generation_id: id, state: 'failed', error: err.reason || 'Generation failed' };
+      if (err && err.name === 'GenerationFailedError') return { generation_id: id, state: err.state || 'failed', error: err.reason || 'Generation failed' };
       progress.untrackGeneration(id); // transient / auth: the live card takes over
       return null;
     })));
@@ -1029,12 +1060,14 @@ async function completeInline(p, structured) {
     card.error = batch ? `All ${ids.length} generations failed: ${settled[0].error}` : settled[0].error;
   }
   delete card.status_args; delete card.poll_tool;
+  const partly = ok.length ? partlyFailedHint(settled, p.failed_submissions || []) : undefined;
+  if (partly) card._hint = partly;
   const text = JSON.stringify({
     state: card.phase, generation_id: p.gen.generation_id, session_id: p.gen.session_id,
     ...(batch ? { batch: true, generations: settled } : ok.length ? { result: r, ...creditFields(ok[0]) } : { error: card.error }),
     ...(p.failed_submissions && p.failed_submissions.length ? { failed_submissions: p.failed_submissions } : {}),
     ...(p.warning ? { _warning: p.warning } : {}),
-    _hint: 'FINAL: the outcome is shown on the card. Do not poll.',
+    _hint: `FINAL: the outcome is shown on the card. Do not poll.${partly ? ` ${partly}` : ''}`,
   }, null, 2);
   return uiResult(UI.generation, text, card);
 }
@@ -1078,8 +1111,8 @@ function asyncGenerating(p) {
 /**
  * Wrap an already-completed generation result with the widget.
  *
- * Used by tools that stay blocking even on UI hosts (creative director), AND â€”
- * since structuredContent costs a text host nothing â€” by every generation tool
+ * Used by tools that stay blocking even on UI hosts (creative director), AND —
+ * since structuredContent costs a text host nothing — by every generation tool
  * on its normal blocking return. That second case is why model names, model
  * avatars and Visual DNA chips were missing in Kolbo Code: it does not advertise
  * MCP Apps, so `ui()` is false, `uiGenerating` never runs, and the host had to
@@ -1102,9 +1135,31 @@ function preferOwnedUrls(urls) {
   return ours.length ? ours : (list.length ? list : urls);
 }
 
+// Every remote app gets the submit card, also one that only shows text, and the server
+// cannot tell them apart at this point.
+const noCardHint = (statusTool) => `If this app does not show Kolbo cards, call ${statusTool} once with wait=true and give the user the link; if it is still processing, say so and check again when asked.`;
+
+// A clip some browsers cannot decode has an H.264 copy at the same index of the API's
+// playback_urls. Returns that list for the urls that were kept, or undefined when none has one.
+function playbackFor(kept, urls, copies) {
+  if (!Array.isArray(copies) || !Array.isArray(kept)) return undefined;
+  const list = kept.map((url) => copies[(urls || []).indexOf(url)] || null);
+  return list.some(Boolean) ? list : undefined;
+}
+
 async function uiCompleted(p, textPayload, extraContent) {
-  const chip = await modelChipFields(p.client, p.model, p.settings && p.settings.mode);
-  const settings = p.settings ? await decorateSettings(p.client, p.settings) : undefined;
+  const urls = preferOwnedUrls(p.urls);
+  const playback = playbackFor(urls, p.urls, p.playback_urls);
+  // A status answer names no count: say how many came back (3D urls are formats of one model).
+  const returned = p.count == null && p.kind !== '3d' && Array.isArray(urls) ? urls.length : 0;
+  const dnaIds = p.settings && p.settings.visual_dna_ids;
+  const [chip, settings, count, visual_dnas, moodboards] = await Promise.all([
+    modelChipFields(p.client, p.model, p.settings && p.settings.mode),
+    p.settings ? decorateSettings(p.client, p.settings) : undefined,
+    returned || outputCount(p),
+    Array.isArray(p.visual_dnas) ? p.visual_dnas : Array.isArray(dnaIds) ? resolveVisualDnas(p.client, dnaIds) : undefined,
+    resolveMoodboards(p.client, moodboardIds(p.settings)),
+  ]);
   const structured = {
     phase: 'completed',
     widget: 'generation',
@@ -1112,20 +1167,18 @@ async function uiCompleted(p, textPayload, extraContent) {
     tool: p.tool,
     ...chip,
     prompt: p.prompt,
-    count: await outputCount(p),
+    count,
     // Omitted entirely when the caller has none. A live generation card merges
     // an incoming status payload over its own state, so an empty-but-present
     // `settings` wiped the resolution / aspect / DNA chips off the finished
     // card. Every reader already does `sc.settings || {}`.
     ...(settings ? { settings } : {}),
-    ...(Array.isArray(p.visual_dnas)
-      ? { visual_dnas: p.visual_dnas }
-      : Array.isArray(settings?.visual_dna_ids)
-        ? { visual_dnas: await resolveVisualDnas(p.client, settings.visual_dna_ids) }
-        : {}),
-    moodboards: await resolveMoodboards(p.client, moodboardIds(settings)),
+    ...(visual_dnas ? { visual_dnas } : {}),
+    ...(moodboards.length ? { moodboards } : {}),
     ...mediaRefs(p),
-    urls: preferOwnedUrls(p.urls),
+    urls,
+    // Omitted when no clip has a copy: a live card merges this payload over its own.
+    ...(playback ? { playback_urls: playback } : {}),
     thumbnail_url: p.thumbnail_url,
     title: p.title,
     duration: p.duration,
@@ -1134,13 +1187,14 @@ async function uiCompleted(p, textPayload, extraContent) {
     ...(Array.isArray(p.tracks) && p.tracks.length ? { tracks: p.tracks } : {}),
     scenes: p.scenes,
     // Independent per-item results (get_generation_status checking several ids
-    // at once) â€” each one carries its OWN state/media, unlike `scenes`/`urls`
+    // at once) — each one carries its OWN state/media, unlike `scenes`/`urls`
     // above which assume everything finished together. Only set when the
     // caller actually has this shape; every existing caller is unaffected.
     ...(Array.isArray(p.items) ? { items: p.items } : {}),
+    ...(p.failed_submissions && p.failed_submissions.length ? { failed_submissions: p.failed_submissions } : {}),
     // Transcription payload. get_generation_status is the ONLY way the live
     // transcript widget learns its result, and it reads text/srt_url/txt_url off
-    // this object â€” but uiCompleted is shaped for the generation card and
+    // this object — but uiCompleted is shaped for the generation card and
     // dropped every one, so a finished transcription rendered "(empty
     // transcript)" with no SRT/TXT buttons while the text sat in the status
     // response. structuredContent SHADOWS the text block on widget hosts, so
@@ -1152,7 +1206,7 @@ async function uiCompleted(p, textPayload, extraContent) {
     ...(p.audio_url ? { audio_url: p.audio_url } : {}),
     // The voice, by name and portrait. uiGenerating has carried this since the
     // chips were introduced; uiCompleted never did, so it silently dropped a
-    // resolved voice its caller had already looked up â€” every FINISHED speech
+    // resolved voice its caller had already looked up — every FINISHED speech
     // card fell back to `settings.voice`, printing a raw ElevenLabs id where the
     // name belongs and rendering the generic note placeholder instead of the
     // voice's face. Exactly the "never show a raw id on a card" rule, broken on
@@ -1163,14 +1217,17 @@ async function uiCompleted(p, textPayload, extraContent) {
     // the card prefers them over the submitted `settings`.
     ...(p.speech ? { speech: p.speech } : {}),
     // The RAW generation state, when the caller has one. `phase` above is
-    // hardcoded 'completed' â€” it means "this tool call finished", not "the
-    // generation finished" â€” so a status check on a still-running job looked
+    // hardcoded 'completed' — it means "this tool call finished", not "the
+    // generation finished" — so a status check on a still-running job looked
     // done to every reader. A live generation card polls get_generation_status
     // from its own iframe and reads `state` FIRST; without it, a processing job
     // resolved as completed-with-no-media and painted a red failure card.
     ...(p.state ? { state: p.state } : {}),
     ...(p.hint ? { _hint: p.hint } : {}),
     ...(p.failed_submissions && p.failed_submissions.length ? { failed_submissions: p.failed_submissions } : {}),
+    ...(p.error ? { error: p.error } : {}),
+    ...(p.http_status ? { http_status: p.http_status } : {}),
+    ...(p.generation_id ? { generation_id: p.generation_id } : {}),
     credits_used: p.credits_used,
     ...linkFields(p.tool, p.gen),
   };
@@ -1181,12 +1238,12 @@ async function uiCompleted(p, textPayload, extraContent) {
   return out;
 }
 
-// â”€â”€â”€ Text-payload budget â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ─── Text-payload budget ─────────────────────────────────────────────────────
 //
 // Whatever a tool returns as TEXT is what the model actually reads, and hosts
 // reject or spill-to-disk anything much past this. A list tool that dumps every
 // field of every row blows it instantly: list_presets measured 632,919 chars,
-// get_stock_categories 257,817, list_voices 190,286 â€” all pretty-printed with
+// get_stock_categories 257,817, list_voices 190,286 — all pretty-printed with
 // `JSON.stringify(x, null, 2)` and no cap. The widget path already slims rows to
 // id/title/thumbnail; the text path has to do the same or the tool is unusable
 // on exactly the text hosts (Claude Code, Cursor, Codex) that depend on it.
@@ -1219,7 +1276,7 @@ function compactList(items, { fields, cap = 50, total, extra, note, maxChars = M
     if (!row || typeof row !== 'object') return row;
     const out = {};
     for (const f of fields || Object.keys(row)) {
-      // Drop empties â€” a row of nulls costs tokens and tells the model nothing.
+      // Drop empties — a row of nulls costs tokens and tells the model nothing.
       if (row[f] !== undefined && row[f] !== null && row[f] !== '') out[f] = row[f];
     }
     return out;
@@ -1256,7 +1313,7 @@ function compactList(items, { fields, cap = 50, total, extra, note, maxChars = M
 
 // Every link out of the out-of-credits card carries the same tags so MCP
 // purchases are attributable. kolbo-map's /pricing reads only `category`
-// (month | annual | one_time) â€” no per-pack preselect exists, so the pack link
+// (month | annual | one_time) — no per-pack preselect exists, so the pack link
 // lands on the credit-pack tab.
 function upgradeCardUrl(path, content, query = {}) {
   const url = new URL(path, APP_BASE_URL);
@@ -1275,14 +1332,13 @@ function upgradeCardUrl(path, content, query = {}) {
   return url.toString();
 }
 
-// Smallest pack that covers the shortfall; the largest when none does; the
-// smallest when the shortfall is unknown.
+// The smallest pack that covers the shortfall. None when the shortfall is unknown or no
+// pack is big enough: a pack called the quickest fix must not leave the user short again.
 function packForShortfall(packs, shortfall) {
-  const sized = (packs || [])
-    .filter((p) => p && Number.isFinite(p.credits) && p.price != null)
-    .sort((a, b) => a.credits - b.credits);
-  if (!sized.length) return null;
-  return sized.find((p) => !(shortfall > 0) || p.credits >= shortfall) || sized[sized.length - 1];
+  if (!(shortfall > 0)) return null;
+  return (packs || [])
+    .filter((p) => p && p.credits >= shortfall && p.price != null)
+    .sort((a, b) => a.credits - b.credits)[0] || null;
 }
 
 /**
@@ -1290,9 +1346,10 @@ function packForShortfall(packs, shortfall) {
  * codes count too (SYNCI_INSUFFICIENT_CREDITS, STOCK_MUSIC_INSUFFICIENT_CREDITS).
  *
  * Without this the user just sees the raw API sentence and has to go find the
- * pricing page themselves. The card states the shortfall, leads with the
- * credit pack that covers it, shows live promo-adjusted plans below, and links
- * to app.kolbo.ai/pricing with MCP attribution tags.
+ * pricing page themselves. The card states the shortfall when the API gave the
+ * real price, leads with the credit pack that covers it, shows live
+ * promo-adjusted plans and packs, and links to app.kolbo.ai/pricing with MCP
+ * attribution tags.
  *
  * Returns null for any other error so callers can rethrow untouched. The plan
  * fetch is best-effort: if it fails we still return a card carrying the
@@ -1301,24 +1358,30 @@ function packForShortfall(packs, shortfall) {
  */
 async function insufficientCreditsResult(client, err, options = {}) {
   if (!/(^|_)INSUFFICIENT_CREDITS$/.test(err?.code || '')) return null;
+  // The card works out what is missing from `required`, so it must be the real price. kolbo-api's
+  // first gate only knows the least ANY job of the kind needs ("minimum required: 10"), and
+  // transcription asks for one minute: "6 more credits" for a 400-credit video is false.
+  const isMinimum = err.data?.required_is_minimum ?? /minimum required|speech-to-text processing/i.test(err.message);
+  const required = isMinimum ? undefined : err.data?.required;
   if (options.commerce === false) {
-    // ChatGPT profile: no plans, no prices, no pricing link â€” OpenAI's
+    // ChatGPT profile: no plans, no prices, no pricing link — OpenAI's
     // directory treats those as disallowed digital-goods commerce. The card
     // states the refusal; where to add credits is the user's own business.
     const balance = err.data?.balance;
     const structured = {
       widget: 'generation',
       phase: 'failed',
+      code: 'INSUFFICIENT_CREDITS', // the card must not offer Try Again for this one
       error: 'This needs more Kolbo credits than the account has left. Nothing was generated or charged.',
       balance,
-      required: err.data?.required,
+      required,
       _hint: 'The generation did NOT run and nothing was charged. Tell the user their Kolbo account is out of credits for this request. Do not quote prices, do not link to pricing or checkout, and do not offer to purchase anything.',
     };
     const text = JSON.stringify({
       error: structured.error,
       code: 'INSUFFICIENT_CREDITS',
       balance,
-      required: structured.required,
+      required,
       _hint: structured._hint,
     }, null, 2);
     return uiResult(UI.generation, text, structured);
@@ -1328,11 +1391,10 @@ async function insufficientCreditsResult(client, err, options = {}) {
   try {
     data = await client.get('/v1/account/plans', { retry429: false });
   } catch {
-    // Offline / rate-limited â€” fall through to the minimal card.
+    // Offline / rate-limited — fall through to the minimal card.
   }
 
   const balance = err.data?.balance ?? data?.credits?.total;
-  const required = err.data?.required;
   const shortfall = (Number.isFinite(balance) && Number.isFinite(required))
     ? Math.max(0, required - balance) : undefined;
   const credit_packs = data?.credit_packs || [];
@@ -1349,9 +1411,7 @@ async function insufficientCreditsResult(client, err, options = {}) {
     // plans 17.5%. Plans stay below as the alternative.
     recommended_pack: pack ? {
       ...pack,
-      // Only when the shortfall is known (and `required` is the API's lower
-      // bound, so this is a floor, not a promise).
-      covers_shortfall: shortfall > 0 && pack.credits >= shortfall,
+      covers_shortfall: true,
       url: pack_url,
     } : null,
     plans: data?.plans || [],
@@ -1364,12 +1424,17 @@ async function insufficientCreditsResult(client, err, options = {}) {
   };
 
   // structuredContent shadows the text on widget hosts, so the refusal reason
-  // has to be inside the object too â€” an agent that only reads structured
+  // has to be inside the object too — an agent that only reads structured
   // content must still understand that nothing was generated.
   structured.error = err.message;
-  structured._hint = 'The generation did NOT run and nothing was charged. An upgrade card is shown to the user. Tell them they are out of credits and point at the card; '
-    + (pack ? 'the quickest fix is the one-time credit pack it leads with (recommended_pack), with plans as the alternative; ' : '')
-    + 'do not retry the generation, and do not attempt to purchase anything for them.';
+  structured._hint = 'The generation did NOT run and nothing was charged. Tell the user they are out of credits and point at the upgrade card. '
+    + (credit_packs.length || structured.plans.length
+      ? 'If this app does not show Kolbo cards, say the credit packs and plans with their prices in words (credit_packs, plans) and give pack_url for packs or pricing_url for plans. '
+      : 'If this app does not show Kolbo cards, give them pricing_url; the prices are not available here right now. ')
+    + (pack ? 'The quickest fix is the one-time credit pack in recommended_pack, with plans as the alternative. '
+      : shortfall > 0 ? 'No single credit pack covers what is missing, so mention a plan or several packs. '
+        : 'A one-time credit pack or a plan adds credits, but how many this generation needs is not known, so never say that a certain pack is enough. ')
+    + 'Do not retry the generation, and do not attempt to purchase anything for them.';
 
   const text = JSON.stringify({
     error: err.message,
@@ -1383,6 +1448,9 @@ async function insufficientCreditsResult(client, err, options = {}) {
       currency: pack.currency,
       url: pack_url,
     },
+    credit_packs,
+    plans: structured.plans,
+    pack_url,
     pricing_url: structured.pricing_url,
     _hint: structured._hint,
   }, null, 2);
@@ -1391,6 +1459,7 @@ async function insufficientCreditsResult(client, err, options = {}) {
 }
 
 module.exports = {
+  partlyFailedHint,
   MAX_FILE_BYTES,
   MAX_TEXT_CHARS,
   compactList,
@@ -1420,6 +1489,8 @@ module.exports = {
   uiGenerating,
   asyncGenerating,
   uiCompleted,
+  playbackFor,
+  noCardHint,
   insufficientCreditsResult,
   appsEnabled,
 };

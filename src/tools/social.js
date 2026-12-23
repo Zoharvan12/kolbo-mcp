@@ -7,6 +7,7 @@
  * Their safety hints live in src/toolAnnotations.js with every other tool (the ANN values below match it).
  */
 const { z } = require('zod');
+const { REMOTE_WAIT_MS } = require('../polling');
 
 const id = z.string().regex(/^[a-f0-9]{24}$/i);
 const result = value => ({ content: [{ type: 'text', text: JSON.stringify(value) }] });
@@ -25,6 +26,45 @@ const commentsPath = ({ post_id, account_id, platform_post_id }) => {
   if (account_id && platform_post_id) return `/v1/social/accounts/${account_id}/posts/${encodeURIComponent(platform_post_id)}/comments`;
   throw new Error('Pass post_id, or account_id with platform_post_id.');
 };
+// The API posts at once when scheduled_at has passed (a public post nobody can take back on Instagram or
+// TikTok), so a time that is clearly over is refused here. It reads a time without an offset as UTC: same here.
+const PAST_GRACE_MS = 5 * 60000;
+const postTime = (v) => new Date(/^\d{4}-\d\d-\d\d[T ][\d:.]+$/.test(v) ? `${v}Z` : v).getTime();
+const refusePast = (times) => {
+  const past = times.find((v) => typeof v === 'string' && postTime(v) < Date.now() - PAST_GRACE_MS);
+  return past && {
+    content: [{ type: 'text', text: `scheduled_at ${past} has already passed (it is ${new Date().toISOString()} now), so nothing was posted. To post now, leave scheduled_at out. To post later, pass a future time with its timezone offset, e.g. ...T18:00:00+02:00; a time without an offset is read as UTC.` }],
+    isError: true,
+  };
+};
+const WHEN = 'ISO 8601 with the timezone offset, e.g. 2027-01-15T18:00:00+02:00. The offset is required: a time without one is read as UTC and goes out hours off. A time that has just passed posts at once; one more than 5 minutes in the past is refused';
+// Sending a video uploads it to the platform inside the request, which can outlast the 60 s many hosts give a
+// tool. Answer before that, and never with the client's generic timeout text: an agent that posts again puts
+// the same video on the account twice. The API keeps sending, and its post row exists before the upload starts.
+const SEND = { timeoutMs: REMOTE_WAIT_MS };
+/** Sent, but no answer: a dropped connection, a gateway page, a time-out. It may be public already. */
+const lostAnswer = (err) => err?.mayHaveStarted || err?.code === 'REQUEST_TIMEOUT';
+async function send(post) {
+  try {
+    return result(await post());
+  } catch (err) {
+    if (!lostAnswer(err)) throw err;
+    const from = new Date(Date.now() - 3600000).toISOString();
+    return result({
+      pending: true, status: 'submitting',
+      message: `Kolbo is still sending this to the platform; it is not confirmed yet. Do not call this tool again: that would post it twice. In a minute call list_social_posts with from "${from}" to see the post and its status. If the post is not in that list, it was not created and may be sent again.`,
+    });
+  }
+}
+/** A reply or message: the client's own advice is about generations, which never list it. */
+async function sendMessage(sent, look) {
+  try {
+    return result(await sent);
+  } catch (err) {
+    if (lostAnswer(err)) err.message = `No answer arrived, so it may already have been sent. Check ${look} before sending it again.`;
+    throw err;
+  }
+}
 const PLATFORMS = ['instagram', 'facebook', 'threads', 'tiktok', 'youtube', 'linkedin', 'x', 'bluesky', 'pinterest'];
 // A recurring post: every run is its own post; the next one is queued when a run goes out or is skipped.
 const repeat = z.object({
@@ -142,7 +182,7 @@ function registerSocialTools(server, client, options = {}) {
     async ({ account_id }) => result(await client.delete(`/v1/social/accounts/${account_id}`)));
 
   tool('get_social_capabilities', ANN.read,
-    'Social Planner (beta): formats (media count and types) and settings each platform accepts, e.g. Instagram reel/image/carousel/story with trial reels, collaborators, cover; TikTok privacy and interaction switches; YouTube title, privacy, made_for_kids, publish_at. Read before publish_social_post.',
+    'Social Planner (beta): formats (media count and types) and settings each platform accepts, e.g. Instagram reel/image/carousel/story with trial reels, collaborators, cover; TikTok privacy and interaction switches; YouTube title, privacy, made_for_kids, publish_at. A YouTube upload stays PRIVATE unless settings.privacy is public or unlisted. Read before publish_social_post.',
     { platform: z.enum(PLATFORMS).optional() },
     async ({ platform }) => {
       const r = await client.get('/v1/social/capabilities');
@@ -172,7 +212,7 @@ function registerSocialTools(server, client, options = {}) {
     async (args) => result(await client.post('/v1/social/caption-ideas', args)));
 
   tool('publish_social_post', ANN.write,
-    'Social Planner (beta): publish now, or schedule with scheduled_at, ONE post to ONE connected account. Cross-posting = one call per account. media_ids are Kolbo media library ids (list_media), or the upload_id of a social-publish large upload (files over 500 MB, up to 5 GB: create_upload_ticket / upload_media with purpose social-publish). A large file is sent from the Kolbo queue in the background: the post comes back "queued" and moves on within a minute. This posts publicly on the user\'s real account: get the user\'s explicit approval of the account, media, caption and time first, never post on your own initiative. status "processing" means the platform is still preparing it: check get_social_post. "unconfirmed" means the outcome is unknown: do NOT retry, ask the user to check the account. TikTok needs settings.privacy_level from get_tiktok_creator_info. YouTube needs title.',
+    'Social Planner (beta): publish now, or schedule with scheduled_at, ONE post to ONE connected account. Cross-posting = one call per account. media_ids are Kolbo media library ids (list_media), or the upload_id of a social-publish large upload (files over 500 MB, up to 5 GB: create_upload_ticket / upload_media with purpose social-publish). A large file is sent from the Kolbo queue in the background: the post comes back "queued" and moves on within a minute. This posts publicly on the user\'s real account: get the user\'s explicit approval of the account, media, caption and time first, never post on your own initiative. status "processing" means the platform is still preparing it: check get_social_post. "unconfirmed" means the outcome is unknown: do NOT retry, ask the user to check the account. If this call times out or answers pending, look in list_social_posts before calling it again: the post may already be going out. Posting to X spends Kolbo credits (more when the text has a link); the other platforms are free: tell the user before you post there. TikTok needs settings.privacy_level from get_tiktok_creator_info. YouTube needs title, and the upload stays PRIVATE unless settings.privacy is public or unlisted: ask the user which one first, and never call a private video live (its status still says published). settings.publish_at is the other way: YouTube makes it public at that time.',
     {
       account_id: id,
       format: z.string().min(1).max(40).describe('From get_social_capabilities, e.g. reel, image, carousel, story, video, short, text, document'),
@@ -180,13 +220,13 @@ function registerSocialTools(server, client, options = {}) {
       caption: z.string().max(5000).optional(),
       title: z.string().max(200).optional().describe('YouTube title, TikTok photo title, LinkedIn document/article title'),
       settings: z.record(z.any()).optional().describe('Platform options from get_social_capabilities, e.g. {"trial":"SS_PERFORMANCE"} for an Instagram trial reel, {"privacy_level":"PUBLIC_TO_EVERYONE"} for TikTok'),
-      scheduled_at: z.string().optional().describe('ISO 8601 with timezone offset, up to 180 days ahead, or "next_slot" for the account\'s next free queue slot (set_social_queue). Omit to post now'),
+      scheduled_at: z.string().optional().describe(`${WHEN}. Up to 180 days ahead, or "next_slot" for the account's next free queue slot (set_social_queue). Omit to post now`),
       repeat,
     },
-    async (args) => result(await client.post('/v1/social/posts', args)));
+    async (args) => refusePast([args.scheduled_at]) || send(() => client.post('/v1/social/posts', args, SEND)));
 
   tool('cross_post_social', ANN.write,
-    'Social Planner (beta): the same content to several accounts in ONE call (up to 20), e.g. a Reel to Instagram + TikTok + YouTube Short + Threads. Top-level fields are defaults; each target can override format, caption, title, settings, media_ids or scheduled_at (platforms name formats differently: Instagram "reel", TikTok "video", YouTube "short"). Every account succeeds or fails on its own; results come back per account with a shared group_id. Needs the user\'s explicit approval first, like publish_social_post.',
+    'Social Planner (beta): the same content to several accounts in ONE call (up to 20), e.g. a Reel to Instagram + TikTok + YouTube Short + Threads. Top-level fields are defaults; each target can override format, caption, title, settings, media_ids or scheduled_at (platforms name formats differently: Instagram "reel", TikTok "video", YouTube "short"). Every account succeeds or fails on its own; results come back per account with a shared group_id. If this call times out or answers pending, look in list_social_posts before calling it again: the posts may already be going out. Posting to X spends Kolbo credits (more when the text has a link); the other platforms are free: tell the user before you post there. A YouTube upload stays PRIVATE unless settings.privacy is public or unlisted: ask the user which one first. Needs the user\'s explicit approval first, like publish_social_post.',
     {
       targets: z.array(z.object({
         account_id: id,
@@ -195,45 +235,45 @@ function registerSocialTools(server, client, options = {}) {
         title: z.string().max(200).optional(),
         settings: z.record(z.any()).optional(),
         media_ids: z.array(id).max(35).optional(),
-        scheduled_at: z.string().optional(),
+        scheduled_at: z.string().optional().describe(`This account only, instead of the shared time. ${WHEN}`),
       })).min(1).max(20),
       format: z.string().max(40).optional(),
       media_ids: z.array(id).max(35).optional(),
       caption: z.string().max(5000).optional(),
       title: z.string().max(200).optional(),
       settings: z.record(z.any()).optional().describe('Shared settings, merged under each target\'s own (e.g. first_comment)'),
-      scheduled_at: z.string().optional().describe('ISO 8601, or "next_slot" per account; omit to post now'),
+      scheduled_at: z.string().optional().describe(`${WHEN}. Or "next_slot" per account; omit to post now`),
       repeat: repeat.describe('Repeat on every account; one stop_social_post_repeat on any of the posts stops them all'),
     },
-    async (args) => result(await client.post('/v1/social/posts/batch', args)));
+    async (args) => refusePast(args.targets.map((t) => t.scheduled_at ?? args.scheduled_at)) || send(() => client.post('/v1/social/posts/batch', args, SEND)));
 
   tool('retry_social_post', ANN.write,
-    'Social Planner (beta): send a FAILED post again as a new post (the failed one stays as history). An "unconfirmed" post may already be live: retry it only after the user checked the account, with confirm_not_live=true.',
+    'Social Planner (beta): send a FAILED post again as a new post (the failed one stays as history). An "unconfirmed" post may already be live: retry it only after the user checked the account, with confirm_not_live=true. A retry on X spends Kolbo credits like any X post: tell the user first.',
     { post_id: id, confirm_not_live: z.boolean().optional() },
-    async ({ post_id, confirm_not_live }) => result(await client.post(`/v1/social/posts/${post_id}/retry`, { confirm_not_live })));
+    async ({ post_id, confirm_not_live }) => send(() => client.post(`/v1/social/posts/${post_id}/retry`, { confirm_not_live }, SEND)));
 
   tool('delete_published_social_post', ANN.destroy,
-    'Social Planner (beta): delete a PUBLISHED post from the platform itself (YouTube, Facebook, Threads, LinkedIn). Instagram and TikTok do not allow it through their API. Irreversible: only when the user explicitly asks.',
+    'Social Planner (beta): delete a PUBLISHED post from the platform itself (Facebook, Threads, LinkedIn, X, Bluesky, Pinterest). Instagram, TikTok and YouTube do not allow it from Kolbo: the user deletes those in the platform\'s own app. Irreversible: only when the user explicitly asks.',
     { post_id: id },
     async ({ post_id }) => result(await client.delete(`/v1/social/posts/${post_id}/published`)));
 
   tool('list_social_account_posts', ANN.readRemote,
-    "Social Planner (beta): an account's latest posts straight from the platform, including posts made outside Kolbo (Instagram, Facebook, Threads, LinkedIn). Use platform_post_id to bind an automation to one (trigger.post_ids) or to read and answer its comments.",
-    { account_id: id, limit: z.number().int().min(1).max(50).optional() },
-    async ({ account_id, limit }) => result(await client.get(`/v1/social/accounts/${account_id}/recent-posts` + qs({ limit }))));
+    "Social Planner (beta): an account's latest posts straight from the platform, including posts made outside Kolbo (Instagram, Facebook, Threads, LinkedIn). Use platform_post_id to bind an automation to one (trigger.post_ids) or to read and answer its comments. Pass next as after for older posts.",
+    { account_id: id, limit: z.number().int().min(1).max(50).optional(), after: z.string().max(1000).optional().describe('next from the previous page') },
+    async ({ account_id, limit, after }) => result(await client.get(`/v1/social/accounts/${account_id}/recent-posts` + qs({ limit, after }))));
 
   tool('list_social_comments', ANN.readRemote,
-    'Social Planner (beta): comments and replies on a published post (Instagram, Facebook, Threads, YouTube, LinkedIn), newest first, with parent_id for replies and hidden state. Pass next as after for more. TikTok does not expose comments.',
+    'Social Planner (beta): comments and replies on a published post (Instagram, Facebook, Threads, LinkedIn), newest first, with parent_id for replies and hidden state. Pass next as after for more. Comments on TikTok, YouTube and the other platforms cannot be read here.',
     { ...commentTarget, after: z.string().max(500).optional() },
     async ({ after, ...target }) => result(await client.get(commentsPath(target) + qs({ after }))));
 
   tool('reply_social_comment', ANN.write,
     'Social Planner (beta): reply to a comment (reply_to = comment id) or add a new top-level comment on the post (omit reply_to). Posts publicly as the account: show the user the exact text and get approval first.',
     { ...commentTarget, text: z.string().min(1).max(2200), reply_to: z.string().max(300).optional() },
-    async ({ post_id, account_id, platform_post_id, ...body }) => result(await client.post(commentsPath({ post_id, account_id, platform_post_id }), body)));
+    async ({ post_id, account_id, platform_post_id, ...body }) => sendMessage(client.post(commentsPath({ post_id, account_id, platform_post_id }), body), 'list_social_comments'));
 
   tool('moderate_social_comment', ANN.destroy,
-    'Social Planner (beta): hide, unhide or delete a comment on the account\'s post. Instagram/Facebook/Threads/YouTube can hide; LinkedIn only delete; Threads and YouTube delete only the account\'s own comments (YouTube removes others from view instead). Only on the user\'s request.',
+    'Social Planner (beta): hide, unhide or delete a comment on the account\'s post. Instagram, Facebook and Threads can hide; LinkedIn only delete; Threads deletes only the account\'s own comments. Not available on the other platforms. Only on the user\'s request.',
     { ...commentTarget, comment_id: z.string().min(1).max(300), action: z.enum(['hide', 'unhide', 'delete']) },
     async ({ post_id, account_id, platform_post_id, ...body }) => result(await client.post(commentsPath({ post_id, account_id, platform_post_id }) + '/moderate', body)));
 
@@ -275,7 +315,7 @@ function registerSocialTools(server, client, options = {}) {
   tool('send_social_message', ANN.write,
     "Social Planner (beta): send a direct message on Instagram or Facebook Messenger. recipient_id = a participant id from list_social_conversations, allowed only within 24 h of that person's last message (otherwise it fails with WINDOW_CLOSED: the platform does not allow it, so the person has to write again first), OR comment_id = a private reply to that comment's author (one per comment, within 7 days of the comment). Sends as the account: show the user the exact text and get approval first.",
     { account_id: id, text: z.string().min(1).max(1000), recipient_id: z.string().max(300).optional(), comment_id: z.string().max(300).optional() },
-    async ({ account_id, ...body }) => result(await client.post(`/v1/social/accounts/${account_id}/messages`, body)));
+    async ({ account_id, ...body }) => sendMessage(client.post(`/v1/social/accounts/${account_id}/messages`, body), 'get_social_conversation'));
 
   tool('list_social_reviews', ANN.readRemote,
     'Social Planner (beta): ratings and recommendations people left on a connected Facebook Page, newest first (read-only: they cannot be answered here). Pass next as after for more. Answers 403 AWAITING_PLATFORM_APPROVAL until Facebook approves this permission for Kolbo; engage.reviews in list_social_accounts shows the state.',
@@ -375,7 +415,7 @@ function registerSocialTools(server, client, options = {}) {
         const preview = await client.post('/v1/social/broadcasts/preview', { account_id: body.account_id, tags: body.tags, tag_match: body.tag_match });
         return result({ ...preview, note: 'Nothing was sent. Show these numbers to the user and call again with confirm: true after they agree.' });
       }
-      return result(await client.post('/v1/social/broadcasts', body));
+      return sendMessage(client.post('/v1/social/broadcasts', body), 'get_social_broadcast with this account_id');
     });
 
   tool('get_social_broadcast', ANN.read,
@@ -412,9 +452,17 @@ function registerSocialTools(server, client, options = {}) {
     });
 
   tool('list_social_posts', ANN.read,
-    'Social Planner (beta): the calendar. Posts (queued, processing, published, failed, ...) whose scheduled or created time falls in [from, to). Up to 500, newest first.',
-    { from: z.string().optional().describe('ISO date'), to: z.string().optional().describe('ISO date') },
-    async (args) => result(await client.get('/v1/social/posts' + qs(args))));
+    'Social Planner (beta): the calendar. Posts (queued, processing, published, failed, ...) whose scheduled or created time falls in [from, to). Without from, to or limit it returns up to 500 full posts, too much for one answer: pass a date range, or limit for the newest ones.',
+    {
+      from: z.string().optional().describe('ISO date'), to: z.string().optional().describe('ISO date'),
+      limit: z.number().int().min(1).max(500).optional().describe('Only the newest N by scheduled time, or created time for posts sent at once. Posts scheduled for later count as newest: add to = now to leave them out. has_more: true means older ones were cut off.'),
+    },
+    async ({ limit, ...args }) => {
+      const r = await client.get('/v1/social/posts' + qs(args));
+      if (!limit || !Array.isArray(r?.posts) || r.posts.length <= limit) return result(r);
+      const when = (p) => Date.parse(p.scheduled_at || p.created_at) || 0;
+      return result({ ...r, posts: [...r.posts].sort((a, b) => when(b) - when(a)).slice(0, limit), has_more: true });
+    });
 
   tool('get_social_post', ANN.readRemote,
     'Social Planner (beta): one post with its live status, permalink and error. Checking a processing post moves it forward.',
@@ -425,7 +473,7 @@ function registerSocialTools(server, client, options = {}) {
     'Social Planner (beta): change a QUEUED (scheduled, not yet sent) post: move scheduled_at, edit caption, title or settings. A post that is sending or done cannot change.',
     {
       post_id: id,
-      scheduled_at: z.string().optional().describe('ISO 8601; a past time sends it within a minute'),
+      scheduled_at: z.string().optional().describe('ISO 8601 with the timezone offset (a time without one is read as UTC); a past time sends it within a minute'),
       caption: z.string().max(5000).optional(),
       title: z.string().max(200).optional(),
       settings: z.record(z.any()).optional(),
@@ -438,7 +486,7 @@ function registerSocialTools(server, client, options = {}) {
     async ({ post_id }) => result(await client.post(`/v1/social/posts/${post_id}/stop-repeat`, {})));
 
   tool('cancel_social_post', ANN.destroy,
-    'Social Planner (beta): cancel a QUEUED post so it is never sent. Cannot remove a post that is already published.',
+    'Social Planner (beta): cancel a QUEUED post so it is never sent. On a repeating post (repeat is not null) this skips only this run and the next one is queued: to end the series use stop_social_post_repeat. Cannot remove a post that is already published.',
     { post_id: id },
     async ({ post_id }) => result(await client.delete(`/v1/social/posts/${post_id}`)));
 

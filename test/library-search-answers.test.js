@@ -16,14 +16,14 @@ const card = { apps: true };
 test('licensed music says what this account pays, per track and in total', async () => {
   const answer = {
     cleanAccess: false, cleanTrackCredits: 40, total: 2,
-    tracks: [{ id: 'a', title: 'New', cleanTrackCredits: 40 }, { id: 'b', title: 'Mine', cleanTrackOwned: true, cleanTrackCredits: 0 }],
+    tracks: [{ id: 'a', title: 'New', cleanAccess: false, cleanTrackCredits: 40 }, { id: 'b', title: 'Mine', cleanTrackOwned: true, cleanTrackCredits: 0 }],
   };
   for (const name of ['synci_search', 'synci_browse']) {
     const text = (await tool(registerMusicLibraryTools, name, answer)({})).content[0].text;
-    assert.match(text, /This account pays 40 credits per track, once per track/);
+    assert.match(text, /This account pays 40 credits per track \(cleanTrackCredits: 40\), once per track/);
     assert.match(text, /agreement BEFORE/);
     assert.match(text, /\[a\] New\n.*40 credits/);
-    assert.match(text, /\[b\] Mine\n.*already bought, free/);
+    assert.match(text, /\[b\] Mine\n.*already bought/);
   }
   const shown = (await tool(registerMusicLibraryTools, 'synci_search', answer, card)({})).structuredContent;
   assert.match(shown.note, /pays 40 credits/);

@@ -19,18 +19,39 @@
 #   scan-c2.sh                # scan tracked source (git ls-files)
 #   scan-c2.sh FILE [FILE...] # scan the given files (the hook passes staged blobs)
 #
-# Exit 0 = clean, 1 = something matched. Deliberately variant-agnostic: it matches on
-# STRUCTURE and IOCs, not on one payload, because every cleanup so far has been followed
-# by a new variant that the previous signature missed.
+# Exit 0 = clean, 1 = something matched, or something could not be checked. Deliberately
+# variant-agnostic: it matches on STRUCTURE and IOCs, not on one payload, because every
+# cleanup so far has been followed by a new variant that the previous signature missed.
 
 set +e   # every exit code is handled explicitly; `bash -e` would abort on a false test
 FAIL=0
 
+# NOTHING IS SKIPPED IN SILENCE. A name with a space used to be cut into two names, a Hebrew
+# name came from git in quotes and escapes, and neither was a file, so the loops below passed
+# over both and the scan said "clean". Hence: names are split at line ends only and never
+# expanded, git gives them as they are (-z), and a name that is no readable file is a failure.
+IFS=$'\n'
+set -f
+# One name per line. A line end inside a name becomes "?", so that file is reported as
+# unreadable. A name that starts with "-" would be read by grep as an option.
+names() { tr '\n\0' '?\n' | tr -d '\r' | sed 's|^-|./-|'; }
+# In some other locales grep -P refuses to run at all.
+export LC_ALL=C.UTF-8
+# What the tools below complain about: a check that did not run is not a clean result.
+ERRORS=$(mktemp) || { echo "scan-c2: no temporary file, nothing was checked"; exit 1; }
+trap 'rm -f "$ERRORS"' EXIT
+
 if [ "$#" -gt 0 ]; then
-  FILES=$(printf '%s\n' "$@")
+  ASSETS=$(printf '%s\0' "$@" | names)
+  FILES=$ASSETS
 else
-  FILES=$(git ls-files '*.js' '*.mjs' '*.cjs' '*.ts' \
-    | grep -vE '(^|/)(node_modules|dist|build)/|\.min\.(js|ts)$|\.map$')
+  ASSETS=$(git ls-files -z | names)
+  FILES=$(printf '%s\n' "$ASSETS" | grep -E '\.(js|mjs|cjs|ts)$' \
+    | grep -vE '(^|/)(node_modules|dist|build)/|\.min\.(js|ts)$')
+fi
+if [ -z "$ASSETS" ]; then
+  echo "scan-c2: no list of files (is this a git checkout?), nothing was checked"
+  exit 1
 fi
 
 # NO EARLY EXIT ON AN EMPTY SOURCE LIST.
@@ -53,10 +74,14 @@ report() {
   FAIL=1
 }
 
+for f in $ASSETS; do
+  [ -f "$f" ] && [ -r "$f" ] || report "$f" "could not be read, so it was not checked"
+done
+
 # Batched on purpose: one grep over the whole list, not one grep per file. The per-file
 # loop this replaced took over five minutes on a dev checkout (a process spawn per file,
 # three times over) — slow enough that someone would be tempted to skip it.
-scan_list() { printf '%s\n' "$FILES" | tr -d '\r' | xargs -d '\n' -r "$@" 2>/dev/null; }
+scan_list() { printf '%s\n' "$FILES" | xargs -d '\n' -r "$@" 2>>"$ERRORS"; }
 
 # 1. Injection padding: a long run of spaces followed by code, ANYWHERE in the line.
 #    Every variant to date hides the payload behind padding after a real statement
@@ -103,7 +128,7 @@ done
 #    to defeat plain grep; legitimate source never does this at volume in one file. Narrow
 #    with a fixed-string pass first, then count only the handful that contain any at all.
 for f in $(scan_list grep -lF '\u00'); do
-  n=$(grep -oP '\\u00[0-9a-fA-F]{2}' "$f" 2>/dev/null | wc -l)
+  n=$(grep -oP '\\u00[0-9a-fA-F]{2}' "$f" 2>>"$ERRORS" | wc -l)
   if [ "${n:-0}" -gt 100 ]; then
     report "$f" "$n unicode escapes — obfuscated payload signature"
   fi
@@ -120,10 +145,9 @@ fi   # end of the source-text checks; ASSET checks below ALWAYS run
 #      public/fonts/*.woff2   not a font: magic bytes 20202020 (spaces), JS inside
 #    Removing 2 of the 3 is what failed five cleanups in a row. Never narrow this back to
 #    a source-file extension list.
-if [ "$#" -gt 0 ]; then ASSETS=$(printf '%s\n' "$@"); else ASSETS=$(git ls-files); fi
 
 # 5a. A font must start with a real font signature: wOF2 / wOFF / OTTO / 00010000 / true / ttcf.
-for f in $(printf '%s\n' "$ASSETS" | tr -d '\r' | grep -iE '\.(woff2?|ttf|otf|ttc)$'); do
+for f in $(printf '%s\n' "$ASSETS" | grep -iE '\.(woff2?|ttf|otf|ttc)$'); do
   [ -f "$f" ] || continue
   magic=$(head -c 4 "$f" 2>/dev/null | od -An -v -tx1 | tr -d ' \n')
   case "$magic" in
@@ -133,27 +157,32 @@ for f in $(printf '%s\n' "$ASSETS" | tr -d '\r' | grep -iE '\.(woff2?|ttf|otf|tt
 done
 
 # 5b. No binary asset may contain executable JavaScript.
-for f in $(printf '%s\n' "$ASSETS" | tr -d '\r' | grep -iE '\.(woff2?|ttf|otf|ttc|eot|png|jpe?g|gif|webp|ico|mp4|mp3|wav|zip|7z|exe|dll|pdf)$'); do
+for f in $(printf '%s\n' "$ASSETS" | grep -iE '\.(woff2?|ttf|otf|ttc|eot|png|jpe?g|gif|webp|ico|mp4|mp3|wav|zip|7z|exe|dll|pdf)$'); do
   [ -f "$f" ] || continue
-  if grep -qaE "require\(|module\.exports|child_process|createRequire|process\.(env|argv)|eval\(" "$f" 2>/dev/null; then
+  if grep -qaE "require\(|module\.exports|child_process|createRequire|process\.(env|argv)|eval\(" "$f" 2>>"$ERRORS"; then
     report "$f" "JavaScript inside a binary asset — dropper disguised as media"
   fi
 done
 
 # 5c. The editor auto-execution vector, in both files that can arm it.
-for f in $(printf '%s\n' "$ASSETS" | tr -d '\r' | grep -E '(^|/)\.vscode/(settings|tasks)\.json$'); do
+for f in $(printf '%s\n' "$ASSETS" | grep -E '(^|/)\.vscode/(settings|tasks)\.json$'); do
   [ -f "$f" ] || continue
   case "$f" in
     */tasks.json)
-      grep -q 'folderOpen' "$f" 2>/dev/null \
+      grep -q 'folderOpen' "$f" 2>>"$ERRORS" \
         && report "$f" "runs on folderOpen — editor auto-execution vector" ;;
     */settings.json)
-      grep -qE '"task\.allowAutomaticTasks" *: *"?(on|true)"?' "$f" 2>/dev/null \
+      grep -qE '"task\.allowAutomaticTasks" *: *"?(on|true)"?' "$f" 2>>"$ERRORS" \
         && report "$f" "task.allowAutomaticTasks overrides the user-level off — auto-execution vector"
-      grep -q '"runOn" *: *"folderOpen"' "$f" 2>/dev/null \
+      grep -q '"runOn" *: *"folderOpen"' "$f" 2>>"$ERRORS" \
         && report "$f" "inline runOn:folderOpen task in workspace settings" ;;
   esac
 done
+
+# A warning means the check did run; anything else means it did not.
+if grep -v ': warning: ' "$ERRORS"; then
+  report ".github/scan-c2.sh" "a check could not run (see the lines above), so this is not a clean result"
+fi
 
 if [ "$FAIL" -ne 0 ]; then
   echo ""

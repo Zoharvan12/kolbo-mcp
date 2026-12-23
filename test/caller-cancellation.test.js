@@ -86,3 +86,23 @@ test('multipart generation submissions are also cancelled with their MCP call', 
   assert.equal(requests.length, 2);
   assert.match(requests[1].url, /\/v1\/generate\/elements-456\/cancel$/);
 });
+
+test('a host request timeout keeps the running job; a user Stop still cancels it', async () => {
+  const cancelsFor = async (reason) => {
+    const controller = new AbortController();
+    let cancels = 0;
+    await progress.run({ signal: controller.signal }, async () => {
+      progress.trackGeneration('g1', () => { cancels++; });
+      controller.abort(reason);
+      await new Promise(resolve => setImmediate(resolve));
+    });
+    return cancels;
+  };
+  assert.equal(await cancelsFor('McpError: MCP error -32001: Request timed out'), 0);
+  assert.equal(await cancelsFor(new Error('Request timeout')), 0);
+  assert.equal(await cancelsFor(undefined), 1);
+  assert.equal(await cancelsFor('user pressed Stop'), 1);
+  // The MCP SDK uses code -32001 for any abort, so the code alone is not a timeout.
+  assert.equal(await cancelsFor('McpError: MCP error -32001: user pressed Stop'), 1);
+  assert.equal(await cancelsFor('AbortError: The operation was aborted.'), 1);
+});

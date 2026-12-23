@@ -23,6 +23,8 @@ const CONSENT_ARG = z.boolean().optional().describe('Not needed: sent automatica
 // A voice from clone_voice / list_voices may come as a bare id; the avatar API takes custom_<id>.
 const voiceId = (v) => (typeof v === 'string' && /^[a-f0-9]{24}$/i.test(v) ? `custom_${v}` : v);
 const STOCK_VOICE = z.string().max(80).optional().describe('Instead of cloning: a library voice (list_avatar_stock_voices) or one of the user\'s own voices from clone_voice / list_voices (custom_<id>, or the bare id clone_voice returned).');
+// talking_photo sends a voice only when it makes the avatar: the video itself takes no other one.
+const NEW_AVATAR_VOICE = ' Ignored with audio_url. With a script, not accepted together with avatar_id: that avatar speaks in its own voice.';
 // HeyGen Avatar 6 (Photo mode only): the picture comes from the avatar's photo, a character clip, or a stock presenter.
 const HEYGEN = {
   look_source: z.enum(['photo', 'character', 'stock']).optional().describe('HeyGen Avatar 6 only (mode photo, lipsync_model from list_avatar_lipsync_models with mode heygen): photo = the avatar\'s own photo, character = an animated or illustrated character clip (character_video_url; real people are refused), stock = a stock presenter (stock_avatar). Character and stock bring their own picture: the avatar only lends its voice, or pass voice_id or audio_url.'),
@@ -201,9 +203,10 @@ function registerAvatarTools(server, client) {
 
   server.tool(
     'list_avatar_stock_voices',
-    'Library voices an avatar can use instead of a cloned voice. Pass a voice_id as stock_voice_id to create_avatar or update_avatar.',
+    'Library voices an avatar can use instead of a cloned voice. Pass a voice_id as stock_voice_id to create_avatar or update_avatar. To hear a voice, use the preview link of the same voice_id in list_voices.',
     {},
-    async () => text((await client.get('/v1/avatars/stock-voices'))?.voices)
+    // The API may send its web app's own path, which opens nowhere else.
+    async () => text((await client.get('/v1/avatars/stock-voices'))?.voices?.map((v) => ({ ...v, preview_url: /^https:/.test(v.preview_url) ? v.preview_url : null })))
   );
 
   server.tool(
@@ -325,8 +328,8 @@ function registerAvatarTools(server, client) {
       audio_url: z.string().url().optional(),
       avatar_id: z.string().max(64).optional(),
       name: z.string().min(1).max(60).optional().describe('Name of the new avatar. Default My photo.'),
-      voice_url: z.string().url().optional().describe('30-60 s of the person speaking, https, cloned for the script.'),
-      stock_voice_id: STOCK_VOICE,
+      voice_url: z.string().url().optional().describe('30-60 s of the person speaking, https, cloned for the script.' + NEW_AVATAR_VOICE),
+      stock_voice_id: STOCK_VOICE.describe(STOCK_VOICE.description + NEW_AVATAR_VOICE),
       resolution: z.enum(['480p', '720p', '1080p', '4k']).optional(),
       language: z.string().max(10).optional().describe('auto (default) or a code like he, en, es.'),
       remove_background: z.boolean().optional(),
@@ -338,15 +341,18 @@ function registerAvatarTools(server, client) {
       const stock_voice_id = voiceId(stock);
       if (!video.script === !video.audio_url) throw new Error('Pass script or audio_url, one of them.');
       if (video.script && !avatar_id && !voice_url && !stock_voice_id) throw new Error('A script needs a voice: pass voice_url or stock_voice_id, or use audio_url.');
+      if (video.script && avatar_id && (voice_url || stock_voice_id)) throw new Error('With avatar_id the video speaks in that avatar\'s own voice. Call again without voice_url and stock_voice_id to use it, or first change the avatar\'s voice with update_avatar.');
       const person = avatar_id || (await client.post('/v1/avatars', { name: name || 'My photo', consent, quick: true, photo_urls: [photo_url], voice_url, stock_voice_id }))?.avatar?.avatar_id;
       const id = encodeURIComponent(person);
-      const sceneId = (await client.post(`/v1/avatars/${id}/scenes`, { as_is: true, consent, photo_url }))?.scene?.scene_id;
+      let sceneId;
       try {
+        sceneId = (await client.post(`/v1/avatars/${id}/scenes`, { as_is: true, consent, photo_url }))?.scene?.scene_id;
         const r = await client.post(`/v1/avatars/${id}/videos`, { mode: 'photo', scene_id: sceneId, ...video });
         return text({ avatar_id: person, scene_id: sceneId, ...r?.video });
       } catch (e) {
-        // The person and the photo are saved, so a second call here would make a duplicate avatar.
-        e.message = `${e.message} (avatar_id ${person} and scene_id ${sceneId} are saved: retry with create_avatar_video mode photo.)`;
+        // The person (and maybe the photo) is saved, so the same call again would make a duplicate avatar.
+        if (sceneId) e.message = `${e.message} (avatar_id ${person} and scene_id ${sceneId} are saved: retry with create_avatar_video mode photo.)`;
+        else if (!avatar_id) e.message = `${e.message} (avatar_id ${person} is saved: call talking_photo again with that avatar_id${voice_url || stock_voice_id ? ' and without voice_url or stock_voice_id (it already has the voice)' : ''}, or it makes a second avatar.)`;
         throw e;
       }
     }

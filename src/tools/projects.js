@@ -16,16 +16,20 @@ function blurb(text) {
 // A project with no manual cover shows a mosaic of its latest images in the web app,
 // but the project list API sends nothing for it. Fetch up to 4 recent image urls for
 // the first few visible projects, cached, failures ignored: a missing mosaic falls back
-// to the letter monogram exactly as before.
+// to the letter monogram exactly as before. The project list waits for these, so each
+// lookup gets a short limit; one that runs out is not cached and is tried again next time.
 const _mosaicCache = new Map();
 const MOSAIC_TTL = 5 * 60 * 1000;
+const MOSAIC_TIMEOUT_MS = 1500;
+const MOSAIC_CACHE_MAX = 500;
 const MOSAIC_MAX_PROJECTS = 12;
 async function projectMosaic(client, projectId) {
   const hit = _mosaicCache.get(projectId);
   if (hit && Date.now() - hit.t < MOSAIC_TTL) return hit.urls;
   try {
-    const res = await client.get(`/v1/media?project_id=${encodeURIComponent(projectId)}&type=image&page_size=4`);
-    const urls = (res.media || res.items || []).map((m) => m.url || m.thumbnail_url).filter(Boolean).slice(0, 4);
+    const res = await client.get(`/v1/media?project_id=${encodeURIComponent(projectId)}&type=image&page_size=4`, { timeoutMs: MOSAIC_TIMEOUT_MS });
+    const urls = (res.media || res.items || []).map((m) => m.thumbnail_url || m.url).filter(Boolean).slice(0, 4);
+    if (_mosaicCache.size >= MOSAIC_CACHE_MAX) _mosaicCache.delete(_mosaicCache.keys().next().value);
     _mosaicCache.set(projectId, { t: Date.now(), urls });
     return urls;
   } catch {
@@ -86,9 +90,10 @@ function registerProjectTools(server, client) {
           open_url: p.open_url,
           use_hint: 'Use my "{TITLE}" project (project_id: {ID}) for what I do next.'
         })),
-        total: projects.length,
+        // The server knows where the list ends and which page size it really used.
+        total: result.pagination?.total ?? null,
         page_tool: 'list_projects',
-        next_args: projects.length >= (limit || 50) ? { search, include_archived, page: (page || 1) + 1, limit } : undefined
+        next_args: result.pagination?.has_more ? { search, include_archived, page: (page || 1) + 1, limit: result.pagination.limit || limit } : undefined
       });
     }
   );
@@ -538,14 +543,23 @@ function registerProjectTools(server, client) {
       limit: z.number().optional().describe('Results per page, max 50. Default: 20')
     },
     async ({ project_id, type, types, page, limit }) => {
-      const params = new URLSearchParams();
-      if (project_id) params.set('project_id', project_id);
-      if (type) params.set('type', type);
-      if (Array.isArray(types) && types.length) params.set('types', types.join(','));
-      if (page) params.set('page', String(page));
-      if (limit) params.set('limit', String(limit));
-      const qs = params.toString();
-      const result = await client.get(`/v1/sessions${qs ? '?' + qs : ''}`);
+      const read = (page, limit) => {
+        const params = new URLSearchParams();
+        if (project_id) params.set('project_id', project_id);
+        if (type) params.set('type', type);
+        if (Array.isArray(types) && types.length) params.set('types', types.join(','));
+        if (page) params.set('page', String(page));
+        if (limit) params.set('limit', String(limit));
+        const qs = params.toString();
+        return client.get(`/v1/sessions${qs ? '?' + qs : ''}`);
+      };
+      const result = await read(page, limit);
+      // When every match is of one kind, the API says has_more:false on a full page even if more follow.
+      // Ask for the single row after this page; if that fails, offer a next page rather than hide sessions.
+      const paging = result.pagination;
+      if (paging && !paging.has_more && paging.limit && (result.sessions || []).length >= paging.limit) {
+        paging.has_more = await read((paging.page || 1) * paging.limit + 1, 1).then((after) => !!after.sessions?.length, () => true);
+      }
       const sessions = (result.sessions || []).map((s) => {
         const kinds = Array.isArray(s.types)
           ? s.types
@@ -560,21 +574,22 @@ function registerProjectTools(server, client) {
 
       return listResult(text, {
         widget: 'list',
-        title: 'Sessions' + (type ? ' — ' + type : '') + ' (' + sessions.length + ')',
+        title: 'Sessions' + (type ? ' — ' + type : ''),
         items: sessions.map(s => ({
           id: s.session_id,
           title: s.name || s.types[0] || s.type || 'Session',
           subtitle: [
-            s.session_id,
             (s.types || []).join(', '),
-            s.project_id ? 'project ' + s.project_id : null,
             s.updated_at ? String(s.updated_at).slice(0, 10) : null
           ].filter(Boolean).join(' · '),
+          // Not drawn: card hosts give the agent this object instead of the text.
+          project_id: s.project_id,
           badge: (s.types && s.types[0]) || undefined
         })),
-        total: sessions.length,
+        // This route sends no total: null means unknown, never the size of the page.
+        total: result.pagination?.total ?? null,
         page_tool: 'list_sessions',
-        next_args: sessions.length >= (limit || 20) ? { project_id, type, types, page: (page || 1) + 1, limit } : undefined
+        next_args: result.pagination?.has_more ? { project_id, type, types, page: (page || 1) + 1, limit: result.pagination.limit || limit } : undefined
       });
     }
   );
