@@ -26,12 +26,16 @@ test('a guest link for certain people asks for full email addresses', () => {
   assert.match(allowed_emails.description, /Full email addresses only/);
 });
 
-test('deleting for good says what stays, and what an answer of 0 means', () => {
+// Before kolbo-api c543c4556 the server erases the whole run with its first file, after it only with the last.
+// The delete cannot be undone, so the text has to hold for both.
+test('deleting for good warns about the other files of the run, and says what an answer of 0 means', () => {
   const tools = toolsOf(registerMediaTools);
   for (const name of ['permanently_delete_media', 'bulk_permanently_delete_media']) {
-    assert.match(tools[name].description, /source generation record when no other file of that run is left/);
+    assert.doesNotMatch(tools[name].description, /when no other file of that run is left/);
     assert.match(tools[name].description, /NOT REVERSIBLE/);
   }
+  assert.match(tools.permanently_delete_media.description, /may leave their session, and a kept song may no longer be extended or exported.*tell the user before they confirm/);
+  assert.match(tools.bulk_permanently_delete_media.description, /same risk for kept files of a run as in `permanently_delete_media`: tell the user/);
   assert.match(tools.permanently_delete_media.description, /`deleted_count` is 0, nothing was deleted/);
 });
 

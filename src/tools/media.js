@@ -659,7 +659,7 @@ function registerMediaTools(server, client, options = {}) {
   // ─── permanently_delete_media ──────────────────────────────
   server.tool(
     'permanently_delete_media',
-    'PERMANENTLY delete a media item — removes it from MongoDB, deletes the file from S3, removes from all folders, and deletes the source generation record when no other file of that run is left. NOT REVERSIBLE — there is no recovery flow. Owner only. ALWAYS ask the user to explicitly confirm before calling this; use `delete_media` for normal "delete" intent. If `deleted_count` is 0, nothing was deleted: tell the user what the message says.',
+    'PERMANENTLY delete a media item — removes it from MongoDB, deletes the file from S3, removes from all folders, and deletes the source generation record, at the latest with the last file of that run. Other files of the run are kept, but they may leave their session, and a kept song may no longer be extended or exported: if there are any, tell the user before they confirm. NOT REVERSIBLE — there is no recovery flow. Owner only. ALWAYS ask the user to explicitly confirm before calling this; use `delete_media` for normal "delete" intent. If `deleted_count` is 0, nothing was deleted: tell the user what the message says.',
     {
       media_id: z.string().describe('MediaLibraryItem id to permanently delete. Cannot be undone.')
     },
@@ -715,7 +715,7 @@ function registerMediaTools(server, client, options = {}) {
   // ─── bulk_permanently_delete_media ─────────────────────────
   server.tool(
     'bulk_permanently_delete_media',
-    'PERMANENTLY delete up to 1000 media items. NOT REVERSIBLE — removes from MongoDB, S3 and folders, and deletes a source generation record when no other file of that run is left. Owner only. ALWAYS confirm with the user before calling; this is the bulk equivalent of `permanently_delete_media`.',
+    'PERMANENTLY delete up to 1000 media items. NOT REVERSIBLE — removes from MongoDB, S3 and folders, and deletes source generation records, with the same risk for kept files of a run as in `permanently_delete_media`: tell the user. Owner only. ALWAYS confirm with the user before calling; this is the bulk equivalent of `permanently_delete_media`.',
     {
       media_ids: z.array(z.string()).describe('Array of MediaLibraryItem ids to permanently delete. Up to 1000. Cannot be undone.')
     },
