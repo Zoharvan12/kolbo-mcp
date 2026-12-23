@@ -70,7 +70,11 @@
     "mediaLibraryItems",
     "gridColumns",
     "viewMode",
-    "comments"
+    "comments",
+    "imageAspectRatio",
+    "videoAspectRatio",
+    "videoDuration",
+    "videoDimensions"
   ],
   "config_fields": [
     "text",
@@ -138,6 +142,7 @@
     "bitDepth",
     "extendMode",
     "extendDuration",
+    "extendResolution",
     "presetId",
     "referenceImages",
     "referenceVideos",
@@ -184,7 +189,9 @@
     "customHeight",
     "extractAudio",
     "extractFrame",
-    "timestamp"
+    "timestamp",
+    "audioMode",
+    "minClips"
   ],
   "defaults": {
     "text-input": {

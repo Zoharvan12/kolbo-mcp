@@ -223,13 +223,16 @@ Desktop (MCP Apps / SEP-1865). Full design: `docs/APPS-DESIGN.md`. Rules:
   Only `image_tools` / `video_tools` pass no type (operation-routed, no single type).
   Guarded by `check-model-catalog.js` §5, which asserts the resolution AND that each
   tool actually passes its type.
+- **A card may poll only `get_generation_status` or `get_creative_director_status`.** Any other
+  `poll_tool` in a payload is ignored: a tool result must not be able to make the card call
+  an arbitrary tool. Result pictures and input clips load only near the screen.
 - **Grids are PAGED contact sheets, not growing lists.** `media-grid` renders one
   page of square `.k-tile`s (12; 6 when the payload is mostly audio rows) with a
   `.k-pager` — chevrons + dot pills — underneath, so the card keeps a constant
   height whatever the result count. `list` uses the same pager at 8 rows. Titles ride
-  a gradient scrim INSIDE the tile (`.k-tile-cap`), never a text block under it, and
-  like Use/Download it shows on hover only (`@media (hover:none)` pins them on for touch
-  hosts). Card style (v1.105, modelled on Higgsfield's widget): title left + Kolbo mark
+  a gradient scrim INSIDE the tile (`.k-tile-cap`), never a text block under it, and are
+  always visible; only Use/Download wait for hover (`@media (hover:none)` pins them on
+  for touch hosts). Prices, Purchased and Hidden are badges on the tile. Card style (v1.105, modelled on Higgsfield's widget): title left + Kolbo mark
   right, no header rule, no "Powered by" footer (footer shows only the credit cost),
   one quiet chip line, media in an inset `--panel`, lightbox with a filmstrip.
   No backdrop-filter on the scrim — a dozen blurred strips over a dozen images forces
@@ -242,7 +245,8 @@ Desktop (MCP Apps / SEP-1865). Full design: `docs/APPS-DESIGN.md`. Rules:
   page's `next_args`; none means last page and the Next control retires itself. A
   tool with no server pagination ships everything (cap 300). Before 1.87.8 only
   `list_media` said how to page, so every other grid rendered a Load more that did
-  nothing. Guarded by `pagerFollowsNextArgs` in `check-widget-render.js`. In Kolbo
+  nothing. Only `list_media` may page from `query` alone: any other tool must send
+  `next_args`, or Next stops at the loaded rows. Guarded by `pagerFollowsNextArgs` in `check-widget-render.js`. In Kolbo
   Code the bridge forwards any widget `tools/call` to `POST /mcp/kolbo/call` (2.4.30+).
 - **Never show a raw id on a card.** Generation cards identify the model and the
   voice by their CLEAN catalog name + icon/portrait. `modelInfo()` / `voiceInfo()`
@@ -263,7 +267,13 @@ Desktop (MCP Apps / SEP-1865). Full design: `docs/APPS-DESIGN.md`. Rules:
   automatic: kolbo-api `src/jobs/modelIconsCdnSync.js` runs on every startup.
 - **Downloads**: widget Download buttons route through
   `GET api.kolbo.ai/mcp/download?url=` (forces Content-Disposition attachment — plain
-  CDN URLs open media inline). Per-item hover ⬇ button on every media cell.
+  CDN URLs open media inline). Per-item hover ⬇ button on every media cell. Kolbo hosts
+  only: a provider's own file opens directly, because the proxy refuses it. A new Kolbo
+  storage host goes in `PROXY_HOSTS` (`src/apps/html.js`) AND kolbo-api `download.js`.
+- **Picking an item** (Use, a row, a tile) goes through the shared `toChat()` in
+  `src/apps/html.js`: insert-text where the host supports it, otherwise a chat message for
+  an explicit Use button and a visible line to copy for a plain click. Never call
+  `insertText` alone; claude.ai and ChatGPT do not have it.
 - **Lightbox / fullscreen**: EVERY media click opens the shared lightbox (`openPeek`
   in `src/apps/html.js`) — mark a node `data-peek` (via `peekAttrs()`) and one
   delegated listener opens it, paging through the other `data-peek` items in the
@@ -361,17 +371,19 @@ scripts/widget-gallery.js — `npm run gallery`: fake MCP host page that mounts 
                             window.openai globals → document.write, NO tool-input/tool-result over JSON-RPC (its
                             adapter drops notifications that land before it attaches) — so the bridge's
                             window.openai path is exercised on every card.
+                            A scenario may carry `error: 'text'` for a failed call. Add new cards at the END of
+                            build(): screenshots and links name a card by its number.
 scripts/check-widget-fields.js, check-skill-tools.js, check-install.js — additional publish gates
                             (prepublishOnly chains all five: smoke → parity → widget-fields → skill-tools → install)
 ```
 
-## Available Tools (384 registered)
+## Available Tools (416 registered)
 
 Every generation tool below also accepts an optional `project_id` arg that routes the generation into a specific project (owner + edit/full shares). Call `list_projects` to discover IDs. Omit to fall back to the user's auto-created "API Generations" project. `project_id` is per-call, NOT sticky — pass it on every call once the user names a working project. Misplaced work is recoverable via `move_media` / `move_session`.
 
 **Timeout convention (v1.50+):** every tool that polls internally (all `generate_*`/`edit_*`/`transcribe_audio`/`chat_send_message`) routes its poll through `pollOrTimedOut()` (`src/tools/_shared.js`). If the "Timeout" window below elapses before the job is terminal, the tool returns a non-throwing `{ state: 'processing', generation_id, _timed_out: true, _hint }` result instead of throwing `PollingTimeoutError`. The generation continues running server-side, and the caller must poll `get_generation_status(generation_id, wait: true)` to resolve it; never re-run the same tool from scratch on a timeout.
 
-**NOTE:** All generation tool timeouts are now 150s (2.5 minutes) to ensure they return before MCP host timeouts (~180s). Jobs that need longer (video, music, transcription) will return with `_timed_out: true` and the LLM should call `get_generation_status` with `wait: true` to continue polling. This prevents host timeouts from cancelling server-side generations.
+**NOTE:** All generation tool timeouts are now 150s (2.5 minutes) to ensure they return before MCP host timeouts (~180s). Jobs that need longer (video, music, transcription) will return with `_timed_out: true` and the LLM should call `get_generation_status` with `wait: true` to continue polling. This prevents host timeouts from cancelling server-side generations. On the hosted connector (`remote`) the wait is shorter: `waitWindowMs()` in `src/polling.js` gives 45s there, for chat, trends, video analysis and `get_generation_status wait:true` too. Never write a longer fixed wait in a tool.
 
 
 **Generation** (`src/tools/generate.js`)
@@ -385,7 +397,7 @@ Every generation tool below also accepts an optional `project_id` arg that route
 | `generate_elements` | `POST /v1/generate/elements` | 150s | `reference_images`, `reference_videos`, `reference_audio_urls`, legacy `audio_url`, `files`, `visual_dna_ids`, `motion`, `preset_id`, `resolution`, `keyframes` (v1.56+), `multi_shots` / `multi_shot_count` / `session_name` (v1.65+) |
 | `generate_first_last_frame` | `POST /v1/generate/first-last-frame` | 150s | URLs OR local paths for `first_frame`/`last_frame`, `visual_dna_ids`, `resolution` |
 | `generate_lipsync` | `POST /v1/generate/lipsync` | 150s | `source` (URL or local), `audio` (URL or local), `bounding_box_target`; Sync-3 only: `sync_mode`, `model_mode`, `emotion`, `temperature`, `occlusion_detection_enabled`, `active_speaker_detection` |
-| `generate_creative_director` | `POST /v1/generate/creative-director` | 150s | `visual_dna_ids`, `moodboard_id`, `moodboard_ids`, `reference_images`, `scene_count`, `workflow_type`, `resolution` |
+| `generate_creative_director` | `POST /v1/generate/creative-director` | 150s | `visual_dna_ids`, `moodboard_id`, `moodboard_ids`, `reference_images`, `scene_count`, `workflow_type`, `resolution`, `sound_enabled` (video mode) |
 | `generate_music` | `POST /v1/generate/music` | 150s | `lyrics`, `style`, `instrumental`, `vocal_gender`, `title`, `negative_tags`, `duration_seconds`; Suno fine-controls: `style_weight`, `weirdness`, `audio_weight`, `persona_id`, `use_composition_plan`, `singing_dna_id`, `singing_voice_id`; Suno V6: `variety` (0-4) + `persona_voice_id` (custom mode), `reference_images` (≤5) / `reference_videos` (≤1) / `reference_audios` (simple mode). Completed text payload carries `tracks[].audio_id` |
 | `add_vocals` / `add_instrumental` | `POST /v1/generate/music/add-vocals` / `add-instrumental` | 150s | source `generation_id`+`audio_id` OR `audio_url`+`rights_confirmed` OR `upload_id`; `title`, `style` (vocals) / `tags` (instrumental), `lyrics`, `prompt`, `negative_tags`, `vocal_gender`, weights, `variety`. Generation widget |
 | `replace_music_section` | `POST /v1/generate/music/replace-section` | 150s | `generation_id`, `audio_id`, `start`, `end` (≥10 s, ≤50%), `prompt` or `lyrics`, `full_lyrics`, `tags`, `title`, weights, `variety`. Generation widget |
@@ -413,7 +425,7 @@ Every generation tool below also accepts an optional `project_id` arg that route
 | `media_upload_widget` | `POST /v1/media/upload-ticket` → widget POSTs files to `/mcp/upload` | Renders an in-chat upload card (MCP App) for claude.ai users to upload local files — remote MCP can't read chat attachments. Ticket-auth (short-lived, upload-only); supports image/video/audio/document, multi-file. On text hosts it returns the minted ticket instead of a dead end, so the agent can upload directly. |
 | `create_upload_ticket` | `POST /v1/media/upload-ticket` → caller POSTs to `/mcp/upload` | Same ticket, **no card and no user interaction**. For agents that have BOTH a local file and shell access (Claude Code, Codex, Cursor, CI) but reach Kolbo over a remote connector, where a local path is unreachable and base64 costs context proportional to file size. POST multipart field `file` + `Authorization: Bearer <token>`; CDN URL comes back at `media.url`. |
 | `upload_media` | `POST /v1/media/upload` (multipart) | Upload a local file (path or URL re-host), or inline `source_base64` + `filename`, and get a stable Kolbo CDN URL |
-| `list_media` | `GET /v1/media` | Filters: `project_id`, `folder_id`, `session_id` (use without `project_id`), `type`, `category` (ai / uploaded / edited / favorites / training-lab), `source_type`, `sort`, `page`, `page_size`, `search` |
+| `list_media` | `GET /v1/media` | Filters: `project_id`, `folder_id`, `session_id` (use without `project_id`), `type`, `category` (ai / uploaded / edited / favorites / training-lab), `source_type`, `sort`, `page`, `page_size`, `search`, `trashed` (also accepted as `include_deleted`) |
 | `list_media_folders` | `GET /v1/media/folders` | List the user's media folders (owned + shared) |
 | `create_media_folder` | `POST /v1/media/folders` | Create a folder (name + optional description / color / icon) |
 | `update_media_folder` | `PUT /v1/media/folders/:id` | Update name / description / color / icon (owner only) |
@@ -435,7 +447,7 @@ Every generation tool below also accepts an optional `project_id` arg that route
 | `bulk_delete_media` | `POST /v1/media/bulk/delete` | Soft-delete ≤1000 |
 | `bulk_restore_media` | `POST /v1/media/bulk/restore` | Restore ≤1000 |
 | `bulk_permanently_delete_media` | `POST /v1/media/bulk/permanent` | Hard-delete ≤1000 |
-| `bulk_move_media` | `POST /v1/media/bulk/move` | Move ≤1000 (atomic) |
+| `bulk_move_media` | `POST /v1/media/bulk/move` | Move ≤500; items that cannot move are skipped and come back in `rejected` |
 | `move_folder_contents` | `POST /v1/media/folders/:id/move-contents` | Move all items in a folder |
 | `get_media_stats` | `GET /v1/media/stats` | Counts + total bytes (optionally per project) |
 
@@ -472,7 +484,7 @@ Every generation tool below also accepts an optional `project_id` arg that route
 **Color DNA** (`src/tools/color_palettes.js`) — sticky, account-wide: the single ACTIVE palette strict-grades EVERY generation automatically (generate_image/_edit/video/video_from_image) until deactivated. Per-call opt-out: `skip_color_palette` on those generation tools.
 | Tool | Route | Notes |
 |------|-------|-------|
-| `list_color_palettes` | `GET /v1/color-palettes` | Personal + org, paginated |
+| `list_color_palettes` | `GET /v1/color-palettes` | Personal + org + Kolbo presets, paginated (`page`/`limit`); `active_palette` names the active one |
 | `analyze_color_palette` | `POST /v1/color-palettes/analyze` | Free local pixel analysis of 1-5 image URLs → colors. Does NOT save. |
 | `create_color_palette` | `POST /v1/color-palettes` | name + colors[] (1-10); `is_active` defaults true → auto-activates, unsets any other active palette |
 | `update_color_palette` | `PUT /v1/color-palettes/:id` | Rename / replace colors, owner only |
@@ -503,10 +515,10 @@ Every generation tool below also accepts an optional `project_id` arg that route
 |------|-------|-------|
 | `search_stock_media` | `GET /v1/stock/search` | Unified search; `source=all` interleaves providers. Free. Distinct from `generate_image`/`generate_video`. |
 | `get_stock_sources` | `GET /v1/stock/sources` | Enabled sources + supported media types/filters. |
-| `get_stock_categories` | `GET /v1/stock/categories` | Dynamic category chips; pass `providerParam` as `category`. |
+| `get_stock_categories` | `GET /v1/stock/categories` | Groups first; `group=<key>` opens one, `offset` pages. Pass `providerParam` as `category`. |
 | `get_stock_asset` | `GET /v1/stock/asset/:source/:id` | One asset + download variants + author/license/attribution. |
 | `analyze_script_for_stock` | `POST /v1/stock/analyze-script` | Script → `{ queries[], mediaType, keywords }` via cheap LLM call. |
-| `get_stock_collections` | see `src/tools/stock_library.js` | Stock music collections/albums. |
+| `get_stock_collections` | see `src/tools/stock_library.js` | Sound packs, categories and music collections. |
 | `import_stock_asset` | `POST /v1/stock/import` | Copy asset → media library (CDN copy). Free. Music not importable here. |
 
 **Blender Bridge** (`src/tools/blender.js`)
@@ -661,6 +673,10 @@ See `src/tools/visual_dna.js` for the canonical implementation.
 
 ## Testing
 
+CI runs `node --test test/*.test.js`: keep test files directly in `test/`, subfolders hold helpers only and are not run. `test/support/real-server.js` calls a tool through the real server against a fake API; `test/helpers/mount-card.js` runs a card in a small DOM. Tests must never use a saved login: pass a fake key and a 127.0.0.1 address.
+
+The published schemas of `update_flow_session` and `create_flow_session` are a short form generated from the strict ones in `flow-schema.js`. Add fields to `flow-contract.json` only; the published list and the handler's check follow.
+
 ```bash
 # Test client
 KOLBO_API_KEY="kolbo_live_..." node -e "
@@ -686,7 +702,7 @@ A USD key pays from a USD wallet and kolbo-api refuses it on `/api/v1` (key boun
 | `generate_elements` | `pruna_references`, `kling_media` or `draft_references` with uploaded image/video/audio references |
 | `get_generation_status` | `GET /jobs/:id` |
 
-Two-step spend: the first call returns a USD quote and charges nothing; the same tool with identical arguments within the quote lifetime submits `POST /jobs` (idempotency key held per quote) and polls. Every other tool returns "<tool> is not available on USD API plans yet". Results are text only (no widget structuredContent). Remote connector (`opts.remote`) is never routed. Check: `test/usd-routing.test.js` (in `prepublishOnly`).
+Two-step spend: the first call returns a USD quote and charges nothing; the same tool with identical arguments within the quote lifetime submits `POST /jobs` (idempotency key held per quote) and polls for at most 45 s. An identical call returns the job already started, marked `_same_job`, until its end was handed over or five minutes after it was shown running; a submit whose answer got lost is repeated with the same key even after the quote expired. Every other tool returns "<tool> is not available on USD API plans yet". Remote connector (`opts.remote`) is never routed. Check: `test/usd-routing.test.js` (in `prepublishOnly`).
 
 ## Environment Variables
 

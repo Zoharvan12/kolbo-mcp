@@ -9,12 +9,17 @@
 const crypto = require('crypto');
 const FormData = require('form-data');
 const progress = require('./progress');
+const { networkError, sendableKey } = require('./client');
+const { waitWindowMs, isTransientPollError } = require('./polling');
 const { resolveToBuffer } = require('./tools/_shared');
+const { UI, uiResult } = require('./apps');
 
 const SUPPORTED = ['check_credits', 'list_models', 'generate_image', 'generate_image_edit', 'generate_video',
   'generate_video_from_image', 'generate_elements', 'get_generation_status'];
 const POLL_MS = 5000;
-const WAIT_MS = 140000; // returns before the ~180s host timeout, like the credit tools
+// Every dollar tool answers inside the 60s many hosts give a call: past it the host drops the answer, job id included.
+const waitMs = () => waitWindowMs({ apps: true });
+const REPEAT_MS = 5 * 60000; // an unfinished job answers for the same call this long after it was handed over
 const UUID = /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/;
 const HINTS = {
   INVALID_QUOTE_CONFIGURATION: 'Some setting is not offered for this model. Call list_models and use only the resolutions, aspect ratios, durations and qualities listed for it.',
@@ -27,19 +32,32 @@ const HINTS = {
 };
 
 let detected; // Promise<boolean>, per process
-const pending = new Map(); // tool + args -> accepted quote awaiting the confirming call
+const pending = new Map(); // tool + args -> accepted quote awaiting the confirming call, then the job it became
 let catalog; // { at, models }
 
 const usd = micro => `$${(micro / 1e6).toFixed(micro < 100000 ? 4 : 2)}`;
 const text = (value, isError) => ({ content: [{ type: 'text', text: typeof value === 'string' ? value : JSON.stringify(value, null, 2) }], ...(isError && { isError: true }) });
 
+/** text() plus what the card paints. A host with cards hands the model
+ *  structuredContent instead of the text, so every text field rides along.
+ *  Dollars keep their own names: a credits field would show them as credits. */
+const carded = (uri, value, card) => uiResult(uri, JSON.stringify(value, null, 2), { ...value, ...card });
+/** A state the generation card has no phase for, as one plain line. */
+const note = (title, line, subtitle) => ({ widget: 'list', title, items: [{ title: line, subtitle }] });
+
 async function dc(client, method, path, body) {
-  const headers = { 'X-API-Key': client.apiKey };
+  const headers = { 'X-API-Key': sendableKey(client.apiKey) };
   let payload;
   if (body instanceof FormData) { payload = body.getBuffer(); Object.assign(headers, body.getHeaders()); }
   else if (body) { payload = JSON.stringify(body); headers['Content-Type'] = 'application/json'; }
-  const res = await fetch(`${client.baseUrl}/developer-console${path}`, { method, headers, body: payload, signal: progress.signal() });
-  const data = await res.json().catch(() => ({}));
+  const url = `${client.baseUrl}/developer-console${path}`;
+  const res = await fetch(url, { method, headers, body: payload, signal: progress.signal() })
+    .catch((err) => { throw err.name === 'AbortError' ? err : networkError(err, url); });
+  const data = await res.json().catch(() => {
+    if (!res.ok) return {};
+    // Status 0 is a passing problem for poll().
+    throw Object.assign(new Error('The answer from Kolbo was cut off. Call the same tool again with exactly the same arguments; that never pays twice.'), { status: 0 });
+  });
   if (!res.ok) {
     const code = data.error?.code || data.code || `HTTP_${res.status}`;
     const error = new Error(`Kolbo API (USD) refused ${method} ${path.split('?')[0]}: ${code}. ${HINTS[code] || data.error?.message || data.message || ''}`.trim());
@@ -156,38 +174,88 @@ function jobResult(job, extra = {}) {
     ...extra };
 }
 
+/** What the generation card needs for one job. */
+function jobCard(job, model, call = {}) {
+  const url = job.result?.url;
+  if (job.status === 'completed' && !url) return note('Generation', 'Finished', 'The download link has expired.');
+  const image = url ? !/\.mp4(\?|$)/i.test(url) : /^(text_to_image|image_edit)$/.test(model?.quoteCapabilities?.operation);
+  return { widget: 'generation', tool: 'get_generation_status', kind: image ? 'image' : 'video', model_name: model?.name, ...call,
+    ...(url ? { phase: 'completed', urls: [url] }
+      : job.status === 'failed' ? { phase: 'failed', error: job.failure?.message || 'Generation failed.' }
+        : { phase: 'generating', poll_tool: 'get_generation_status', status_args: { generation_id: job.id, wait: true } }) };
+}
+/** Catalog row of a job's model, for its display name. The card can do without it. */
+const modelRow = async (client, id) => (await models(client).catch(() => [])).find(m => m.id === id);
+
+const ended = job => ['completed', 'failed'].includes(job.status);
+
 async function poll(client, id, ms) {
   const deadline = Date.now() + ms;
-  for (;;) {
-    const job = await dc(client, 'GET', `/jobs/${id}`);
-    if (['completed', 'failed'].includes(job.status) || Date.now() + POLL_MS > deadline) return job;
+  for (let job;;) {
+    let bad;
+    try { job = await dc(client, 'GET', `/jobs/${id}`); } catch (err) {
+      if (!isTransientPollError(err)) throw err;
+      bad = err;
+    }
+    if (job && ended(job)) return job;
+    if (Date.now() + POLL_MS > deadline) { if (job) return job; throw bad; }
     await progress.tick();
     await progress.wait(POLL_MS);
   }
 }
 
+/** The held quote for this call, or the job it became. A job stays until its end was handed over: a host that
+ *  gave up, or an agent that asks again, gets the paid job back instead of a new price. */
+function heldFor(key) {
+  const held = pending.get(key);
+  const gone = held?.sent ? held.shownAt && Date.now() - held.shownAt > REPEAT_MS : held && Date.parse(held.expiresAt) - Date.now() < 15000;
+  if (gone) pending.delete(key);
+  return pending.get(key);
+}
+const forget = (done) => { for (const [key, held] of pending) if (held.job?.id === done.id && ended(done)) pending.delete(key); };
+
 async function generate(client, tool, params) {
   const key = tool + JSON.stringify(params);
-  const held = pending.get(key);
-  if (!held || Date.parse(held.expiresAt) - Date.now() < 15000) {
+  const held = heldFor(key);
+  if (!held) {
     const quote = await dc(client, 'POST', '/quotes', await quoteBody(client, tool, params));
     pending.set(key, { ...quote, idempotencyKey: crypto.randomBytes(16).toString('hex') });
-    return text({ state: 'quoted', quote_id: quote.id, model: quote.request.model, price_usd: usd(quote.amountMicroUsd), currency: 'USD',
+    return carded(UI.generation, { state: 'quoted', quote_id: quote.id, model: quote.request.model, price_usd: usd(quote.amountMicroUsd), currency: 'USD',
       expires_at: quote.expiresAt, request: quote.request, generation_enabled: quote.generationEnabled, charged_usd: '$0.00',
-      _next: `Nothing was charged. Show the user the price. To run it, call ${tool} again with exactly the same arguments before expires_at.` });
+      _next: `Nothing was charged. Show the user the price. To run it, call ${tool} again with exactly the same arguments before expires_at.` },
+    note('Price', usd(quote.amountMicroUsd), 'Nothing was charged yet. Confirm in the chat to run it.'));
   }
   // The confirming call: admit the held quote. The same idempotency key makes a retried submit safe.
-  const job = await dc(client, 'POST', '/jobs', { quoteId: held.id, expectedAccount: held.account, idempotencyKey: held.idempotencyKey });
-  pending.delete(key);
-  return text(jobResult(await poll(client, job.id, WAIT_MS)));
+  const repeat = !!held.job;
+  held.sent = true; // it may be paid from here on, and only its own key can tell, so it outlives its expiry
+  try {
+    held.job ||= await dc(client, 'POST', '/jobs', { quoteId: held.id, expectedAccount: held.account, idempotencyKey: held.idempotencyKey });
+  } catch (err) {
+    if (!/^(QUOTE_NOT_FOUND|ACCOUNT_CHANGED|ADMISSION_CLOSED)$/.test(err.code)) throw err;
+    pending.delete(key); // never paid, and it cannot be any more: a new price
+    return generate(client, tool, params);
+  }
+  const { duration, resolution, aspectRatio } = held.request;
+  const row = await modelRow(client, held.request.model);
+  // Paid: whatever goes wrong with reading its status, the answer is the job.
+  const done = await poll(client, held.job.id, waitMs()).catch((err) => { if (progress.signal()?.aborted) throw err; return held.job; });
+  held.shownAt = Date.now();
+  forget(done);
+  return carded(UI.generation, jobResult(done, repeat && { _same_job: `This is the job already started with exactly these arguments, not a second one. To buy another, call ${tool} again${ended(done) ? '' : ' after this one has finished'}: it shows a new price first.` }),
+    jobCard(done, row, { tool, prompt: params.prompt, settings: { duration, resolution, aspect_ratio: aspectRatio } }));
 }
 
 async function status(client, p) {
   const ids = p.generation_ids || [p.generation_id];
   if (!ids.every(id => UUID.test(id || ''))) throw new Error('On USD API plans generation ids are the job ids returned by the generation tools.');
-  const ms = p.wait ? Math.min((p.wait_seconds || 150) * 1000, 170000) : 0;
+  const ms = p.wait ? Math.min(p.wait_seconds * 1000 || Infinity, waitMs()) : 0;
   const jobs = await Promise.all(ids.map(id => poll(client, id, ms)));
-  return text(jobs.length === 1 ? jobResult(jobs[0]) : { all_done: jobs.every(j => ['completed', 'failed'].includes(j.status)), jobs: jobs.map(j => jobResult(j)) });
+  jobs.forEach(forget);
+  const rows = await Promise.all(jobs.map(j => modelRow(client, j.model)));
+  if (jobs.length === 1) return carded(UI.generation, jobResult(jobs[0]), jobCard(jobs[0], rows[0]));
+  return carded(UI.generation, { all_done: jobs.every(ended), jobs: jobs.map(j => jobResult(j)) },
+    { widget: 'generation', phase: 'completed', kind: 'status', tool: 'get_generation_status',
+      items: jobs.map((j, i) => ({ id: j.id, state: j.status, error: j.failure?.message, model: j.model, model_name: rows[i]?.name, url: j.result?.url, urls: j.result && [j.result.url] })) });
 }
 
 async function listModels(client, p) {
@@ -214,8 +282,8 @@ async function call(name, params, client) {
     if (name === 'check_credits') {
       const data = await dc(client, 'GET', '/account');
       const b = data.balance;
-      return text({ currency: 'USD', account: data.account.id, available_usd: usd(b.availableMicroUsd), reserved_usd: usd(b.reservedMicroUsd),
-        active_jobs: b.activeJobs, max_concurrent: b.maxConcurrent, generation_enabled: data.generationEnabled });
+      return carded(UI.credits, { currency: 'USD', account: data.account.id, available_usd: usd(b.availableMicroUsd), reserved_usd: usd(b.reservedMicroUsd),
+        active_jobs: b.activeJobs, max_concurrent: b.maxConcurrent, generation_enabled: data.generationEnabled }, { widget: 'credits' });
     }
     if (name === 'list_models') return await listModels(client, params || {});
     if (name === 'get_generation_status') return await status(client, params || {});

@@ -25,37 +25,60 @@ function registerColorPaletteTools(server, client, options = {}) {
   // ─── list_color_palettes ───────────────────────────────────
   server.tool(
     'list_color_palettes',
-    "Read-only. Lists the user's Color DNA palettes (personal and organization). Returns each palette's id, name, colors (1-10) and is_active flag. At most one palette per account is active.",
-    { project_id: projectScopeReadField },
-    async ({ project_id } = {}) => {
-      const suffix = project_id ? `?project_id=${encodeURIComponent(project_id)}` : '';
-      const result = await client.get(`/v1/color-palettes${suffix}`);
+    "Read-only. Lists the user's Color DNA palettes (personal and organization) and Kolbo's own preset palettes (`presets`). Returns each palette's id, name, colors (1-10) and is_active flag. At most one palette per account is active; `active_palette` names it, whichever list it is in, and it grades every generation.",
+    {
+      project_id: projectScopeReadField,
+      page: z.number().int().min(1).optional().describe('Page of the user\'s own palettes, 1-indexed. Default: 1'),
+      limit: z.number().int().min(1).max(100).optional().describe('Palettes per page, max 100. Default: 50'),
+    },
+    async ({ project_id, page = 1, limit } = {}) => {
+      const params = new URLSearchParams();
+      if (project_id) params.set('project_id', project_id);
+      if (page > 1) params.set('page', String(page));
+      if (limit) params.set('limit', String(limit));
+      const qs = params.toString();
+      const result = await client.get(`/v1/color-palettes${qs ? '?' + qs : ''}`);
       const palettes = result.color_palettes || [];
-      const text = JSON.stringify({ color_palettes: palettes, pagination: result.pagination }, null, 2);
+      const presets = result.presets || [];
+      const lastPage = page >= (result.pagination?.pages || 1);
+      const active = [...palettes, ...presets].find(p => p.is_active);
+      // Null only when we know: the active one may be on a page we did not read.
+      const activePalette = active ? { id: active.id, name: active.name, scope: active.content_scope } : (page === 1 && lastPage ? null : undefined);
+      const text = JSON.stringify({
+        active_palette: activePalette,
+        color_palettes: palettes,
+        // The API repeats every preset on every page.
+        presets: page === 1 ? presets.map(p => ({ id: p.id, name: p.name, colors: (p.colors || []).map(c => c.hex), is_active: p.is_active })) : undefined,
+        pagination: result.pagination
+      }, null, 2);
+      const shown = page === 1 ? [...palettes, ...presets] : palettes;
 
       // Ship structuredContent UNCONDITIONALLY. Gating on ui() left every host that
       // renders widgets without advertising MCP Apps (Kolbo Code) with text-only rows
       // that carry no thumbnail field at all — and its BY_TOOL map still force-mounts
       // the media grid on them, so the card rendered one broken-file glyph per cell.
       // media.js and listResult() have always done it this way; these five lagged.
-      {
-        return uiResult(UI.mediaGrid, text, {
-          widget: 'media-grid',
-          title: 'Color DNA Palettes',
-          items: palettes.slice(0, 300).map(p => ({
-            id: p.id,
-            title: p.is_active ? `${p.name} (active)` : p.name,
-            // First source image when available, else an SVG strip of the palette itself.
-            thumbnail: (Array.isArray(p.source_image_urls) && p.source_image_urls[0]) || paletteStripThumbnail(p.colors),
-            media_type: 'image',
-            use_hint: 'Activate Color DNA palette "{TITLE}" (color_palette_id: {ID}) so it grades my generations.'
-          })),
-          total: palettes.length,
-          has_more: palettes.length > 300
-        });
-      }
-
-      return { content: [{ type: 'text', text }] };
+      return uiResult(UI.mediaGrid, text, {
+        widget: 'media-grid',
+        title: 'Color DNA Palettes',
+        active_palette: activePalette,
+        items: shown.map(p => ({
+          id: p.id,
+          title: p.is_active ? `${p.name} (active)` : p.name,
+          subtitle: p.content_scope === 'system' ? 'Kolbo preset' : undefined,
+          // First source image when available, else an SVG strip of the palette itself.
+          thumbnail: (Array.isArray(p.source_image_urls) && p.source_image_urls[0]) || paletteStripThumbnail(p.colors),
+          media_type: 'image',
+          // For the agent: hosts that show the card drop the text, and an update replaces the whole list.
+          colors: (p.colors || []).map(({ hex, name, role }) => ({ hex, name, role })),
+          is_active: !!p.is_active,
+          use_hint: 'Activate Color DNA palette "{TITLE}" (color_palette_id: {ID}) so it grades my generations.'
+        })),
+        total: result.pagination?.total != null ? result.pagination.total + presets.length : shown.length,
+        page,
+        has_next: !lastPage,
+        ...(!lastPage && { page_tool: 'list_color_palettes', next_args: { project_id, limit, page: page + 1 } })
+      });
     }
   );
 

@@ -7,10 +7,32 @@ const { z } = require('zod');
 const FormData = require('form-data');
 const { resolveToBuffer: sharedResolveToBuffer, VISUAL_DNA_MAX_BYTES, projectIdField, projectScopeReadField, compactList } = require('./_shared');
 const { UI, uiResult, listResult } = require('../apps');
+const { waitWindowMs } = require('../polling');
 
 // Reference sheets are a blocking multi-panel render; the 120s client default
 // aborted them mid-flight while the server finished and charged anyway.
 const CHARACTER_SHEET_TIMEOUT_MS = Number(process.env.KOLBO_CHARACTER_SHEET_TIMEOUT_MS) || 600000;
+
+/**
+ * There is no job id to poll: when the answer is lost the sheet still finishes, is saved to the media
+ * library and is charged. "timed out" makes the card say Not confirmed, without a Try Again button.
+ */
+async function postCharacterSheet(client, body, options) {
+  // The hosted connector must answer inside the chat app's 60 s limit, or this message never arrives.
+  const timeoutMs = options.apps === true ? waitWindowMs(options) : CHARACTER_SHEET_TIMEOUT_MS;
+  try {
+    return await client.post('/v1/visual-dna/character-sheet', body, { timeoutMs });
+  } catch (err) {
+    // mayHaveStarted = the connection dropped after the request left. No `data` = the body was not the API's JSON.
+    if (err.mayHaveStarted || err.code === 'REQUEST_TIMEOUT'
+      || (!err.data && (err.status >= 500 || err.status === 200))) {
+      err.message = 'The request timed out before the sheet was ready. It is most likely still being made and will be charged. '
+        + 'Do NOT call this tool again, that makes and charges a second sheet. In 1-2 minutes call list_media with type="image" and search="sheet": '
+        + 'the newest result is this sheet, use its url as character_sheet_url. If no new sheet is there after 5 minutes, ask the user before making another.';
+    }
+    throw err;
+  }
+}
 
 // Visual DNA caps reference media at 25MB per file (stricter than the
 // default _shared.resolveToBuffer cap — DNA profiles only need enough
@@ -179,9 +201,13 @@ function registerVisualDnaTools(server, client, options = {}) {
           id: d.id,
           title: d.name,
           subtitle: (d.dna_type || '') + (Array.isArray(d.tags) && d.tags.length ? ' · ' + d.tags.slice(0, 3).join(', ') : ''),
-          thumbnail: d.sheet_url || d.thumbnail_url || d.thumbnail,
+          thumbnail: d.thumbnail_small_url || d.sheet_url || d.thumbnail_url || d.thumbnail,
           url: d.sheet_url || d.thumbnail_url || d.thumbnail,
           media_type: 'image',
+          // For the agent: hosts that show the card drop the text. Whole descriptions are far too long here.
+          folder_id: d.folder_id,
+          has_voice_reference: d.has_voice_reference,
+          description: d.description ? String(d.description).slice(0, 200) : undefined,
           use_hint: 'Use Visual DNA "{TITLE}" (id: {ID}) in my next generation for character/style consistency.'
         })),
         total,
@@ -373,7 +399,7 @@ function registerVisualDnaTools(server, client, options = {}) {
   // ─── generate_character_sheet ──────────────────────────────
   server.tool(
     'generate_character_sheet',
-    "Generates a reference sheet image for a Visual DNA from 1 or more reference image URLs. Charges credits: before the user creates a Visual DNA, offer a sheet (it improves consistency) and run it only when they agree. sheet_type: character = multi-angle turnaround; product = angles plus branding, material and construction close-ups; environment = location angles plus one signature detail (no main character or recognizable face; an anonymous crowd is fine); style = one look applied to six varied subjects. Use reference images of one identity and look. The sheet keeps the reference's art style (2D stays 2D, photo stays photo). Returns character_sheet_url: pass it as character_sheet_url to create_visual_dna with the matching dna_type. Models: mirage-film-2 (3 credits) suits cinematic environments and invented characters; GPT Image 2.5 Flare or Sunburst and nano-banana-2 suit reference fidelity and legible text. This tool does not run GPT Image 2.6, Nano Banana 2.1 or Nano Banana 3; for those, use generate_image_edit with the character-sheet preset. For a film or ad, make a sheet for each character, location and prop the script needs and confirm the set with the user before generating video.",
+    "Generates a reference sheet image for a Visual DNA from 1 or more reference image URLs. Charges credits: before the user creates a Visual DNA, offer a sheet (it improves consistency) and run it only when they agree. sheet_type: character = multi-angle turnaround; product = angles plus branding, material and construction close-ups; environment = location angles plus one signature detail (no main character or recognizable face; an anonymous crowd is fine); style = one look applied to six varied subjects. Use reference images of one identity and look. The sheet keeps the reference's art style (2D stays 2D, photo stays photo). Returns character_sheet_url: pass it as character_sheet_url to create_visual_dna with the matching dna_type. Takes 1-2 minutes. If the call times out the sheet still finishes and is charged: do not call again, find it in list_media (type image, search 'sheet', newest first). Models: GPT Image 2.5 Flare or Sunburst and nano-banana-2 suit reference fidelity and legible text. For an invented character or environment with no reference image, use generate_image with the character-sheet preset (mirage-film-2 fits there). This tool does not run GPT Image 2.6, Nano Banana 2.1 or Nano Banana 3; for those, use generate_image_edit with the character-sheet preset. For a film or ad, make a sheet for each character, location and prop the script needs and confirm the set with the user before generating video.",
     {
       image_urls: z.array(z.string()).min(1).describe('Reference image URLs of the subject (for characters: front/side/varied angles work best). Use generated-image URLs or upload_media output.'),
       sheet_type: z.enum(['character', 'character_headless', 'character_bible', 'product', 'environment', 'style']).optional().describe('Sheet layout. character = front/back/face turnaround. character_headless = wardrobe/body refs with a headless front panel (use when clothing must change without fighting the face sheet). character_bible = denser production model-sheet (turnaround + faces + wardrobe + color swatches). product / environment / style = matching DNA types. Defaults to character. This IS the Character Sheet / Headless / Bible preset — do not call list_presets for those names.'),
@@ -382,20 +408,13 @@ function registerVisualDnaTools(server, client, options = {}) {
       project_id: projectIdField
     },
     async ({ image_urls, sheet_type, model, resolution, project_id }) => {
-      // The endpoint is blocking and a 2K multi-panel sheet routinely runs past the
-      // 120s default: the MCP aborted while kolbo-api kept going, finished, and
-      // billed — the user saw "Failed" for a sheet they had already paid for.
-      const result = await client.post(
-        '/v1/visual-dna/character-sheet',
-        {
-          image_urls,
-          ...(sheet_type ? { sheet_type } : {}),
-          ...(model ? { model } : {}),
-          ...(resolution ? { resolution } : {}),
-          ...(project_id ? { project_id } : {}),
-        },
-        { timeoutMs: CHARACTER_SHEET_TIMEOUT_MS },
-      );
+      const result = await postCharacterSheet(client, {
+        image_urls,
+        ...(sheet_type ? { sheet_type } : {}),
+        ...(model ? { model } : {}),
+        ...(resolution ? { resolution } : {}),
+        ...(project_id ? { project_id } : {}),
+      }, options);
       // `urls` is NOT redundant with character_sheet_url. Every generation-card
       // reader keys on `urls` — the MCP's own widget (apps/widgets/generation.js),
       // kolbo-code's kolbo-operation.ts mediaUrls(), and its operation.js urlsOf().

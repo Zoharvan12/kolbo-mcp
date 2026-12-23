@@ -71,7 +71,7 @@ function registerVoiceTools(server, client, options = {}) {
         const tags = [v.language, v.gender, v.accent].filter(Boolean).join(' · ');
         const styles = Array.isArray(v.styles) && v.styles.length ? ` | styles: ${v.styles.join(', ')}` : '';
         const v3 = v.v3_optimized ? ' [v3]' : '';
-        return `${v.voice_id} — ${v.name} (${v.provider})${v3}\n   ${tags}${styles}${v.description ? `\n   ${v.description}` : ''}`;
+        return `${v.voice_id} — ${v.name} (${v.provider})${v3}\n   ${tags}${styles}${v.description ? `\n   ${v.description}` : ''}${/^https:/.test(v.preview_url) ? `\n   preview: ${v.preview_url}` : ''}`;
       });
 
       const more = voices.length - (start + shownVoices.length);

@@ -161,16 +161,23 @@ function registerReviewTools(server, client) {
         }
       }
       let share_link;
+      let share_link_error;
       if (share) {
-        const r = await client.post(`/v1/review/collections/${encodeURIComponent(collection.id)}/share-links`, {
-          ...(role_label ? { role_label } : {}),
-          ...(share_permissions ? { permissions: share_permissions } : {}),
-        });
-        share_link = r && r.share_link;
+        // The album exists by now: a failed link is reported next to it, or a retry would build a second album.
+        try {
+          const r = await client.post(`/v1/review/collections/${encodeURIComponent(collection.id)}/share-links`, {
+            ...(role_label ? { role_label } : {}),
+            ...(share_permissions ? { permissions: share_permissions } : {}),
+          });
+          share_link = r && r.share_link;
+        } catch (err) {
+          share_link_error = err.message;
+        }
       }
       const album = { ...collection, open_url: `${APP}/review/grade/${collection.id}` };
-      const out = { success: failed.length === 0, album, ...(subAlbums.length ? { sub_albums: subAlbums } : {}), assets, ...(failed.length ? { failed } : {}), ...(share_link ? { share_link } : {}) };
-      out._hint = 'Give the user album.open_url (their Grade view)' + (share_link ? ' and share_link.share_url for the client' : '') + '. Later, read the Good/Bad + stars and notes with get_review_grading({ collection_id: album.id }).';
+      const out = { success: failed.length === 0, album, ...(subAlbums.length ? { sub_albums: subAlbums } : {}), assets, ...(failed.length ? { failed } : {}), ...(share_link ? { share_link } : {}), ...(share_link_error ? { share_link_error } : {}) };
+      out._hint = 'Give the user album.open_url (their Grade view)' + (share_link ? ' and share_link.share_url for the client' : '') + '. Later, read the Good/Bad + stars and notes with get_review_grading({ collection_id: album.id }).'
+        + (share_link_error ? ' The album is ready, only the client link failed: call create_review_share_link({ target_type: "collection", target_id: album.id }) for it. Do not create the album again.' : '');
       return { content: [{ type: 'text', text: JSON.stringify(out, null, 2) }] };
     }
   );

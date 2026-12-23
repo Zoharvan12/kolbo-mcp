@@ -953,9 +953,9 @@ async function main() {
       const realFetch = global.fetch;
       global.fetch = async () => new Response(JSON.stringify({
         success: false,
-        error: 'Insufficient credits for image. Your balance is 2, minimum required: 8.',
+        error: 'Insufficient credits. Required: 8, available: 2.',
         code: 'INSUFFICIENT_CREDITS',
-        balance: 2,
+        available: 2,
         required: 8,
         pricing_url: 'https://app.kolbo.ai/pricing',
       }), { status: 403 });
@@ -1013,13 +1013,13 @@ async function main() {
       if (new URL(sc.pack_url).searchParams.get('category') !== 'one_time') {
         throw new Error(`pack link does not open the credit-pack tab: ${sc.pack_url}`);
       }
-      // No pack covers it → the largest pack, flagged as not covering.
+      // No pack covers it → none is recommended; they all stay on the card.
       const big = new Error('Insufficient credits.');
       big.code = 'INSUFFICIENT_CREDITS';
-      big.data = { balance: 0, required: 9000 };
+      big.data = { balance: 0, required: 9000, required_is_minimum: false };
       const bigCard = await insufficientCreditsResult(fakeClient, big);
-      if (bigCard.structuredContent.recommended_pack?.key !== 'pack-l' || bigCard.structuredContent.recommended_pack.covers_shortfall) {
-        throw new Error('uncovered shortfall should fall back to the largest pack, marked as not covering');
+      if (bigCard.structuredContent.recommended_pack || bigCard.structuredContent.credit_packs.length !== 3) {
+        throw new Error('a pack that does not cover the shortfall must not lead the card');
       }
       // ChatGPT profile (commerce:false) must stay link- and price-free: OpenAI
       // rejected the app for commerce surfaces (and for the pricing iframe).

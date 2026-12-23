@@ -36,7 +36,7 @@ function mountPreview({ inline, granted = 'fullscreen' }) {
       setAttribute(k, v) { attrs[k] = v; },
       getAttribute(k) { return attrs[k] || null; },
       removeAttribute(k) { delete attrs[k]; },
-      addEventListener() {}, querySelector() { return null; }, pause() {},
+      addEventListener() {}, querySelector() { return null; }, pause() {}, focus() {},
       appendChild(child) { nodes.set(child.id, child); },
     };
     return node;

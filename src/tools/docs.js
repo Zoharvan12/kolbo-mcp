@@ -38,7 +38,7 @@ function registerDocTools(server, client) {
   // ─── list_docs ─────────────────────────────────────────────
   server.tool(
     'list_docs',
-    'List the user\'s AI Docs (Magic Pad documents) across all projects, most recently updated first. Pass `project_id` (from `list_projects`) to narrow to one project. Returns id, title, project_id, share state, and timestamps — use `get_doc` to read a doc\'s content.',
+    'List the user\'s AI Docs (Magic Pad documents) across all projects, most recently updated first. Pass `project_id` (from `list_projects`) to narrow to one project. Returns id, title, project_id, share state, and timestamps — use `get_doc` to read a doc\'s content. To get the link of a doc that is already shared, call `share_doc` with shared: true: it returns the same link.',
     {
       project_id: z.string().optional().describe('Restrict to docs in one project (ObjectId from `list_projects`). Omit to list across all projects.'),
       page: z.number().optional().describe('Page number, 1-indexed. Default: 1'),
@@ -52,7 +52,8 @@ function registerDocTools(server, client) {
       const qs = params.toString();
       const result = await client.get(`/v1/docs${qs ? '?' + qs : ''}`);
       const docs = result.docs || [];
-      const text = JSON.stringify({ docs, pagination: result.pagination || null }, null, 2);
+      const pagination = result.pagination || null;
+      const text = JSON.stringify({ docs, pagination }, null, 2);
 
       return listResult(text, {
         widget: 'list',
@@ -63,9 +64,9 @@ function registerDocTools(server, client) {
           subtitle: (d.updated_at ? String(d.updated_at).slice(0, 10) : '') + (d.is_shared ? ' · shared' : ''),
           open_url: d.share_url || null
         })),
-        total: docs.length,
+        total: pagination?.total ?? null,
         page_tool: 'list_docs',
-        next_args: docs.length >= (limit || 20) ? { project_id, page: (page || 1) + 1, limit } : undefined
+        next_args: pagination && pagination.page < pagination.pages ? { project_id, page: pagination.page + 1, limit: pagination.limit || limit } : undefined
       });
     }
   );

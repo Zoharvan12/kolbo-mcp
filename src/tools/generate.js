@@ -5,8 +5,9 @@
 
 const { z } = require('zod');
 const FormData = require('form-data');
-const { pollUntilDone, waitWindowMs } = require('../polling');
-const { resolveToBuffer, pollOrTimedOut, INLINE_WAIT_MS, creditFields, projectIdField, sessionIdField, inlineImageBlocks, linkFields, uiGenerating, asyncGenerating, uiCompleted, appsEnabled } = require('./_shared');
+const { pollUntilDone, isTransientPollError, waitWindowMs, failureReason } = require('../polling');
+const progress = require('../progress');
+const { resolveToBuffer, pollOrTimedOut, INLINE_WAIT_MS, creditFields, projectIdField, sessionIdField, inlineImageBlocks, linkFields, uiGenerating, asyncGenerating, uiCompleted, playbackFor, noCardHint, appsEnabled, partlyFailedHint } = require('./_shared');
 const { ownedUrl } = require('./owned-url');
 const { UI, uiResult, canonicalModelId, assertModelSupportsType, modelInfo, voiceInfo, resolveCatalogAspectRatio } = require('../apps');
 const { modelTypeForEditOperation, assertExecutableEditModel } = require('./editModelCatalog');
@@ -90,18 +91,26 @@ async function submitBatch(rawItems, submitOne) {
       `Split them across ${Math.ceil(rawItems.length / MAX_BATCH_PROMPTS)} calls of at most ${MAX_BATCH_PROMPTS}.`
     );
   }
-  const items = rawItems
+  const rows = rawItems
     .map((it) => (typeof it === 'object' && it !== null
       ? { input: it, label: String(it.prompt || '').trim() }
-      : { input: String(it).trim(), label: String(it).trim() }))
-    .filter((x) => x.label);
+      : { input: String(it).trim(), label: String(it).trim() }));
+  const items = rows.filter((x) => x.label);
+  if (!items.length) throw new Error('All prompts are empty: write what each one should show.');
   const settled = await Promise.allSettled(items.map((x) => submitOne(x.input)));
   const ok = [], failed = [];
   settled.forEach((s, i) => {
     if (s.status === 'fulfilled' && s.value && s.value.generation_id) ok.push({ prompt: items[i].label, gen: s.value });
     else failed.push({ prompt: items[i].label, error: (s.reason && s.reason.message) || 'submit failed' });
   });
-  if (!ok.length) throw new Error(`All ${items.length} batch submissions failed: ${failed[0].error}`);
+  if (!ok.length) {
+    // The code and data open the top-up card (insufficientCreditsResult), as for a single request.
+    const reasons = settled.map((s) => s.reason).filter(Boolean);
+    const { message = failed[0].error, code, status, data } = reasons.find((r) => r.code === 'INSUFFICIENT_CREDITS') || reasons[0] || {};
+    throw Object.assign(new Error(`All ${items.length} batch submissions failed: ${message}`), { code, status, data });
+  }
+  // A blank one is not sent. Unsaid, the set looks complete with one result missing.
+  rows.forEach((x, i) => { if (!x.label) failed.push({ prompt: `(item ${i + 1}: no prompt)`, error: 'Empty prompt, not submitted.' }); });
   return { ok, failed, ids: ok.map((o) => o.gen.generation_id) };
 }
 
@@ -114,33 +123,53 @@ async function submitBatch(rawItems, submitOne) {
 // kind:'status' grid, which already renders any mix of completed/processing
 // items correctly.
 async function pollBatch(client, batch, { interval, timeout }, toolName, submittedModel, inputs = {}) {
-  const polls = await Promise.all(batch.ids.map((id) => pollOrTimedOut(client, id, { interval, timeout })));
-  const generations = polls.map((p, i) => p.timedOut
-    ? { generation_id: batch.ids[i], prompt: batch.ok[i].prompt, status: 'processing', note: 'Still running — call get_generation_status with wait=true to collect it.' }
-    : { prompt: batch.ok[i].prompt, generation_id: batch.ids[i], status: 'completed', ...creditFields(polls[i].result), urls: p.result.result.urls, playback_urls: p.result.result.playback_urls });
+  // One entry per id, never a rejection: a blocked item must not hide the finished, paid ones.
+  const polls = await Promise.all(batch.ids.map((id) => pollOrTimedOut(client, id, { interval, timeout }).catch((err) => {
+    if (err?.name === 'AbortError') throw err; // the user stopped the call
+    if (err?.name === 'GenerationFailedError') return { failed: err };
+    progress.untrackGeneration(id); // only the check failed: the job may still be running
+    return { unread: err };
+  })));
+  if (polls.every((p) => p.failed)) throw polls[0].failed;
+  const generations = polls.map((p, i) => {
+    const row = { prompt: batch.ok[i].prompt, generation_id: batch.ids[i] };
+    if (p.failed) return { ...row, status: p.failed.state || 'failed', error: p.failed.reason || p.failed.message };
+    // generation_id first, so a host that cuts long output keeps it.
+    const running = { generation_id: row.generation_id, ...row };
+    if (p.unread) return { ...running, status: 'processing', note: `Its status could not be read (${p.unread.message}). Call get_generation_status with wait=true to collect it; do not generate it again.` };
+    if (p.timedOut) return { ...running, status: 'processing', note: 'Still running — call get_generation_status with wait=true to collect it.' };
+    return { ...row, status: 'completed', ...creditFields(p.result), urls: p.result.result.urls, playback_urls: p.result.result.playback_urls };
+  });
+  const _hint = partlyFailedHint(generations, batch.failed);
   const text = JSON.stringify({
     batch: true,
     session_id: batch.ok[0].gen.session_id,
     generations,
-    failed_submissions: batch.failed.length ? batch.failed : undefined
+    failed_submissions: batch.failed.length ? batch.failed : undefined,
+    _hint
   }, null, 2);
   // Name the model that actually ran — every id in one batch ran the same one.
-  const modelsRan = [...new Set(polls.filter((p) => !p.timedOut).map((p) => p.result.result && p.result.result.model).filter(Boolean))];
-  return uiCompleted({
+  const modelsRan = [...new Set(polls.map((p) => p.result?.result?.model).filter(Boolean))];
+  const out = await uiCompleted({
     tool: toolName, kind: 'status', client,
     model: modelsRan.length === 1 ? modelsRan[0] : (submittedModel || 'Generations'),
     gen: { generation_id: batch.ids[0], session_id: batch.ok[0].gen.session_id },
     settings: {},
     ...inputs,
+    failed_submissions: batch.failed,
     items: generations.map(g => ({
       id: g.generation_id,
       state: g.status,
+      error: g.error,
       title: g.prompt,
       url: Array.isArray(g.urls) ? g.urls[0] : undefined,
       urls: Array.isArray(g.urls) ? g.urls : undefined,
+      playback_urls: playbackFor(g.urls, g.urls, g.playback_urls),
       credits_used: g.credits_used,
     })),
   }, text);
+  if (_hint && out.structuredContent) out.structuredContent._hint = _hint;
+  return out;
 }
 
 // Same extension sniff the generation widget already does (kindFromTool in
@@ -154,6 +183,18 @@ function mediaKind(url) {
   if (/\.(glb|gltf|fbx|obj|usdz)$/.test(u)) return '3d';
   return 'image';
 }
+
+// What a finished job holds beyond its media files (kolbo-api sdk/controller.js
+// extractResult). Card hosts hand the model structuredContent only, so a key left out
+// there is lost to it. Flat keys, never `result`: a live card would read that instead.
+const RESULT_EXTRAS = [
+  'warning', 'speaker_face_rejected', 'download_url', 'subtitles_url', 'source_subtitles_url',
+  'lyrics', 'song_id', 'midi_data', 'wav_url', 'video_url', 'persona_voice_id',
+  'files', 'rigging', 'animation', 'texture_files',
+  'content', 'image_urls', 'video_urls', 'audio_urls',
+];
+const TRANSCRIPT_KEYS = ['text', 'srt_url', 'txt_url', 'word_by_word_srt_url', 'audio_url'];
+const present = (o, keys) => Object.fromEntries(keys.filter((k) => o && o[k] != null && o[k] !== '').map((k) => [k, o[k]]));
 
 // The speech settings the API says it APPLIED (status result, kolbo-api
 // sdk/controller.js extractResult). Keys are always present (null = not
@@ -261,7 +302,7 @@ const promptsField = (what) => z.array(z.string()).max(MAX_BATCH_PROMPTS).option
 const MORPHIOUS_MODELS = new Set(['kolbo-morphious-motion', 'kolbo-morphious-swap', 'kolbo-morphious-reframe', 'kolbo-morphious-lite-motion', 'kolbo-morphious-lite-swap', 'kolbo-morphious-happy-wan-motion', 'kolbo-morphious-happy-wan-swap']);
 const PROMPTLESS_NATIVE = new Set([...MORPHIOUS_MODELS, 'higgsfield-genjutsu-motion-transfer', 'higgsfield-genjutsu-object-swap']);
 const MORPHIOUS_GUIDE = ' MORPHIOUS / GENJUTSU (exactly ONE source video, omit duration - it comes from the source): higgsfield-genjutsu-motion-transfer and higgsfield-genjutsu-object-swap accept an omitted prompt, and so do the kolbo-morphious-* models (Morphious only needs the source video and references; it analyzes them itself). '
-  + 'kolbo-morphious-motion 1-30 images, 4-30s; kolbo-morphious-swap 0-30 images, 4-30s; both 480p/720p/1080p, output keeps the source shape. On motion and swap, plain resolution="480p" IS a Draft (list_models draft_resolutions; same 480p price, kept 7 days): finalize it to 1080p with edit_video operation="draft_quote" then "draft_enhance" (paid, quote first). Lite and reframe have no Draft. '
+  + 'kolbo-morphious-motion 1-30 images, 4-30s; kolbo-morphious-swap 0-30 images, 4-30s; both 480p/720p/1080p, output keeps the source shape. On motion and swap, plain resolution="480p" IS a Draft (list_models draft_resolutions; same 480p price, kept 7 days): finalize it to 1080p with video_tools operation="draft_quote" then "draft_enhance" (paid, quote first). Lite and reframe have no Draft. '
   + 'Lite (kolbo-morphious-lite-motion 1-10 images / kolbo-morphious-lite-swap 0-10 images) caps at 15s. '
   + 'Happy Wan (kolbo-morphious-happy-wan-motion 1-30 images / kolbo-morphious-happy-wan-swap 0-30 images) takes 2-45s sources, 480p/720p/1080p, no Styles: pick it for sources longer than 15s. '
   + 'kolbo-morphious-reframe: NO images/DNA, 1-300s, aspect_ratio REQUIRED (16:9, 9:16, 1:1, 4:3, 3:4, 21:9), 540p or 720p. '
@@ -280,14 +321,16 @@ function registerGenerateTools(server, client, options = {}) {
     ...opts,
     allowLocalFiles: !options.remote,
   });
-  // JSON-body tools (image_tools) cannot carry a file, so a local path is
-  // uploaded to the media library first and its CDN URL is sent instead.
-  // URLs pass through untouched.
+  // JSON-body tools (image_tools, video-from-video) cannot carry a file, so a local
+  // path is uploaded to the media library first and its CDN URL is sent instead.
+  // URLs pass through untouched; anything else throws, it is never dropped.
   const rehostLocal = async (source, kind, project_id) => {
     if (!source || isUrlSource(source)) return source;
     const file = await resolveInput(source, kind);
+    // The library reads a file of unknown type (.m4v, no extension) as a picture.
+    const known = file.contentType !== 'application/octet-stream';
     const form = new FormData();
-    form.append('file', file.buffer, { filename: file.filename, contentType: file.contentType });
+    form.append('file', file.buffer, { filename: file.filename, contentType: known ? file.contentType : kind === 'video' ? 'video/mp4' : file.contentType });
     if (project_id) form.append('project_id', project_id);
     const uploaded = await client.postMultipart('/v1/media/upload', form);
     const url = uploaded?.media?.url || uploaded?.url;
@@ -311,6 +354,11 @@ function registerGenerateTools(server, client, options = {}) {
   // to the constants in ../polling.js.
   const WAIT_WINDOW_MS = waitWindowMs(options);
   const WAIT_WINDOW_S = Math.round(WAIT_WINDOW_MS / 1000);
+  // Text hosts give up on a call after about 180s and then cancel its paid jobs, so every
+  // tool answers with the job id by 150s. Kobi Act (kolbo-api, clients "kobi-act*" and
+  // "kobi-agent") allows 32 minutes per call and still waits for a whole set.
+  const TEXT_WAIT_MS = 150000;
+  const setWaitMs = (longMs) => /^kobi-(act|agent)/.test(server?.server?.getClientVersion?.()?.name || '') ? longMs : TEXT_WAIT_MS;
   // What to tell a caller holding a still-running generation. Never "don't call
   // again" — for anything longer than the window, calling again IS the protocol.
   const stillRunningHint = (idsPhrase) =>
@@ -428,7 +476,7 @@ function registerGenerateTools(server, client, options = {}) {
       model: z.string().optional().describe('Model identifier — REQUIRED in practice: pick a specific model, do NOT omit (omitting = Smart Select auto-pick, which we avoid). Many text-to-image ids double as editors: the server auto-routes a base id to its editing variant when source_images is present (e.g. "gpt-image-2.6-sunburst" → gpt-image-2.6-sunburst/edit, "nano-banana-3" → nano-banana-3/edit) — passing the bare id is fine, no need to hunt for the "/edit" suffix yourself. BUT this only works for models that actually have a registered edit variant. For prompt-driven photoreal photo edits (object removal, keep-this-person/remove-the-rest, crowd cleanup, inpainting) the ONLY auto-pick defaults are the latest GPT Image ("gpt-image-2.6-flare" / "gpt-image-2.6-sunburst"; Sunburst when the image needs readable text or must not drift) or "nano-banana-3". For mask-based inpainting (mask_image_url) pick a row whose list_models type includes inpaint (today nano-banana-3/edit, gpt-image-2.5-*/edit, gpt-image-2/edit, nano-banana-2-image-editing). Do NOT auto-pick Flux 2 / flux-2/edit / Flux Klein — those are generate-from-scratch / style models; use them only if the user names Flux. If unsure, confirm the model appears in `list_models type="image_editing"` and choose by the strengths summary — Flux edit variants are named-only.'),
       source_images: z.array(z.string()).describe('PIXEL-ACCURATE compositing. Array of source images (URLs or absolute local paths) whose pixel content is composited into the output. **Cap: pass at most `max_reference_images` URLs from list_models for the chosen model — exceeding it is a deterministic 400.** Three modes the model auto-detects from input shape: (1) Single image → edit/transform that image. (2) Multiple images, one base + others → composite the others into the base. (3) Multiple images with no clear base → generate a new scene that pixel-accurately embeds the supplied images at positions described in the prompt. Mode 3 is the canonical pattern for thumbnails / branded compositions where exact-pixel logo + face fidelity matter. Refer to source images in the prompt by ordinal position ("FIRST source image", "SECOND source image") or use @image1/@image2 tags. Add "composite AS-IS, do not redraw or restyle" to lock pixels.'),
       reference_images: z.array(z.string()).optional().describe('STYLE/COMPOSITION inspiration, alongside `source_images` on the same call — does NOT embed reference pixels. Use when the edit should follow a look sampled from other images ("re-light this shot like these references"). The pixels that must survive the edit go in `source_images`; these only steer the look. **Cap: `source_images` + `reference_images` together must not exceed `max_reference_images` from list_models for the chosen model.**'),
-      aspect_ratio: z.string().optional().describe(aspectRatioDescribe('1:1')),
+      aspect_ratio: z.string().optional().describe('Pass "auto" to keep the shape of the source image: do that on every edit unless the user asked for another shape. Leaving it out makes a square, also from a wide or tall photo. ' + aspectRatioDescribe('1:1')),
       enhance_prompt: z.boolean().optional().describe('Enhance the prompt for better results. Default: false — only pass true if the user explicitly asks to enhance/improve the prompt.'),
       num_images: z.number().optional().describe('Number of output images. Default: 1'),
       visual_dna_ids: z.array(z.string()).optional().describe('Visual DNA profile IDs for character / style / product consistency. **Cap: pass at most `max_visual_dna` IDs from list_models for the chosen model.** How DNA works: the server fetches the DNA\'s reference images AND always injects its `description` field into the prompt as plaintext (by design — independent of enhance_prompt). For pixel-accurate face anchoring of a specific person on this tool, the PREFERRED pattern is to pass the face photo directly via source_images and OMIT visual_dna_ids — that way the face pixels anchor the output and no description text competes. Do NOT pass visual_dna_ids if source_images already contains the same person\'s face (face averaging). visual_dna_ids is best here for style / product DNAs.'),
@@ -538,15 +586,16 @@ function registerGenerateTools(server, client, options = {}) {
       moodboard_id: z.string().optional().describe('A single moodboard ID whose master_prompt and style_guide should shape every scene.'),
       moodboard_ids: z.array(z.string()).optional().describe('Multiple moodboard IDs when blending styles. Prefer `moodboard_id` for single moodboards.'),
       resolution: z.string().optional().describe('Resolution tier applied to every scene. Images: "1K" / "2K" / "3K" / "4K" / "8K". Videos: "720p" / "1080p" / "1440p" / "2160p". Values are model-dependent — call list_models and read supported_resolutions on the target model. Multiplied across every scene.'),
+      sound_enabled: z.boolean().optional().describe('Video mode only: AI-generated synced audio on every scene. Models that can switch sound off come back SILENT here unless this is `true`, so pass `true` whenever the user wants sound, speech or music in the scenes, and say so when a set was made without. Enabling sound may apply `sound_credit_multiplier` to the cost of every scene.'),
       font_ids: z.array(z.string().regex(/^[a-f0-9]{24}$/i)).max(3).optional().describe('Image workflows only: ready My Fonts family IDs applied to each scene. Requires supports_custom_fonts=true; do not create specimen references yourself.'),
       project_id: projectIdField
     },
-    async ({ prompt, scene_count, model, aspect_ratio, workflow_type, duration, enhance_prompt = false, reference_images, visual_dna_ids, moodboard_id, moodboard_ids, resolution, project_id, font_ids }) => {
+    async ({ prompt, scene_count, model, aspect_ratio, workflow_type, duration, enhance_prompt = false, reference_images, visual_dna_ids, moodboard_id, moodboard_ids, resolution, sound_enabled, project_id, font_ids }) => {
       model = await canonicalModelId(client, model, workflow_type === 'video' ? 'text_to_video' : 'text_to_img'); // lenient id resolution ("z-image" → "z-image/turbo")
       aspect_ratio = await resolveCatalogAspectRatio(client, model, aspect_ratio, workflow_type === 'video' ? 'text_to_video' : 'text_to_img');
       const gen = await client.post('/v1/generate/creative-director', {
         prompt, scene_count, model, aspect_ratio, workflow_type, duration, font_ids,
-        enhance_prompt, reference_images, visual_dna_ids, moodboard_id, moodboard_ids, resolution, project_id
+        enhance_prompt, reference_images, visual_dna_ids, moodboard_id, moodboard_ids, resolution, sound_enabled, project_id
       });
 
       const cdStatusUrl = `/v1/generate/creative-director/${gen.generation_id}/status`;
@@ -559,11 +608,9 @@ function registerGenerateTools(server, client, options = {}) {
         status_args: { generation_id: gen.generation_id, wait: true }
       });
 
-      // Video mode runs N scenes as parallel video generations, each of which
-      // can take several minutes — a whole batch routinely exceeds the 10-min
-      // image window. Give video batches 30 min (the server watchdog finalizes
-      // stuck batches around 15-30 min, so this aligns client + server).
-      const cdTimeout = workflow_type === 'video' ? 1800000 : 600000;
+      // Where the caller can wait for the whole set: video scenes can take several
+      // minutes each, and the server watchdog finalizes stuck sets around 15-30 min.
+      const cdTimeout = setWaitMs(workflow_type === 'video' ? 1800000 : 600000);
 
       let result;
       try {
@@ -593,6 +640,10 @@ function registerGenerateTools(server, client, options = {}) {
             _hint: `Still running after the poll window. Call get_creative_director_status with generation_id="${gen.generation_id}" to keep checking until state="completed" — do NOT re-run generate_creative_director.`
           }, null, 2) }] };
         }
+        // Only the check failed; the set is paid. Same rule as pollOrTimedOut.
+        if (err && err.name !== 'GenerationFailedError' && err.name !== 'AbortError') {
+          err.message = `Set ${gen.generation_id} was submitted and may still be running: call get_creative_director_status with that id, do not run this tool again. ${err.message}`;
+        }
         throw err;
       }
 
@@ -604,10 +655,14 @@ function registerGenerateTools(server, client, options = {}) {
           image_urls: s.image_urls,
           video_urls: s.video_urls
         }));
+      const failedScenes = (result.scenes || [])
+        .filter(s => s.status === 'failed')
+        .map(s => ({ scene_number: s.scene_number, title: s.title, error: s.error }));
 
       const cdText = JSON.stringify({
         ...creditFields(result),
         scenes,
+        ...(failedScenes.length ? { failed_scenes: failedScenes } : {}),
         total_scenes: result.scenes?.length || 0,
         completed_scenes: scenes.length,
         _followup_hint: 'Each scene is a separate asset. If the user asks to edit one scene, find that scene by scene_number/title and pass its image_urls[0] (or video_urls[0]) to generate_image_edit / image_tools / video_tools / generate_video_from_video. Do NOT re-run generate_creative_director unless the user explicitly wants a brand-new set.'
@@ -616,6 +671,50 @@ function registerGenerateTools(server, client, options = {}) {
       return { content: [{ type: 'text', text: cdText }] };
     }
   );
+
+  // When a set is stopped or fails, the API leaves the scenes it never finished on
+  // "processing" or "pending". Nothing will finish them any more: they ended with the set.
+  const endScenes = (status) => (status.scenes || []).map(s => (
+    !['cancelled', 'failed'].includes(status.state) || ['completed', 'failed'].includes(s.status) ? s
+      : { ...s, status: status.state, ...(status.state === 'failed' && !s.error ? { error: failureReason(status) } : {}) }));
+  const setScenes = (status) => endScenes(status).map(s => ({
+    scene_number: s.scene_number,
+    status: s.status,
+    title: s.title,
+    image_urls: s.image_urls || null,
+    video_urls: s.video_urls || null,
+    ...(s.error ? { error: s.error } : {})
+  }));
+  // One tile per output: a scene can hold several images.
+  const sceneTiles = (scenes, idOf) => scenes.flatMap(s => {
+    const tile = { id: idOf(s), state: s.status, error: s.error, title: s.title || ('Scene ' + s.scene_number) };
+    const media = [...(s.image_urls || []), ...(s.video_urls || [])];
+    return media.length ? media.map((url) => ({ ...tile, url })) : [tile];
+  });
+  // Same text-only gap as get_generation_status/pollBatch, called out below
+  // ("especially parallel VIDEO scenes that exceed the blocking poll window") —
+  // a CD batch checked after outliving one wait window rendered as a bare JSON
+  // dump, no scene thumbnails. Always ship the same kind:'status' grid.
+  const creativeDirectorCard = (status, generation_id, text) => {
+    const scenes = setScenes(status);
+    return uiCompleted({
+      // Also when get_generation_status asked: only under this name does a live card
+      // follow the set by its own id. The tile ids are scenes, nothing answers for them.
+      tool: 'get_creative_director_status', kind: 'status', client,
+      model: 'Generations', gen: { generation_id }, generation_id,
+      settings: {},
+      // The live card polls this tool and reads the batch state from here. Without
+      // it the first check, taken before any scene exists, looked finished.
+      state: status.state,
+      error: status.state === 'failed' ? failureReason(status) : undefined,
+      count: scenes.length,
+      scenes,
+      credits_used: creditFields(status).credits_used,
+      // Stopped while the scenes were still being planned: there is none to draw, but the set did end.
+      items: !scenes.length && status.state === 'cancelled' ? [{ id: generation_id, state: 'cancelled' }]
+        : sceneTiles(scenes, (s) => generation_id + '-' + s.scene_number),
+    }, text);
+  };
 
   // ─── get_creative_director_status ──────────────────────────
   // Creative Director uses a DEDICATED status route (per-scene state + all
@@ -637,30 +736,27 @@ function registerGenerateTools(server, client, options = {}) {
       if (wait) {
         try {
           status = await pollUntilDone(client, generation_id, {
-            interval: 15000,
+            interval: 5000,
             timeout: wait_seconds ? Math.min(wait_seconds * 1000, WAIT_WINDOW_MS) : WAIT_WINDOW_MS,
             statusUrl
           });
         } catch (err) {
           // A tracking timeout is not a failed paid generation. Return the
-          // latest batch state so the widget can start one new long wait.
-          if (!err?.timedOut) throw err;
+          // latest batch state so the widget can start one new long wait. A failed or
+          // cancelled batch is an answer too: read it back with its per-scene reasons.
+          if (!err?.timedOut && err?.name !== 'GenerationFailedError') throw err;
           status = await client.get(statusUrl, { retry429: false });
         }
       } else {
         status = await client.get(statusUrl, { retry429: false });
       }
-      const scenes = (status.scenes || []).map(s => ({
-        scene_number: s.scene_number,
-        status: s.status,
-        title: s.title,
-        image_urls: s.image_urls || null,
-        video_urls: s.video_urls || null
-      }));
+      const scenes = setScenes(status);
+      const error = status.state === 'failed' ? failureReason(status) : undefined;
       const completed = scenes.filter(s => s.status === 'completed').length;
       const text = JSON.stringify({
         ...creditFields(status),
         state: status.state,
+        ...(error ? { error } : {}),
         generation_id,
         progress: status.progress,
         scenes,
@@ -668,24 +764,11 @@ function registerGenerateTools(server, client, options = {}) {
         completed_scenes: completed,
         _hint: status.state === 'completed'
           ? 'All scenes terminal. Every completed scene\'s image_urls/video_urls are final.'
+          : status.state === 'failed' || status.state === 'cancelled'
+          ? `FINAL: this batch ${status.state === 'failed' ? 'failed. Tell the user why (see error)' : 'was cancelled'}. Do not check it again. Any completed scene's image_urls/video_urls are still valid.`
           : `Still running — not a failure. Each wait=true call blocks for at most ~${WAIT_WINDOW_S}s, and a video batch routinely outlasts several windows, so call get_creative_director_status again with wait=true and keep going until state is terminal. Scenes that already carry image_urls/video_urls are done; never re-run generate_creative_director.`
       }, null, 2);
-      // Same text-only gap as get_generation_status/pollBatch, called out in
-      // this tool's own comment above ("especially parallel VIDEO scenes that
-      // exceed the blocking poll window") — a CD batch checked here after
-      // outliving one wait window rendered as a bare JSON dump, no scene
-      // thumbnails. Always ship the same kind:'status' grid, one item per scene.
-      return uiCompleted({
-        tool: 'get_creative_director_status', kind: 'status', client,
-        model: 'Generations', gen: { generation_id },
-        settings: {},
-        items: scenes.map(s => ({
-          id: generation_id + '-' + s.scene_number,
-          state: s.status,
-          title: s.title || ('Scene ' + s.scene_number),
-          url: (Array.isArray(s.image_urls) && s.image_urls[0]) || (Array.isArray(s.video_urls) && s.video_urls[0]) || undefined,
-        })),
-      }, text);
+      return creativeDirectorCard(status, generation_id, text);
     }
   );
 
@@ -696,7 +779,7 @@ function registerGenerateTools(server, client, options = {}) {
   // retired textToVideoGeneration path and was stale.
   server.tool(
     'generate_video',
-    'Generate a video from a text prompt using Kolbo AI. For SEVERAL different videos, pass all their prompts in `prompts` in ONE call (one combined widget) — never a series of separate calls. For animating an existing still image into motion, use generate_video_from_image instead. For a coordinated multi-scene video campaign, use generate_creative_director with workflow_type="video". Supports reference images (for style/composition guidance) and Visual DNA for character consistency. Seedance 2/2.5 PERFORM quoted dialogue natively (synced voice, lip movement, room tone) — do not route scene dialogue to generate_speech or generate_lipsync; write it in ENGLISH or Latin transliteration of Hebrew ("shalom"), never Hebrew script: Seedance 2/2.5 do not support Hebrew speech, while Gemini Omni Flash 1.1 and Gemini Omni 1 do. Resolution is a credit MULTIPLIER (vs 720p: 480p x0.44, 1080p x2.25, 4k x4.95), so use a lower resolution for previews. For actual Seedance 2.5 Draft, explicitly pass resolution="480p-draft" with model="seedance-2-5", then use video_tools draft_quote/draft_enhance for paid finalization. Plain "480p" is a regular generation, not Draft. ROUTE BEFORE CALLING: when reference images anchor IDENTITY (specific characters, a specific product, a location that must match) — especially 2+ of them — that is generate_elements, not this tool; reference_images here are loose style/composition hints. Decide the right tool FIRST: a mis-routed call still starts a PAID generation, and switching tools afterwards without cancel_generation leaves the user paying for both. Returns the final video URL when complete.',
+    'Generate a video from a text prompt using Kolbo AI. For SEVERAL different videos, pass all their prompts in `prompts` in ONE call (one combined widget) — never a series of separate calls. For animating an existing still image into motion, use generate_video_from_image instead. For a coordinated multi-scene video campaign, use generate_creative_director with workflow_type="video". Supports Visual DNA for character consistency. Seedance 2/2.5 PERFORM quoted dialogue natively (synced voice, lip movement, room tone) — do not route scene dialogue to generate_speech or generate_lipsync; write it in ENGLISH or Latin transliteration of Hebrew ("shalom"), never Hebrew script: Seedance 2/2.5 do not support Hebrew speech, while Gemini Omni Flash 1.1 and Gemini Omni 1 do. Resolution is a credit MULTIPLIER (vs 720p: 480p x0.44, 1080p x2.25, 4k x4.95), so use a lower resolution for previews. For actual Seedance 2.5 Draft, explicitly pass resolution="480p-draft" with model="seedance-2-5", then use video_tools draft_quote/draft_enhance for paid finalization. Plain "480p" is a regular generation, not Draft. ROUTE BEFORE CALLING: when reference images anchor IDENTITY (specific characters, a specific product, a location that must match) — especially 2+ of them — that is generate_elements, not this tool; reference_images here takes one picture and animates it, like generate_video_from_image. Decide the right tool FIRST: a mis-routed call still starts a PAID generation, and switching tools afterwards without cancel_generation leaves the user paying for both. Returns the final video URL when complete.',
     {
       prompt: z.string().optional().describe('Text description of the video to generate. Required unless `prompts` is provided.'),
       prompts: promptsField('videos'),
@@ -704,7 +787,7 @@ function registerGenerateTools(server, client, options = {}) {
       aspect_ratio: z.string().optional().describe(aspectRatioDescribe('16:9')),
       duration: z.number().optional().describe('Duration in seconds. Must be a value in `supported_durations` from list_models, OR within `min_output_duration`-`max_output_duration` (whichever the model exposes). Default: 5'),
       enhance_prompt: z.boolean().optional().describe('Enhance the prompt. Default: false — only pass true if the user explicitly asks to enhance/improve the prompt.'),
-      reference_images: z.array(z.string()).optional().describe('Array of images (URLs or absolute local paths) used as visual references (style / composition / subject). **Cap: pass at most `max_reference_images` URLs from list_models for the chosen model — exceeding it is a deterministic 400.**'),
+      reference_images: z.array(z.string()).optional().describe('One image only (URL or absolute local path). It is animated: the video starts from this picture, same as generate_video_from_image. For several references use generate_elements; for a first and last frame use generate_first_last_frame.'),
       draft: z.boolean().optional().describe('Special Draft mode. True forces 480p Draft even if resolution says 1080p; false selects regular video. Only supported when list_models advertises draft capabilities. For Seedance 2.5 editing use model seedance-2-5-video-to-video with generate_video_from_video; the source duration and aspect ratio are preserved. Uses ordinary credits; finalize through draft_quote then draft_enhance.'),
       resolution: z.string().optional().describe('Video resolution or named tier. Read supported_resolutions and resolution_multipliers from list_models. Seedance 2.5 offers "480p-draft" on the same model: ordinary credits, then optional paid draft_quote/draft_enhance finalization. Regular "480p" remains a normal generation.'),
       preset_id: z.string().optional().describe('Preset ID from list_presets type="video" to apply a saved motion/style preset to this generation.'),
@@ -830,7 +913,7 @@ function registerGenerateTools(server, client, options = {}) {
           status_args: { generation_ids: batch.ids, wait: true },
           reference_images: items.map((item) => item.image_url)
         });
-        return pollBatch(client, batch, { interval: (batch.ok[0].gen.poll_interval_hint || 8) * 1000, timeout: 900000 }, 'generate_video_from_image', model);
+        return pollBatch(client, batch, { interval: (batch.ok[0].gen.poll_interval_hint || 8) * 1000, timeout: setWaitMs(900000) }, 'generate_video_from_image', model);
       }
 
       const gen = await client.post('/v1/generate/video/from-image', { ...shared, image_url, prompt });
@@ -1560,7 +1643,7 @@ function registerGenerateTools(server, client, options = {}) {
       if (returnsImmediately()) return submittedResult({ tool: 'change_voice', kind: 'audio', gen, client, prompt, settings: {} });
       const poll = await pollOrTimedOut(client, gen.generation_id, {
         interval: (gen.poll_interval_hint || 5) * 1000,
-        timeout: 180000
+        timeout: TEXT_WAIT_MS
       });
       if (poll.timedOut) return poll.timedOut;
       const result = poll.result;
@@ -1636,6 +1719,11 @@ function registerGenerateTools(server, client, options = {}) {
       // on Generating and then "Tracking paused". Widgets pass wait_seconds.
       const windowMs = wait_seconds ? Math.min(wait_seconds * 1000, WAIT_WINDOW_MS) : WAIT_WINDOW_MS;
 
+      // Card-only, like `inputs` below: a refused check (404, 401) will be refused again,
+      // a server error may pass, and the card has to tell them apart.
+      const checkFailures = {};
+      // Creative Director ids: the API answers them with scenes[] and no `result`.
+      const sets = {};
       // One status check (or blocking poll) per id. Never let one bad id
       // reject the whole batch — surface it as a failed entry instead.
       const checkOne = async (id) => {
@@ -1643,25 +1731,35 @@ function registerGenerateTools(server, client, options = {}) {
         // local file's uploaded URL, so without it a video-to-video card never
         // shows the video it transformed.
         const statusUrl = `/v1/generate/${encodeURIComponent(id)}/status?include=request`;
+        const read = async (url) => {
+          // The live card polls this and calls the host silent after 30s, so never sit out a 429 here.
+          const answer = await client.get(url, { retry429: false });
+          if (answer && Array.isArray(answer.scenes)) {
+            answer.scenes = endScenes(answer);
+            sets[id] = answer;
+          }
+          return answer;
+        };
         try {
           if (wait) {
-            // Widgets use this long-wait path. A 15s API check cadence keeps
-            // completion responsive without multiplying backend traffic for
-            // every card left open in a host conversation. The window itself is
+            // Only the assistant waits here (cards poll with wait:false), so check
+            // often enough that a finished job is told at once. The window itself is
             // bounded by the transport — see WAIT_WINDOW_MS above.
-            const result = await pollUntilDone(client, id, { interval: 15000, timeout: windowMs, statusUrl });
+            const result = await pollUntilDone({ get: read }, id, { interval: 5000, timeout: windowMs, statusUrl });
             return { generation_id: id, ...result };
           }
-          // The live card polls this and calls the host silent after 30s, so never sit out a 429 here.
-          const result = await client.get(statusUrl, { retry429: false });
+          const result = await read(statusUrl);
           return { generation_id: id, ...result };
         } catch (err) {
+          // What a stopped or unfinished set already made is paid for.
+          const scenes = sets[id] && { scenes: sets[id].scenes };
           if (err.timedOut) {
-            return { generation_id: id, state: 'processing', _timed_out: true, note: `Still running after this ~${WAIT_WINDOW_S}s wait window — call get_generation_status again with wait=true.` };
+            return { generation_id: id, state: 'processing', _timed_out: true, note: `Still running after this ~${WAIT_WINDOW_S}s wait window — call get_generation_status again with wait=true.`, ...scenes };
           }
           if (err.name === 'GenerationFailedError') {
-            return { generation_id: id, state: 'failed', error: err.message };
+            return { generation_id: id, state: err.state || 'failed', error: err.message, ...scenes };
           }
+          checkFailures[id] = err.status || undefined;
           return { generation_id: id, state: 'unknown', error: err.message };
         }
       };
@@ -1712,6 +1810,12 @@ function registerGenerateTools(server, client, options = {}) {
           ? 'This generation is in a FINAL state — do not poll it again.'
           : pendingHint;
         const singleText = JSON.stringify(single, null, 2);
+        const set = sets[single.generation_id];
+        if (set) {
+          const card = await creativeDirectorCard(set, single.generation_id, singleText);
+          card.structuredContent._hint = single._hint;
+          return card;
+        }
         const res = single.result || {};
         // A live generation card polls THIS branch from inside its own iframe,
         // and it reads structuredContent — never the text (apps/html.js
@@ -1727,7 +1831,7 @@ function registerGenerateTools(server, client, options = {}) {
         const extraContent = options.asyncGenerations && done && mediaKind(urls[0]) === 'image'
           ? await inlineImageBlocks(urls, { enabled: inlineImages, maxCount: 1, maxBytes: 512 * 1024, fetchTimeoutMs: 3000 })
           : undefined;
-        return uiCompleted({
+        const out = await uiCompleted({
           tool: 'get_generation_status', kind: done ? mediaKind(urls[0]) : 'status', client,
           // The model that ACTUALLY ran. A single-id check resolves one
           // generation, so 'Generations' here overwrote the real model name on
@@ -1742,8 +1846,10 @@ function registerGenerateTools(server, client, options = {}) {
           state: single.state,
           // The failure reason. The SDK always sends it, but this card dropped it, so a
           // failed generation surfaced as a bare "failed" with no way to act on it.
-          error: single.state === 'failed' ? single.error : undefined,
+          error: ['failed', 'unknown'].includes(single.state) ? single.error : undefined,
+          http_status: checkFailures[single.generation_id],
           urls: done ? urls : undefined,
+          playback_urls: done ? playbackFor(urls, res.urls, res.playback_urls) : undefined,
           thumbnail_url: res.thumbnail_url,
           // Music: the real song title and per-track covers. Without these the
           // finished card fell back to the tool label ("Generations — Track 1")
@@ -1783,22 +1889,27 @@ function registerGenerateTools(server, client, options = {}) {
           credits_used: creditFields(single).credits_used,
           items: [{
             id: single.generation_id,
+            type: single.type,
             state: single.state,
-            error: single.state === 'failed' ? single.error : undefined,
+            error: ['failed', 'unknown'].includes(single.state) ? single.error : undefined,
+            http_status: checkFailures[single.generation_id],
             title: res.prompt_used || res.prompt || undefined,
             url: Array.isArray(res.urls) ? res.urls[0] : undefined,
+            playback_urls: playbackFor(res.urls, res.urls, res.playback_urls),
           }],
         }, singleText, extraContent);
+        Object.assign(out.structuredContent, present(res, RESULT_EXTRAS), present(single, ['failure', '_hint']));
+        return out;
       }
 
-      const text = JSON.stringify({
+      const summary = {
         all_done: pending.length === 0,
         completed: results.filter(r => r.state === 'completed').length,
         failed: results.filter(r => r.state === 'failed' || r.state === 'cancelled').length,
         still_processing: pending.map(r => r.generation_id),
         _hint: pending.length === 0 ? doneHint : pendingHint,
-        generations: results
-      }, null, 2);
+      };
+      const text = JSON.stringify({ ...summary, generations: results }, null, 2);
 
       // Checking SEVERAL ids in one call — the "run N generations in parallel,
       // then check on all of them" pattern — is the one shape hasGeneratedOutput
@@ -1837,7 +1948,7 @@ function registerGenerateTools(server, client, options = {}) {
       const extraContent = options.asyncGenerations
         ? await inlineImageBlocks(completedImageUrls, { enabled: inlineImages, maxCount: 1, maxBytes: 512 * 1024, fetchTimeoutMs: 3000 })
         : undefined;
-      return uiCompleted({
+      const out = await uiCompleted({
         tool: 'get_generation_status', kind: 'status', client,
         model: modelsRan.length === 1 ? modelsRan[0] : 'Generations',
         gen: {
@@ -1848,23 +1959,41 @@ function registerGenerateTools(server, client, options = {}) {
         },
         settings: {},
         reference_images: actualRefs,
-        items: results.map(r => {
+        items: results.flatMap(r => {
           const res = r.result || {};
-          return {
+          const item = {
             id: r.generation_id,
+            type: r.type,
             state: r.state,
-            error: r.state === 'failed' ? r.error : undefined,
+            error: ['failed', 'unknown'].includes(r.state) ? r.error : undefined,
+            http_status: checkFailures[r.generation_id],
             title: res.prompt_used || res.prompt || undefined,
             url: Array.isArray(res.urls) ? res.urls[0] : undefined,
             // A live batch card reads these from structuredContent (its only
             // view of this response) to fill each cell and repaint its chips.
             urls: Array.isArray(res.urls) ? res.urls : undefined,
+            playback_urls: playbackFor(res.urls, res.urls, res.playback_urls),
             credits_used: creditFields(r).credits_used,
             model: res.model, model_name: res.model_name, model_icon: res.model_icon,
             reference_images: res.reference_images,
+            ...present(res, [...TRANSCRIPT_KEYS, ...RESULT_EXTRAS]),
+            ...present(r, ['failure']),
           };
+          const set = sets[r.generation_id];
+          if (!set) return [item];
+          const scenes = setScenes(set);
+          const tiles = sceneTiles(scenes, () => r.generation_id).map((t) => ({ ...t, urls: t.url ? [t.url] : undefined }));
+          // One item per id while anything runs, because a live card checks the items' ids again.
+          // Once all are final, one per picture.
+          if (pending.length || !tiles.length) {
+            const urls = tiles.flatMap((t) => t.urls || []);
+            return [{ ...item, scenes, url: urls[0], urls }];
+          }
+          return [{ ...item, scenes, ...tiles[0] }, ...tiles.slice(1)];
         }),
       }, text, extraContent);
+      Object.assign(out.structuredContent, summary);
+      return out;
     }
   );
 
@@ -1878,8 +2007,8 @@ function registerGenerateTools(server, client, options = {}) {
     'motion graphic, global image/video edit, creative director). Use when the user says ' +
     '"stop", "cancel that", "never mind" while something is still running, or to clear a ' +
     'stuck generation. Returns how many credits came back. A generation that already ' +
-    'finished or failed cannot be cancelled — you get a 409 with its current status, which ' +
-    'is not an error worth retrying. For Shorts Creator jobs use shorts_cancel instead.',
+    'finished or failed cannot be cancelled, and neither can one the provider is already ' +
+    'rendering in some models: you get cancelled=false with the reason and what to tell the user.',
     {
       generation_id: z.string().describe('The generation id to cancel, as returned by any generate_* tool or get_generation_status.')
     },
@@ -1898,9 +2027,14 @@ function registerGenerateTools(server, client, options = {}) {
           }]
         };
       } catch (err) {
-        // 409 = already terminal. That is an answer, not a failure — report it
-        // plainly so the model does not retry or apologise for a non-problem.
+        // A refusal is an answer, not a failure: say which one, so the model does not
+        // retry a finished job or call a job that is still rendering finished.
         const conflict = err.status === 409 || /cannot cancel/i.test(err.message || '');
+        const hint = {
+          PROVIDER_ALREADY_RUNNING: 'It is still rendering and cannot be stopped any more. It will finish, is charged as usual and lands in the media library. Tell the user that, do not retry the cancel, and collect it with get_generation_status (wait=true).',
+          PROVIDER_ALREADY_COMPLETED: 'It finished before the cancel arrived, so it was charged. Fetch it with get_generation_status and tell the user it is ready.',
+          CANCELLATION_SETTLEMENT_PENDING: 'The generation is cancelled; only the return of its credits is still being settled. Tell the user it stopped. Do not cancel it again; check_credits shows the balance once it is settled.',
+        }[err.code];
         return {
           content: [{
             type: 'text',
@@ -1908,9 +2042,11 @@ function registerGenerateTools(server, client, options = {}) {
               generation_id,
               cancelled: false,
               reason: err.message,
-              _hint: conflict
+              _hint: hint || (conflict
                 ? 'This generation already reached a final state, so there was nothing to cancel. Tell the user it had already finished — do not retry.'
-                : 'Cancel failed. Check the generation_id is correct via get_generation_status.'
+                : err.status >= 500
+                ? 'Kolbo could not stop it just now, so it may still be running. Try cancel_generation once more; if that fails too, tell the user and check it with get_generation_status.'
+                : 'Cancel failed. Check the generation_id is correct via get_generation_status.')
             }, null, 2)
           }]
         };
@@ -1945,7 +2081,7 @@ function registerGenerateTools(server, client, options = {}) {
       resolution: z.string().optional().describe('Video resolution or named tier: read supported_resolutions from list_models. For Seedance 2.5 Draft use resolution="480p-draft" on the matching public model: seedance-2-5 for creation, seedance-2-5-video-to-video for editing. Plain "480p" generates regular video, NOT Draft. Finalize an actual draft with video_tools operation="draft_quote" then "draft_enhance".'),
       sound_enabled: z.boolean().optional().describe('Enable (`true`) or disable (`false`) AI-generated synced audio on the output video. Honored by `sound_generation_type: "native"` models (Kling O3/V3, Veo 3.1, PixVerse V6). Omit to use `sound_enabled_by_default`. Enabling sound may apply `sound_credit_multiplier` to cost.'),
       keyframes: z.array(z.object({
-        image_url: z.string().describe('Public URL of the keyframe image'),
+        image_url: z.string().describe('URL or absolute local path of the keyframe image'),
         timestamp_seconds: z.number().describe('Moment on the OUTPUT timeline (seconds, 0 = first frame) where this image is pinned')
       })).optional().describe('Timeline-pinned keyframes for multi-keyframe models (e.g. "flux-3-keyframes", "luma-ray-3-2-storyboard"): the model generates the motion BETWEEN the pinned images. Only models with `supports_keyframes: true` in list_models accept this; cap = `max_keyframes` (FLUX 3: 10). Requires an explicit `duration` — timestamps beyond it are clamped. Ignored by ordinary elements models. OPTIONAL for flux-3-keyframes: if omitted, pass the images via reference_images instead — they are played through IN ORDER, timed from timing language in the prompt or spaced evenly. Pass explicit keyframes only when you need exact control.'),
       keep_original_sound: z.boolean().optional().describe('Kling 4 reference generation: preserve a reference video soundtrack. Requires reference_videos. Omit for generated synchronized audio.'),
@@ -1963,6 +2099,8 @@ function registerGenerateTools(server, client, options = {}) {
       aspect_ratio = await resolveCatalogAspectRatio(client, model, aspect_ratio, 'elements');
       validateVideoPrompt({ prompt, duration, aspect_ratio, multi_shots, multi_shot_count });
       if (!prompt && !PROMPTLESS_NATIVE.has(model)) throw new Error('prompt is required');
+      // The API takes keyframes as web addresses only, in both forms of the request below.
+      keyframes = keyframes && await Promise.all(keyframes.map(async (k) => ({ ...k, image_url: await rehostLocal(k.image_url, 'image', project_id) })));
 
       // Elements is the one tool that takes all three modalities, and either a
       // URL or a local path for any of them. Bucket every input by the kind the
@@ -2113,6 +2251,7 @@ function registerGenerateTools(server, client, options = {}) {
         reference_videos: urlsOf('video'),
         reference_audio: urlsOf('audio'),
         urls: result.result?.urls || [],
+        playback_urls: result.result?.playback_urls,
         thumbnail_url: result.result?.thumbnail_url || null,
         duration: result.result?.duration || null,
         credits_used: creditFields(result).credits_used,
@@ -2120,6 +2259,7 @@ function registerGenerateTools(server, client, options = {}) {
         ...creditFields(result),
         session_id: startResponse.session_id,
         urls: result.result?.urls || [],
+        playback_urls: result.result?.playback_urls,
         thumbnail_url: result.result?.thumbnail_url || null,
         duration: result.result?.duration || null,
         model: result.result?.model || null
@@ -2212,6 +2352,7 @@ function registerGenerateTools(server, client, options = {}) {
         settings: videoSettings({ duration, resolution, draft, aspect_ratio, enhance_prompt, visual_dna_ids }),
         reference_images: [firstSource, lastSource].filter(isUrlSource),
         urls: result.result?.urls || [],
+        playback_urls: result.result?.playback_urls,
         thumbnail_url: result.result?.thumbnail_url || null,
         duration: result.result?.duration || null,
         credits_used: creditFields(result).credits_used,
@@ -2219,6 +2360,7 @@ function registerGenerateTools(server, client, options = {}) {
         ...creditFields(result),
         session_id: startResponse.session_id,
         urls: result.result?.urls || [],
+        playback_urls: result.result?.playback_urls,
         thumbnail_url: result.result?.thumbnail_url || null,
         duration: result.result?.duration || null,
         model: result.result?.model || null
@@ -2236,7 +2378,7 @@ function registerGenerateTools(server, client, options = {}) {
       reference_image_url: z.string().url().optional().describe('Avatar 6 reference-video mode only: optional still of the same animated or illustrated character.'),
       stock_avatar: z.string().max(150).optional().describe('Avatar 6 identity-to-video only: the exact name of a stock presenter look marked lipsync_tool in list_avatar_stock_presenters, for example Abigail Sofa Front.'),
       resolution: z.enum(['1080p', '2k']).optional().describe('Avatar 6 output resolution. Defaults to 1080p.'),
-      aspect_ratio: z.enum(['16:9', '9:16', '1:1', '4:5', '5:4']).optional().describe('Avatar 6 stock presenters only: output framing.'),
+      aspect_ratio: z.enum(['16:9', '9:16', '1:1', '4:5', '5:4']).optional().describe('Avatar 6 stock presenters only, and 16:9 is the only shape they come in here; any other value is made in 16:9. For a vertical or square stock presenter use create_avatar_video (look_source stock): there the chosen look sets the shape.'),
       text_prompt: z.string().optional().describe('Optional text prompt (for performance-capable models). For Sync-3 this is the free-text emotion/acting prompt, e.g. "speaking with excitement, calm and serious". For OmniHuman 2.0 (model "bytedance/omnihuman-2.0", lipsync-image: one photo + 4-300s of audio, native 720p) it directs the scene, gestures and camera, e.g. "she sings on a small stage, slow push-in, hands on the mic".'),
       model: z.string().optional().describe('Model identifier. Use list_models type="lipsync-image" or type="lipsync-video" to see options. Pick a SPECIFIC model — do NOT omit (omitting = Smart Select auto-pick, which we avoid); call list_models for this type and choose the model that best fits the user\'s intent.'),
       bounding_box_target: z.array(z.number()).optional().describe('Optional bounding box [x, y, w, h] for multi-face inputs (Hedra Character3 style). Leave empty for single-face.'),
@@ -2271,6 +2413,13 @@ function registerGenerateTools(server, client, options = {}) {
       const stockMode = /^heygen\/avatar-6\/(?:turbo\/)?identity-to-video$/.test(model || '');
       if (!stockMode) model = await canonicalModelId(client, model, ['lipsync-image', 'lipsync-video']);
       const avatar6Video = /^heygen\/avatar-6\/(?:turbo\/)?ref-video-to-video$/.test(model || '');
+      const askedShape = aspect_ratio;
+      aspect_ratio = await resolveCatalogAspectRatio(client, model, aspect_ratio, ['lipsync-video', 'lipsync-image']);
+      // Hidden from the catalog, so the line above cannot know it: the API takes 16:9 only.
+      if (stockMode && aspect_ratio) aspect_ratio = '16:9';
+      const shapeWarning = stockMode && askedShape !== aspect_ratio
+        ? `Made in 16:9, not ${askedShape}: stock presenters in generate_lipsync come in 16:9 only. Tell the user. A vertical or square presenter is made with create_avatar_video (look_source stock).`
+        : undefined;
       if (stockMode ? (source || !stock_avatar) : !source) throw new Error(stockMode ? 'Choose a stock avatar instead of providing reference media.' : 'source is required (URL or absolute local path to image/video)');
       const seedDubbing = /^seed-audio-1\.5-(dub|translate)$/.test(model || '');
       if (!audio && !seedDubbing) throw new Error('audio is required (URL or absolute local path to audio file)');
@@ -2357,20 +2506,25 @@ function registerGenerateTools(server, client, options = {}) {
 
       if (returnsImmediately()) return submittedResult({
         tool: 'generate_lipsync', kind: 'video', gen: startResponse, client, model,
-        prompt: text_prompt, settings: { mode: 'lipsync' }, ...lipsyncRefs,
+        prompt: text_prompt, settings: { mode: 'lipsync' }, ...lipsyncRefs, warning: shapeWarning,
       });
 
       const poll = await pollOrTimedOut(client, startResponse.generation_id, {
         interval: (startResponse.poll_interval_hint || 8) * 1000,
         timeout: 150000
       });
-      if (poll.timedOut) return poll.timedOut;
+      if (poll.timedOut) {
+        if (shapeWarning) poll.timedOut.content.push({ type: 'text', text: shapeWarning });
+        return poll.timedOut;
+      }
       const result = poll.result;
+      const warning = [shapeWarning, result.result?.warning].filter(Boolean).join(' ');
 
-      return uiCompleted({
+      const out = await uiCompleted({
         tool: 'generate_lipsync', kind: 'video', gen: startResponse, client, model,
         prompt: text_prompt, settings: { mode: 'lipsync' }, ...lipsyncRefs,
         urls: result.result?.urls || [],
+        playback_urls: result.result?.playback_urls,
         thumbnail_url: result.result?.thumbnail_url || null,
         duration: result.result?.duration || null,
         credits_used: creditFields(result).credits_used,
@@ -2378,13 +2532,16 @@ function registerGenerateTools(server, client, options = {}) {
         ...creditFields(result),
         session_id: startResponse.session_id,
         urls: result.result?.urls || [],
+        playback_urls: result.result?.playback_urls,
         thumbnail_url: result.result?.thumbnail_url || null,
         duration: result.result?.duration || null,
         model: result.result?.model || null,
-        ...(result.result?.warning && { warning: result.result.warning }),
+        ...(warning && { warning }),
         ...(result.result?.subtitles_url && { subtitles_url: result.result.subtitles_url }),
         ...(result.result?.source_subtitles_url && { source_subtitles_url: result.result.source_subtitles_url })
       }, null, 2));
+      if (warning) out.structuredContent.warning = warning;
+      return out;
     }
   );
 
@@ -2403,18 +2560,18 @@ function registerGenerateTools(server, client, options = {}) {
       style_id: z.string().optional().describe('Morphious Styles only (kolbo-morphious-motion or kolbo-morphious-swap; Standard only, the Lite modes refuse a style): id of a look from list_morphious_styles (Kolbo catalog or a custom style the user made). Restyles the WHOLE video in that look; the style counts as reference image 1, so no reference_images are needed. Prompt optional.'),
       draft: z.boolean().optional().describe('Special Draft mode. True forces 480p Draft even if resolution says 1080p; false selects regular video. Only supported when list_models advertises draft capabilities. For Seedance 2.5 editing use model seedance-2-5-video-to-video with generate_video_from_video; the source duration and aspect ratio are preserved. Uses ordinary credits; finalize through draft_quote then draft_enhance.'),
       resolution: z.string().optional().describe('Video resolution or named tier: read supported_resolutions from list_models. For Seedance 2.5 Draft use resolution="480p-draft" on the matching public model: seedance-2-5 for creation, seedance-2-5-video-to-video for editing. Plain "480p" generates regular video, NOT Draft. Finalize an actual draft with video_tools operation="draft_quote" then "draft_enhance".'),
-      reference_images: z.array(z.string()).optional().describe('Array of reference image URLs for models that support additional image inputs. **Cap: pass at most `max_images` URLs from list_models — if `max_images === 0` the model does not accept image refs.** Examples: character reference images for Kling O1/O3, style reference for Aleph/gen4_aleph, character image for WAN VACE video-edit.'),
+      reference_images: z.array(z.string()).optional().describe('Array of reference images (URLs or absolute local paths) for models that support additional image inputs. **Cap: pass at most `max_images` URLs from list_models — if `max_images === 0` the model does not accept image refs.** Examples: character reference images for Kling O1/O3, style reference for Aleph/gen4_aleph, character image for WAN VACE video-edit.'),
       reference_audio_urls: z.array(z.string().url()).max(5).optional().describe('Muse Video 2 edits and continuation only. Up to 5 HTTPS voice or music URLs. Mention them as @Audio1, @Audio2 etc. Only the first 30 seconds of each are used.'),
-      reference_audios: z.array(z.string()).optional().describe('Happy Wan video edit only (happy-wan-video-to-video): up to 10 reference audio URLs (wav/mp3 work on every route), each 2-45 s, 45 s in total. Validated before credits; other models reject or ignore it.'),
-      reference_videos: z.array(z.string()).optional().describe('Muse Video 2 edits allow four extra Kolbo-hosted videos, each at least 4s and 30s total including source. Continue takes only the source. Array of additional reference video URLs for models that support multiple video inputs. **Cap: pass at most `max_videos` URLs from list_models — if `max_videos <= 1` only the source_video is accepted.** Example: WAN 2.6 reference-to-video accepts 1–3 reference videos.'),
-      elements: z.array(z.string()).optional().describe('Array of element image URLs. **Cap: pass at most `max_elements` URLs from list_models — if `max_elements === 0` the model does not accept elements.** Elements are style or character reference assets alongside the main video.'),
+      reference_audios: z.array(z.string()).optional().describe('Happy Wan video edit only (happy-wan-video-to-video): up to 10 reference audio clips, URLs or absolute local paths (wav/mp3 work on every route), each 2-45 s, 45 s in total. Validated before credits; other models reject or ignore it.'),
+      reference_videos: z.array(z.string()).optional().describe('Muse Video 2 edits allow four extra Kolbo-hosted videos, each at least 4s and 30s total including source. Continue takes only the source. Array of additional reference videos (URLs or absolute local paths) for models that support multiple video inputs. **Cap: pass at most `max_videos` URLs from list_models — if `max_videos <= 1` only the source_video is accepted.** Example: WAN 2.6 reference-to-video accepts 1–3 reference videos.'),
+      elements: z.array(z.string()).optional().describe('Array of element images (URLs or absolute local paths). **Cap: pass at most `max_elements` URLs from list_models — if `max_elements === 0` the model does not accept elements.** Elements are style or character reference assets alongside the main video.'),
       sound_enabled: z.boolean().optional().describe('Enable (`true`) or disable (`false`) AI-generated synced audio on the output video. Honored by `sound_generation_type: "native"` models (Kling O3/V3, Veo 3.1, PixVerse V6). Omit to use `sound_enabled_by_default`. Enabling sound may apply `sound_credit_multiplier` to cost.'),
       // VEED Subtitles (model: veed/subtitles) — burns styled subtitles into the video
       preset: z.string().optional().describe('VEED Subtitles only: caption style preset (e.g. "glass", "whisper", "fusion", "simple", "vegas"). Call list_models type="video_to_video" for the veed/subtitles model. Ignored by other models.'),
       source_language: z.string().optional().describe('VEED Subtitles only: BCP-47 code of the spoken language to improve transcription accuracy (e.g. "en-US", "es-ES", "he-IL"). Omit to auto-detect.'),
       translation_language: z.string().optional().describe('VEED Subtitles only: BCP-47 code to translate the subtitles into (e.g. "en-US", "fr-FR"). Omit to keep the original spoken language.'),
       srt_content: z.string().optional().describe('VEED Subtitles only: raw .srt subtitle text to burn in. When set, auto-transcription is skipped.'),
-      srt_file_url: z.string().optional().describe('VEED Subtitles only: URL to a .srt subtitle file. Alternative to srt_content. When set, auto-transcription is skipped.'),
+      srt_file_url: z.string().optional().describe('VEED Subtitles only: URL or absolute local path of a .srt subtitle file. Alternative to srt_content. When set, auto-transcription is skipped.'),
       vocabulary: z.array(z.object({
         word: z.string().describe('Correct spelling to enforce'),
         replaces: z.array(z.string()).describe('Mis-transcriptions to replace with `word`'),
@@ -2447,52 +2604,27 @@ function registerGenerateTools(server, client, options = {}) {
       aspect_ratio = await resolveCatalogAspectRatio(client, model, aspect_ratio, 'video_to_video');
       if (!source_video) throw new Error('source_video is required');
 
-      const isUrl = /^https?:\/\//i.test(source_video);
-      let startResponse;
-      if (isUrl) {
-        startResponse = await client.post('/v1/generate/video-from-video', {
-          video_url: source_video, prompt, model, aspect_ratio, duration, keep_original_sound, last_frame_url, enhance_prompt, visual_dna_ids, style_id, resolution, draft, sound_enabled,
-          reference_images, reference_videos, reference_audios, reference_audio_urls, elements, preset, source_language, translation_language,
-          srt_content, srt_file_url, vocabulary, customization,
-          enhancement_model, target_fps, slowdown_factor, output_format,
-          project_id, session_id
-        });
-      } else {
-        const resolved = await resolveInput(source_video, 'video');
-        const form = new FormData();
-        form.append('files', resolved.buffer, { filename: resolved.filename, contentType: resolved.contentType });
-        if (prompt) form.append('prompt', prompt);
-        if (preset) form.append('preset', preset);
-        if (source_language) form.append('source_language', source_language);
-        if (translation_language) form.append('translation_language', translation_language);
-        if (srt_content) form.append('srt_content', srt_content);
-        if (srt_file_url) form.append('srt_file_url', srt_file_url);
-        if (vocabulary) form.append('vocabulary', JSON.stringify(vocabulary));
-        if (customization) form.append('customization', JSON.stringify(customization));
-        if (model) form.append('model', model);
-        if (aspect_ratio) form.append('aspect_ratio', aspect_ratio);
-        if (duration !== undefined) form.append('duration', String(duration));
-        if (enhance_prompt !== undefined) form.append('enhance_prompt', String(enhance_prompt));
-        if (visual_dna_ids) form.append('visual_dna_ids', JSON.stringify(visual_dna_ids));
-        if (style_id) form.append('style_id', style_id);
-        if (resolution) form.append('resolution', resolution);
-        if (draft !== undefined) form.append('draft', String(draft));
-        if (sound_enabled !== undefined) form.append('sound_enabled', String(sound_enabled));
-        if (reference_images) form.append('reference_images', JSON.stringify(reference_images));
-        if (reference_videos) form.append('reference_videos', JSON.stringify(reference_videos));
-        if (reference_audio_urls) form.append('reference_audio_urls', JSON.stringify(reference_audio_urls));
-        if (reference_audios) form.append('reference_audios', JSON.stringify(reference_audios));
-        if (elements) form.append('elements', JSON.stringify(elements));
-        if (keep_original_sound !== undefined) form.append('keep_original_sound', String(keep_original_sound));
-        if (last_frame_url) form.append('last_frame_url', last_frame_url);
-        if (enhancement_model) form.append('enhancement_model', enhancement_model);
-        if (target_fps !== undefined) form.append('target_fps', String(target_fps));
-        if (slowdown_factor !== undefined) form.append('slowdown_factor', String(slowdown_factor));
-        if (output_format) form.append('output_format', output_format);
-        if (project_id) form.append('project_id', project_id);
-        if (session_id) form.append('session_id', session_id);
-        startResponse = await client.postMultipart('/v1/generate/video-from-video', form);
-      }
+      // Every file input goes up first, each file once: the API takes only web addresses
+      // and drops anything else without an error, so the paid video would miss that reference.
+      const uploads = new Map();
+      const hosted = (value, kind) => {
+        if (Array.isArray(value)) return Promise.all(value.map((v) => hosted(v, kind)));
+        if (!uploads.has(value)) uploads.set(value, rehostLocal(value, kind, project_id));
+        return uploads.get(value);
+      };
+      [source_video, reference_videos, reference_images, elements, last_frame_url, reference_audios, reference_audio_urls, srt_file_url] = await Promise.all([
+        hosted(source_video, 'video'), hosted(reference_videos, 'video'),
+        hosted(reference_images, 'image'), hosted(elements, 'image'), hosted(last_frame_url, 'image'),
+        hosted(reference_audios, 'audio'), hosted(reference_audio_urls, 'audio'), hosted(srt_file_url, 'document'),
+      ]);
+
+      const startResponse = await client.post('/v1/generate/video-from-video', {
+        video_url: source_video, prompt, model, aspect_ratio, duration, keep_original_sound, last_frame_url, enhance_prompt, visual_dna_ids, style_id, resolution, draft, sound_enabled,
+        reference_images, reference_videos, reference_audios, reference_audio_urls, elements, preset, source_language, translation_language,
+        srt_content, srt_file_url, vocabulary, customization,
+        enhancement_model, target_fps, slowdown_factor, output_format,
+        project_id, session_id
+      });
 
       if (returnsImmediately()) return submittedResult({
         tool: 'generate_video_from_video', kind: 'video', gen: startResponse, client, model,
@@ -2502,10 +2634,7 @@ function registerGenerateTools(server, client, options = {}) {
         reference_audio: reference_audio_urls || [],
         // The source clip IS the primary reference for a restyle — showing the
         // extra references while hiding the video being transformed was backwards.
-        reference_videos: [
-          ...(isUrl ? [source_video] : []),
-          ...(reference_videos || [])
-        ]
+        reference_videos: [...new Set([source_video, ...(reference_videos || [])])]
       });
 
       const poll = await pollOrTimedOut(client, startResponse.generation_id, {
@@ -2521,11 +2650,9 @@ function registerGenerateTools(server, client, options = {}) {
         settings: videoSettings({ duration, resolution, draft, aspect_ratio, mode: preset ? 'subtitles' : 'restyle', enhance_prompt, visual_dna_ids }),
         reference_images: [...(reference_images || []), ...(elements || [])],
         reference_audio: reference_audio_urls || [],
-        reference_videos: [
-          ...(isUrl ? [source_video] : []),
-          ...(reference_videos || [])
-        ],
+        reference_videos: [...new Set([source_video, ...(reference_videos || [])])],
         urls: result.result?.urls || [],
+        playback_urls: result.result?.playback_urls,
         thumbnail_url: result.result?.thumbnail_url || null,
         duration: result.result?.duration || null,
         credits_used: creditFields(result).credits_used,
@@ -2533,6 +2660,7 @@ function registerGenerateTools(server, client, options = {}) {
         ...creditFields(result),
         session_id: startResponse.session_id,
         urls: result.result?.urls || [],
+        playback_urls: result.result?.playback_urls,
         thumbnail_url: result.result?.thumbnail_url || null,
         duration: result.result?.duration || null,
         model: result.result?.model || null
@@ -2603,7 +2731,7 @@ function registerGenerateTools(server, client, options = {}) {
           };
           return uiResult(UI.transcript, JSON.stringify(payload, null, 2), {
             ...payload, widget: 'transcript', phase: 'completed',
-            audio_url: isUrl ? source : (r.audio_url || undefined),
+            audio_url: r.audio_url || (isUrl ? source : undefined),
           });
         }
       }
@@ -2612,7 +2740,7 @@ function registerGenerateTools(server, client, options = {}) {
         return uiResult(UI.transcript, JSON.stringify({
           status: 'submitted',
           generation_id: startResponse.generation_id,
-          _widget_note: 'A live Kolbo transcription widget is rendering above — it shows progress, the transcript text, and SRT/TXT download buttons. Tell the user it is transcribing. If you need the transcript text for a follow-up step, call get_generation_status ONCE with this generation_id and wait=true — it blocks until done; do NOT poll in a loop.',
+          _widget_note: 'A live Kolbo transcription widget is rendering above — it shows progress, the transcript text, and SRT/TXT download buttons. Tell the user it is transcribing. If you need the transcript text for a follow-up step, call get_generation_status ONCE with this generation_id and wait=true — it blocks until done; do NOT poll in a loop. ' + noCardHint('get_generation_status'),
         }, null, 2), {
           widget: 'transcript', phase: 'generating',
           generation_id: startResponse.generation_id,
@@ -3282,7 +3410,22 @@ function registerGenerateTools(server, client, options = {}) {
         reference_audio: [editBody.audio_url].filter(Boolean),
       };
 
-      if (operation === 'draft_quote') return { content: [{ type: 'text', text: JSON.stringify(gen, null, 2) }] };
+      if (operation === 'draft_quote') {
+        const text = JSON.stringify(gen, null, 2);
+        const quote = gen.data || gen;
+        if (!ui() || quote.credits == null) return { content: [{ type: 'text', text }] };
+        // Nothing runs here, so the card shows its list view: one row with the price. Those
+        // hosts hide the text from the assistant, hence the whole quote next to the row.
+        return uiResult(UI.generation, text, {
+          ...quote, widget: 'list', tool: 'video_tools', title: 'Draft quote',
+          items: [{
+            title: `Finish this draft${quote.resolution ? ` in ${quote.resolution}` : ''}`,
+            subtitle: [quote.modelName, quote.duration ? `${quote.duration}s` : ''].filter(Boolean).join(' · '),
+            badge: `${quote.credits} credits`
+          }],
+          total: 1
+        });
+      }
       const cardSettings = {
         mode: operation, duration, aspect_ratio, resolution,
         details: editDetails(operation, { scale, enhancement_model, target_fps, mode, enhancement_tier, enhancement_preset, bit_depth, scale_ratio, turbo, num_samples, preserve_speech, fps_boost, output_format }),
@@ -3307,12 +3450,14 @@ function registerGenerateTools(server, client, options = {}) {
         settings: cardSettings,
         ...editRefs,
         urls: result.result?.urls || [],
+        playback_urls: result.result?.playback_urls,
         duration: result.result?.duration || null,
         credits_used: creditFields(result).credits_used,
       }, JSON.stringify({
         ...creditFields(result),
         session_id: gen.session_id,
         urls: result.result?.urls || [],
+        playback_urls: result.result?.playback_urls,
         download_url: result.result?.download_url || null,
         edit_type: result.result?.edit_type || null,
         duration: result.result?.duration || null,
@@ -3324,37 +3469,48 @@ function registerGenerateTools(server, client, options = {}) {
   // ─── trim_video ────────────────────────────────────────────
   server.tool(
     'trim_video',
-    'Cut a section out of a video by start/end time (frame-accurate server-side trim, no credits for AI generation — pure processing). Source must be a Kolbo-hosted video URL (generated output or upload_media result). The tool waits for the job to finish (usually seconds) and returns the trimmed video URL.',
+    'Cut a section out of a video by start/end time (frame-accurate server-side trim, no credits for AI generation — pure processing). Source must be a Kolbo-hosted video URL (generated output or upload_media result). The tool waits for the job to finish (usually seconds) and returns the trimmed video URL, or status="failed" with the reason.',
     {
       video_url: z.string().describe('Kolbo-hosted URL of the source video.'),
       start_time: z.number().describe('Trim start, in seconds (>= 0).'),
       end_time: z.number().describe('Trim end, in seconds (> start_time, max 3600).'),
-      project_id: z.string().optional().describe('Project to file the trimmed video into (from list_projects).')
+      project_id: z.string().optional().describe('Project to file the trimmed video into (from list_projects).'),
+      job_id: z.string().optional().describe('Only to check a trim that was still running: the job_id trim_video returned, together with the same video_url, start_time and end_time. Nothing is cut again.')
     },
-    async ({ video_url, start_time, end_time, project_id }) => {
+    async ({ video_url, start_time, end_time, project_id, job_id }) => {
       const body = { video_url, start_time, end_time };
       if (project_id) body.project_id = project_id;
-      const submit = await client.post('/v1/video/trim', body);
+      const submit = job_id ? { jobId: job_id } : await client.post('/v1/video/trim', body);
       const jobId = submit.jobId || submit.generationId;
       if (!jobId) return { content: [{ type: 'text', text: JSON.stringify(submit, null, 2) }] };
-      // Poll the dedicated trim progress endpoint until done (~seconds).
-      const deadline = Date.now() + 180000;
+      // Poll the dedicated trim progress endpoint until done (~seconds), never past the
+      // point where the host gives up on the call.
+      const deadline = Date.now() + Math.min(WAIT_WINDOW_MS, TEXT_WAIT_MS);
       let last = submit;
       while (Date.now() < deadline) {
-        await new Promise(r => setTimeout(r, 4000));
-        last = await client.get(`/v1/video/trim/${encodeURIComponent(jobId)}`);
-        if (last.status === 'completed' || last.url || last.videoUrl) break;
-        if (last.status === 'failed') break;
+        await progress.wait(Math.min(4000, deadline - Date.now()));
+        try {
+          last = await client.get(`/v1/video/trim/${encodeURIComponent(jobId)}`);
+        } catch (err) {
+          if (!isTransientPollError(err)) throw err;
+        }
+        if (last.status === 'completed' || last.url || last.videoUrl || last.status === 'failed') break;
+        await progress.tick();
       }
+      const video = last.url || last.videoUrl || null;
+      const failed = !video && last.status === 'failed';
       return {
         content: [{
           type: 'text',
           text: JSON.stringify({
             job_id: jobId,
             status: last.status || 'processing',
-            video_url: last.url || last.videoUrl || null
+            video_url: video,
+            ...(failed ? { error: last.error || last.message || 'The trim failed and Kolbo gave no reason.' } : {}),
+            ...(!video && !failed ? { _hint: `Still cutting on the server; nothing is lost. Call trim_video again with the same video_url, start_time and end_time plus job_id="${jobId}": that only checks this job.` } : {})
           }, null, 2)
-        }]
+        }],
+        ...(failed ? { isError: true } : {})
       };
     }
   );
