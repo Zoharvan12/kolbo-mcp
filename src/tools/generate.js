@@ -5,6 +5,7 @@
 
 const { z } = require('zod');
 const FormData = require('form-data');
+const { publicApiErrorMessage } = require('../client');
 const { pollUntilDone, waitWindowMs } = require('../polling');
 const { resolveToBuffer, pollOrTimedOut, INLINE_WAIT_MS, creditFields, projectIdField, sessionIdField, inlineImageBlocks, linkFields, uiGenerating, asyncGenerating, uiCompleted, appsEnabled } = require('./_shared');
 const { ownedUrl } = require('./owned-url');
@@ -3340,27 +3341,31 @@ function registerGenerateTools(server, client, options = {}) {
   // ─── trim_video ────────────────────────────────────────────
   server.tool(
     'trim_video',
-    'Cut a section out of a video by start/end time (frame-accurate server-side trim, no credits for AI generation — pure processing). Source must be a Kolbo-hosted video URL (generated output or upload_media result). The tool waits for the job to finish (usually seconds) and returns the trimmed video URL.',
+    'Cut a section out of a video by start/end time (frame-accurate server-side trim, no credits for AI generation — pure processing). Source must be a Kolbo-hosted video URL (generated output or upload_media result). The tool waits for the job to finish (usually seconds) and returns the trimmed video URL. A long trim answers with status "processing" and a job_id: call trim_video again with only that job_id to get the result.',
     {
-      video_url: z.string().describe('Kolbo-hosted URL of the source video.'),
-      start_time: z.number().describe('Trim start, in seconds (>= 0).'),
-      end_time: z.number().describe('Trim end, in seconds (> start_time, max 3600).'),
-      project_id: z.string().optional().describe('Project to file the trimmed video into (from list_projects).')
+      video_url: z.string().optional().describe('Kolbo-hosted URL of the source video. Required for a new trim.'),
+      start_time: z.number().optional().describe('Trim start, in seconds (>= 0). Required for a new trim.'),
+      end_time: z.number().optional().describe('Trim end, in seconds (> start_time, max 3600). Required for a new trim.'),
+      project_id: z.string().optional().describe('Project to file the trimmed video into (from list_projects).'),
+      job_id: z.string().optional().describe('job_id of an earlier trim that was still processing. Pass it alone to pick up the result; nothing is trimmed again.')
     },
-    async ({ video_url, start_time, end_time, project_id }) => {
+    async ({ video_url, start_time, end_time, project_id, job_id }) => {
+      if (!job_id && (!video_url || start_time === undefined || end_time === undefined)) {
+        throw new Error('Pass video_url, start_time and end_time for a new trim, or only the job_id of an earlier one.');
+      }
       const body = { video_url, start_time, end_time };
       if (project_id) body.project_id = project_id;
-      const submit = await client.post('/v1/video/trim', body);
-      const jobId = submit.jobId || submit.generationId;
+      const submit = job_id ? null : await client.post('/v1/video/trim', body);
+      const jobId = job_id || submit.jobId || submit.generationId;
       if (!jobId) return { content: [{ type: 'text', text: JSON.stringify(submit, null, 2) }] };
       // Poll the dedicated trim progress endpoint until done (~seconds).
-      const deadline = Date.now() + 180000;
-      let last = submit;
-      while (Date.now() < deadline) {
+      const read = () => client.get(`/v1/video/trim/${encodeURIComponent(jobId)}`);
+      const ended = (job) => ['completed', 'failed', 'cancelled'].includes(job.status) || !!(job.url || job.videoUrl);
+      const deadline = Date.now() + WAIT_WINDOW_MS;
+      let last = submit || await read();
+      while (!ended(last) && Date.now() < deadline) {
         await new Promise(r => setTimeout(r, 4000));
-        last = await client.get(`/v1/video/trim/${encodeURIComponent(jobId)}`);
-        if (last.status === 'completed' || last.url || last.videoUrl) break;
-        if (last.status === 'failed') break;
+        last = await read();
       }
       return {
         content: [{
@@ -3368,7 +3373,9 @@ function registerGenerateTools(server, client, options = {}) {
           text: JSON.stringify({
             job_id: jobId,
             status: last.status || 'processing',
-            video_url: last.url || last.videoUrl || null
+            video_url: last.url || last.videoUrl || null,
+            error: last.error ? publicApiErrorMessage(last.error, 'The video could not be trimmed. Try again.') : undefined,
+            next_step: ended(last) ? undefined : 'Still trimming. Call trim_video again with only this job_id. Once it is done, the clip should also be in the library (list_media).'
           }, null, 2)
         }]
       };
