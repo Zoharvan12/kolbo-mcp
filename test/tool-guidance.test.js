@@ -1,0 +1,21 @@
+'use strict';
+// What a tool tells the agent before and after a call has to match what the server does.
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const { registerProjectTools } = require('../src/tools/projects');
+const { registerReviewTools } = require('../src/tools/review');
+const { registerMediaTools } = require('../src/tools/media');
+
+function toolsOf(register, client = {}) {
+  const tools = {};
+  register({ tool(name, description, schema, run) { tools[name] = { description, schema, run }; } }, client);
+  return tools;
+}
+
+test('a copied project with sessions left behind tells the agent to say so', async () => {
+  const stats = { warning: '1 session could not be copied. They are still in the original project, so keep it.' };
+  const { duplicate_project } = toolsOf(registerProjectTools, { post: async () => ({ data: { projectId: 'p2', stats } }) });
+  const answer = JSON.parse((await duplicate_project.run({ project_id: 'p1' })).content[0].text);
+  assert.deepEqual(answer.stats, stats);
+  assert.match(answer._hint, /`stats\.warning`.*tell the user/);
+});

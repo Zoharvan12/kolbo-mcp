@@ -294,7 +294,7 @@ function registerProjectTools(server, client) {
       const result = await client.post(`/v1/projects/${encodeURIComponent(project_id)}/duplicate`, {});
       const data = result.data || result;
       const open_url = buildProjectUrl(data.projectId);
-      return { content: [{ type: 'text', text: JSON.stringify({ ...data, open_url, _hint: 'Use this NEW projectId as project_id for work on the copy. `stats.notCopied` lists what did not travel — say so rather than letting the user discover it.' }, null, 2) }] };
+      return { content: [{ type: 'text', text: JSON.stringify({ ...data, open_url, _hint: 'Use this NEW projectId as project_id for work on the copy. `stats.notCopied` lists what did not travel — say so rather than letting the user discover it. `stats.warning`, when present, names sessions that could not be copied: tell the user.' }, null, 2) }] };
     }
   );
 
