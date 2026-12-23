@@ -156,16 +156,22 @@ function registerProjectTools(server, client) {
     "Read-only. Lists one session's generations. Each entry is one generation with its prompt and all of its outputs. The returned ids are the inputs of move_generations_to_session and split_session; a generation always moves with its outputs and the uploads only it used. session.total_media_count is all media filed under the session, uploads included; list them with list_media and session_id. Moving or splitting selected generations works for image, image-to-video, lipsync and video-to-video sessions; move other types whole with move_session.",
     {
       session_id: z.string().describe('The session ObjectId to inspect.'),
-      type: z.string().optional().describe('Optional session type hint to speed up the lookup. Omit if unsure.')
+      type: z.string().optional().describe('Optional session type hint to speed up the lookup. Omit if unsure.'),
+      limit: z.number().int().min(1).max(200).optional().describe('How many generations to return, oldest first. Default 100.'),
+      offset: z.number().int().min(0).optional().describe('How many to skip. Use it when has_more is true.')
     },
-    async ({ session_id, type }) => {
-      const path = `/v1/sessions/${encodeURIComponent(session_id)}/generations`;
-      const result = await client.get(path + (type ? `?type=${encodeURIComponent(type)}` : ''));
+    async ({ session_id, type, limit = 100, offset = 0 }) => {
+      const query = new URLSearchParams({ ...(type ? { type } : {}), limit, offset });
+      const result = await client.get(`/v1/sessions/${encodeURIComponent(session_id)}/generations?${query}`);
       const generations = result.generations || [];
+      const next = result.has_more ? offset + generations.length : undefined;
       const text = JSON.stringify({
         session: result.session,
+        total: result.total,
+        offset: result.offset,
+        has_more: result.has_more,
         generations,
-        _hint: 'This is an inventory, not a live generation. Pass the `id` values to `move_generations_to_session` (into an existing session) or `split_session` (into a new one). `in_flight: true` means it is still running and cannot be moved yet.'
+        _hint: (next ? `Only a part of the session: call again with offset=${next} for the next ones. ` : '') + 'This is an inventory, not a live generation. Pass the `id` values to `move_generations_to_session` (into an existing session) or `split_session` (into a new one). `in_flight: true` means it is still running and cannot be moved yet.'
       }, null, 2);
       return listResult(text, {
         widget: 'list',
@@ -176,7 +182,9 @@ function registerProjectTools(server, client) {
           subtitle: [g.status, g.output_count ? g.output_count + ' outputs' : null].filter(Boolean).join(' · '),
           badge: g.in_flight ? 'running' : g.status
         })),
-        total: generations.length
+        total: result.total ?? generations.length,
+        has_more: result.has_more,
+        ...(next ? { page_tool: 'list_session_generations', next_args: { session_id, type, limit, offset: next } } : {})
       });
     }
   );
