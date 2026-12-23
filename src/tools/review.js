@@ -483,7 +483,7 @@ function registerReviewTools(server, client) {
         canSetStatus: z.boolean().optional(),
       }).optional(),
       password: z.string().optional().describe('Optional NEW password to set on this guest review link. This is not the user\'s Kolbo password and must never contain an account credential.'),
-      allowed_emails: z.array(z.string()).optional(),
+      allowed_emails: z.array(z.string()).optional().describe('Only these people can open the link. Full email addresses only, like dana@acme.com: a name or a whole domain does not work.'),
       expires_at: z.string().optional().describe('ISO8601 expiry datetime.'),
     },
     async ({ target_type, target_id, ...body }) => {

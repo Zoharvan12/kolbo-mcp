@@ -19,3 +19,9 @@ test('a copied project with sessions left behind tells the agent to say so', asy
   assert.deepEqual(answer.stats, stats);
   assert.match(answer._hint, /`stats\.warning`.*tell the user/);
 });
+
+test('a guest link for certain people asks for full email addresses', () => {
+  const { allowed_emails } = toolsOf(registerReviewTools).create_review_share_link.schema;
+  assert.ok(allowed_emails.isOptional());
+  assert.match(allowed_emails.description, /Full email addresses only/);
+});
