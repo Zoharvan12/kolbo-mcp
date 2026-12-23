@@ -60,3 +60,10 @@ test('a search with nothing dropped or failed reads as before', async () => {
     assert.equal(found.structuredContent.note, undefined);
   }
 });
+
+test('an imported stock file names the project it landed in', async () => {
+  const run = (libraryItem) => tool(registerStockLibraryTools, 'import_stock_asset', { libraryItem })({ source: 'pexels', id: '1', project_id: 'p2' });
+  const item = (r) => JSON.parse(r.content[0].text.split('\n').slice(1).join('\n'));
+  assert.equal(item(await run({ _id: 'm1', url: 'u', project_id: 'p2' })).project_id, 'p2');
+  assert.equal('project_id' in item(await run({ _id: 'm1', url: 'u' })), false);
+});

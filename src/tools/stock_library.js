@@ -247,7 +247,7 @@ function registerStockLibraryTools(server, client, options = {}) {
     async (args) => {
       const result = await client.post('/v1/stock/import', args);
       const it = result.libraryItem || {};
-      return { content: [{ type: 'text', text: `${result.alreadyImported ? 'Already in library' : 'Imported'}: ${it.url || '(no url)'}\n${JSON.stringify({ id: it._id, mediaType: it.mediaType, filename: it.filename, url: it.url }, null, 2)}` }] };
+      return { content: [{ type: 'text', text: `${result.alreadyImported ? 'Already in library' : 'Imported'}: ${it.url || '(no url)'}\n${JSON.stringify({ id: it._id, project_id: it.project_id, mediaType: it.mediaType, filename: it.filename, url: it.url }, null, 2)}` }] };
     }
   );
 }
