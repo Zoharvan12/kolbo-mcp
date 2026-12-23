@@ -632,7 +632,7 @@ function registerProjectTools(server, client) {
     {
       project_id: z.string().describe('Project ObjectId (from list_projects).'),
       url: z.string().optional().describe('Website URL to fetch and analyze as a source.'),
-      text: z.string().optional().describe('Raw text to store as a source (script, notes, research). Kept verbatim for RAG; an AI summary is generated for display.'),
+      text: z.string().optional().describe('Raw text to store as a source (script, notes, research). The first 60,000 characters are kept verbatim for RAG; split a longer text into several sources. An AI summary is generated for display.'),
       title: z.string().optional().describe('Optional title for a text source.')
     },
     async ({ project_id, url, text, title }) => {

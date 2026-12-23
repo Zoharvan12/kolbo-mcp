@@ -34,3 +34,7 @@ test('deleting for good says what stays, and what an answer of 0 means', () => {
   }
   assert.match(tools.permanently_delete_media.description, /`deleted_count` is 0, nothing was deleted/);
 });
+
+test('a long text for the project knowledge is split before it is cut', () => {
+  assert.match(toolsOf(registerProjectTools).add_project_context.schema.text.description, /first 60,000 characters.*split a longer text/);
+});
