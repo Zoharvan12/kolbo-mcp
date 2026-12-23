@@ -1193,11 +1193,12 @@ async function uiCompleted(p, textPayload, extraContent) {
 const MAX_TEXT_CHARS = 20000;
 
 // A library search with no exact match drops filters until something is found, and names them.
-function droppedFiltersNote(names) {
+function droppedFiltersNote(names, source) {
   const dropped = [...new Set(names || [])];
-  return dropped.length
-    ? `No exact match. These filters were dropped, so the results may not match them: ${dropped.join(', ')}. Tell the user.`
-    : '';
+  if (!dropped.length) return '';
+  return source
+    ? `${source} had no exact match and dropped these filters, so its results may not match them: ${dropped.join(', ')}. Tell the user.`
+    : `No exact match. These filters were dropped, so the results may not match them: ${dropped.join(', ')}. Tell the user.`;
 }
 
 /**

@@ -44,12 +44,33 @@ test('a search says which filters it dropped and which sources did not answer', 
   assert.match((await tool(registerMusicLibraryTools, 'synci_search', music)({})).content[0].text, dropped);
   assert.match((await tool(registerMusicLibraryTools, 'synci_search', music, card)({})).structuredContent.note, dropped);
 
-  const sources = [{ source: 'kolbo-ai', relaxedFilters: ['category'] }, { source: 'pexels', relaxedFilters: undefined }, { source: 'pixabay', error: true }];
-  const said = /were dropped.*: category\. .*did not answer, so results may be missing: pixabay\./;
-  const found = await tool(registerStockLibraryTools, 'search_stock_media', { assets: [{ source: 'pexels', sourceId: '1' }], sources })({});
+  // The server names every filter a source could drop, set by this search or not.
+  const relaxedFilters = ['lengthBucket', 'subcategory', 'category'];
+  const sources = [{ source: 'kolbo-ai', relaxedFilters }, { source: 'pexels', relaxedFilters: undefined }, { source: 'pixabay', error: true }];
+  const said = /^kolbo-ai had no exact match and dropped these filters, so its results may not match them: category\. Tell the user\. .*did not answer, so results may be missing: pixabay\./m;
+  const found = await tool(registerStockLibraryTools, 'search_stock_media', { assets: [{ source: 'kolbo-ai', sourceId: '1' }], sources })({ category: 'Water' });
   assert.match(found.content[0].text, said);
   assert.match(found.structuredContent.note, said); // Kobi reads this one
-  assert.match((await tool(registerStockLibraryTools, 'search_stock_media', { assets: [], sources })({})).content[0].text, said);
+
+  const one = await tool(registerStockLibraryTools, 'search_stock_media', { assets: [{ source: 'kolbo-ai', sourceId: '1' }], relaxedFilters })({ source: 'kolbo-ai', category: 'Water' });
+  assert.match(one.structuredContent.note, /^No exact match\. These filters were dropped.*: category\. Tell the user\.$/);
+
+  const none = (await tool(registerStockLibraryTools, 'search_stock_media', { assets: [], sources })({ category: 'Water' })).content[0].text;
+  assert.match(none, /^No assets found\. These sources did not answer.*: pixabay\./);
+});
+
+test('a stock search does not name filters it did not set, or a source that gave no results', async () => {
+  const relaxedFilters = ['peopleCount', 'copySpace', 'timeOfDay', 'setting', 'subject', 'orientation'];
+  const sources = [{ source: 'kolbo-ai', relaxedFilters }, { source: 'pexels' }];
+  const note = async (from, args, answer) => {
+    const found = await tool(registerStockLibraryTools, 'search_stock_media', { assets: [{ source: from, sourceId: '1' }], ...answer })(args);
+    assert.match(found.content[0].text, /^Found 1 asset:\n\n\[/);
+    return found.structuredContent.note;
+  };
+  assert.equal(await note('pexels', { query: 'city skyline sunset' }, { sources }), undefined);
+  assert.equal(await note('kolbo-ai', { query: 'city skyline sunset' }, { sources }), undefined);
+  assert.equal(await note('kolbo-ai', { source: 'kolbo-ai', query: 'city' }, { relaxedFilters }), undefined);
+  assert.equal(await note('pexels', { orientation: 'landscape' }, { sources }), undefined); // Pexels kept the filter
 });
 
 test('a search with nothing dropped or failed reads as before', async () => {

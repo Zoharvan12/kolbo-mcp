@@ -65,8 +65,14 @@ function registerStockLibraryTools(server, client, options = {}) {
       // What the search could not do as asked: filters it dropped, sources that did not answer.
       const sources = result.sources || [];
       const failed = sources.filter((s) => s.error).map((s) => s.source);
+      // The server lists every filter a source could drop: also ones this search did not set, and
+      // also for a source that found nothing at all.
+      const dropped = (names, source) => (assets.some((a) => !source || a.source === source)
+        ? droppedFiltersNote((names || []).filter((name) => args[name]), source)
+        : '');
       const note = [
-        droppedFiltersNote([...(result.relaxedFilters || []), ...sources.flatMap((s) => s.relaxedFilters || [])]),
+        dropped(result.relaxedFilters),
+        ...sources.map((s) => dropped(s.relaxedFilters, s.source)),
         failed.length ? `These sources did not answer, so results may be missing: ${failed.join(', ')}. Try again in a moment.` : '',
       ].filter(Boolean).join(' ');
       if (!assets.length) return { content: [{ type: 'text', text: `No assets found. ${note ? note + ' ' : ''}Try a broader query, a different source/mediaType, or call get_stock_sources.` }] };
