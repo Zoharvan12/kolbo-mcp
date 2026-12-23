@@ -158,20 +158,21 @@ function registerProjectTools(server, client) {
       session_id: z.string().describe('The session ObjectId to inspect.'),
       type: z.string().optional().describe('Optional session type hint to speed up the lookup. Omit if unsure.'),
       limit: z.number().int().min(1).max(200).optional().describe('How many generations to return, oldest first. Default 100.'),
-      offset: z.number().int().min(0).optional().describe('How many to skip. Use it when has_more is true.')
+      offset: z.number().int().min(0).optional().describe('How many to skip. Use it when has_more is true. Moved generations leave the list, so read every page before moving or splitting any; after a move, start again at 0.')
     },
     async ({ session_id, type, limit = 100, offset = 0 }) => {
       const query = new URLSearchParams({ ...(type ? { type } : {}), limit, offset });
       const result = await client.get(`/v1/sessions/${encodeURIComponent(session_id)}/generations?${query}`);
       const generations = result.generations || [];
       const next = result.has_more ? offset + generations.length : undefined;
+      const more = next ? `Only a part of the session: call again with offset=${next} for the next ones. Read every page before you move or split any: moved ones leave the list, and the next offset would then skip others. After a move, start again at offset=0.` : undefined;
       const text = JSON.stringify({
         session: result.session,
         total: result.total,
         offset: result.offset,
         has_more: result.has_more,
         generations,
-        _hint: (next ? `Only a part of the session: call again with offset=${next} for the next ones. ` : '') + 'This is an inventory, not a live generation. Pass the `id` values to `move_generations_to_session` (into an existing session) or `split_session` (into a new one). `in_flight: true` means it is still running and cannot be moved yet.'
+        _hint: (more ? more + ' ' : '') + 'This is an inventory, not a live generation. Pass the `id` values to `move_generations_to_session` (into an existing session) or `split_session` (into a new one). `in_flight: true` means it is still running and cannot be moved yet.'
       }, null, 2);
       return listResult(text, {
         widget: 'list',
@@ -184,7 +185,7 @@ function registerProjectTools(server, client) {
         })),
         total: result.total ?? generations.length,
         has_more: result.has_more,
-        ...(next ? { page_tool: 'list_session_generations', next_args: { session_id, type, limit, offset: next } } : {})
+        ...(next ? { _hint: more, page_tool: 'list_session_generations', next_args: { session_id, type, limit, offset: next } } : {})
       });
     }
   );

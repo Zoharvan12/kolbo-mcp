@@ -25,6 +25,12 @@ test('list_session_generations asks for a page and says how to get the next one'
   const text = JSON.parse(first.content[0].text);
   assert.deepEqual([text.generations.length, text.total, text.has_more], [100, 250, true]);
   assert.match(text._hint, /offset=100/);
+  // Moving a page out shifts the rest down: offset=100 would then skip 100 of them.
+  // Hosts that show the card give the agent only structuredContent, so it is said there too.
+  for (const hint of [text._hint, first.structuredContent._hint]) {
+    assert.match(hint, /Read every page before you move or split any.*After a move, start again at offset=0/);
+  }
+  assert.match(schema.offset.description, /read every page before moving or splitting any; after a move, start again at 0/);
   assert.deepEqual([first.structuredContent.total, first.structuredContent.has_more], [250, true]);
 
   // The card's "more" button sends next_args back as they are.
@@ -34,6 +40,7 @@ test('list_session_generations asks for a page and says how to get the next one'
   const last = await run(second.structuredContent.next_args);
   assert.equal(last.structuredContent.items.length, 50);
   assert.equal('next_args' in last.structuredContent, false);
+  assert.equal('_hint' in last.structuredContent, false);
   assert.doesNotMatch(JSON.parse(last.content[0].text)._hint, /Only a part/);
 });
 
