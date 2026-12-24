@@ -792,17 +792,15 @@ async function main() {
     console.log('[smoke] variant model ids resolve to the base catalog model OK');
 
     // video_tools draft_enhance passes no model: the server picks a hidden engine.
-    // The card must still name it as Seedance 2.5 Draft Enhance with the
-    // Seedance icon, never "Smart Select".
+    // The draft decides the model, so the pending card names the operation, never one family.
     const { uiGenerating } = require('../src/tools/_shared');
     const sc = (await uiGenerating({
       wait_ms: 50, // the fake job never finishes
       tool: 'video_tools', kind: 'video', client, prompt: '',
       gen: { generation_id: 'g-draft' }, settings: { mode: 'draft_enhance' },
     })).structuredContent;
-    if (sc.model_name !== 'Seedance 2.5 Draft Enhance') throw new Error(`draft_enhance chip shows "${sc.model_name}"`);
-    if (!String(sc.model_icon || '').includes('seedance.svg')) throw new Error(`draft_enhance chip icon: ${sc.model_icon}`);
-    console.log('[smoke] draft_enhance card names Seedance 2.5 Draft Enhance OK');
+    if (sc.model_name !== 'Draft Enhance' || sc.model_icon) throw new Error(`draft_enhance chip shows "${sc.model_name}" ${sc.model_icon}`);
+    console.log('[smoke] draft_enhance card names the operation only OK');
 
     // Midjourney returns 4 images per generation whatever num_images says; the
     // card must expect 4 per prompt (2 prompts = 8), not one per prompt.

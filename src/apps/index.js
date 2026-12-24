@@ -408,17 +408,20 @@ async function modelInfoMap(client) {
 
 /** Resolve one model's { icon, eta, name }; missing → all null. */
 // Engines hidden from /v1/models that still reach a card, shown as the public
-// model the user actually knows. draft_enhance finalizes a Seedance 2.5 Draft;
-// its engine id is internal, so the card showed "Smart Select" / a raw id.
+// model the user actually knows. The engine ids are internal, so without this the
+// card showed "Smart Select" / a raw id.
 const DISPLAY_ALIASES = {
   'flux-3-draft-enhance': { base: 'seedance-2-5', name: 'Seedance 2.5 Draft Enhance' },
   'video-draft-enhance': { base: 'seedance-2-5', name: 'Seedance 2.5 Draft Enhance' },
+  'kling/v4.5-preview/draft-to-video': { base: 'kling/v4.5-preview/text-to-video', name: 'Kling 4.5 Draft Enhance' },
+  'kling/v4.5-preview/reference-draft-to-video': { base: 'kling/v4.5-preview/reference-to-video', name: 'Kling 4.5 Draft Enhance' },
   // Billing SKU every ElevenLabs CLONED voice reports; its version shows in the
   // separate "Model V4/V3/V2" chip, so the model chip is just the provider.
   'fal_elevenlabs_tts': { base: 'eleven_v4', name: 'ElevenLabs' },
 };
-// Operations whose engine is picked server-side when no model is passed.
-const OPERATION_ENGINES = { draft_enhance: 'flux-3-draft-enhance' };
+// Operations whose engine is picked server-side when no model is passed. The draft
+// decides the model (Seedance, Kling, FLUX ...), so the pending card names the operation only.
+const OPERATION_NAMES = { draft_enhance: 'Draft Enhance' };
 
 async function modelInfo(client, modelName) {
   if (!modelName) return { icon: null, eta: null, name: null };
@@ -933,7 +936,7 @@ module.exports = {
   appsEnabled,
   modelIcon,
   modelInfo,
-  OPERATION_ENGINES,
+  OPERATION_NAMES,
   modelInfoMap,
   voiceInfo,
   canonicalModelId,
