@@ -723,7 +723,7 @@ function buildProjectUrl(projectId, opts = {}) {
 // ui://kolbo/generation.html widget takes over: live progress, inline result,
 // action buttons. Text-only hosts never enter this path — their blocking
 // behavior and response bytes are UNCHANGED.
-const { UI, uiResult, appsEnabled, modelInfo, OPERATION_ENGINES } = require('../apps');
+const { UI, uiResult, appsEnabled, modelInfo, OPERATION_NAMES } = require('../apps');
 
 /**
  * Chip identity for a model: the CLEAN display name + its icon, resolved from
@@ -732,12 +732,11 @@ const { UI, uiResult, appsEnabled, modelInfo, OPERATION_ENGINES } = require('../
  * or a display name) — the card must never show the raw id.
  */
 // `operation`: an edit whose engine the server picks when no model is passed
-// (draft_enhance) still names that engine on the chip, not "Smart Select".
+// (draft_enhance) names the operation on the chip, not "Smart Select".
 // `model` itself stays unset so Recreate never pins a hidden engine id.
 async function modelChipFields(client, model, operation) {
-  const lookup = model || (operation && OPERATION_ENGINES[operation]);
-  const info = await modelInfo(client, lookup).catch(() => null);
-  if (!model && info && info.name) return { model: 'Smart Select', model_name: info.name, model_icon: info.icon || null };
+  if (!model && operation && OPERATION_NAMES[operation]) return { model: 'Smart Select', model_name: OPERATION_NAMES[operation], model_icon: null };
+  const info = await modelInfo(client, model).catch(() => null);
   return {
     model: model || 'Smart Select',
     model_name: (info && info.name) || model || 'Smart Select',
