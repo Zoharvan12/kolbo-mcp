@@ -2674,14 +2674,14 @@ function registerGenerateTools(server, client, options = {}) {
   // ─── transcribe_audio ──────────────────────────────────────
   server.tool(
     'transcribe_audio',
-    'Transcribe audio or video into text + SRT subtitles. Source can be a URL or an absolute local file path. Returns the full text, SRT content, duration, and download URLs for .srt/.txt files. Works on both audio-only files (mp3, wav, m4a) and videos with audio tracks (mp4, mov, webm). Supports language selection, speaker diarization, audio-event tagging, and SRT subtitle formatting controls.',
+    'Transcribe audio or video into text + SRT subtitles. Source can be a URL or an absolute local file path. Returns the full text, SRT content, duration, and download URLs for .srt/.txt files. Works on both audio-only files (mp3, wav, m4a) and videos with audio tracks (mp4, mov, webm). Every transcript includes the SRT, a word-by-word SRT and speaker labels, at one price per started minute. Supports language selection, audio-event tagging, and SRT subtitle formatting controls.',
     {
       source: z.string().describe('URL or absolute local path to the audio / video file to transcribe'),
       language: z.string().optional().describe('Language code of the speech (e.g. "en", "he", "es"). Omit to auto-detect.'),
-      diarize: z.boolean().optional().describe('Detect and label distinct speakers. Default: false.'),
+      diarize: z.boolean().optional().describe('Speaker labels are always included. Kept for older callers; the value is ignored.'),
       tag_audio_events: z.boolean().optional().describe('Tag non-speech audio events (laughter, applause, music) in the transcript. Default: false.'),
       remove_punctuation: z.boolean().optional().describe('Strip punctuation from the transcript. Default: false.'),
-      generate_srt: z.boolean().optional().describe('Produce SRT + word-by-word SRT subtitle files. Default: true.'),
+      generate_srt: z.boolean().optional().describe('SRT and word-by-word SRT files are always included. Kept for older callers; false is ignored.'),
       words_per_line: z.number().optional().describe('SRT: max words per subtitle line, 1–18. Default: 12.'),
       lines_per_subtitle: z.number().optional().describe('SRT: max lines per subtitle cue, 1–4. Default: 2.'),
       stretch_captions: z.boolean().optional().describe('SRT: extend each cue\'s end time to the next cue\'s start (gap-free subtitles). Default: true.'),
