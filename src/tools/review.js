@@ -305,7 +305,7 @@ function registerReviewTools(server, client) {
   // ─── Grading (Good/Bad, stars, notes with drawings, per image) ─
   server.tool(
     'get_review_grading',
-    "Read how the user graded an image batch in a review collection: every image in upload order with its file name, the reader's own Good/Bad + 1-5 stars (my_mark), every reviewer's marks, and the notes with drawings (each drawing has a bbox in 0..1 and a mask_url; fetch the exact mask with get_review_comment_mask). An album with sub-albums covers all of them: sub_albums lists each with its counts and every image carries sub_album_id. After reading, propose fixes per image (what to change, which tool/model, credit cost) and WAIT for the user's yes before generating anything. Never regenerate automatically.",
+    "Read EVERYTHING left on an album (review collection), files of any kind: every file in upload order (`images`, videos and audio included, see media_type) with its status, the reader's own Good/Bad + 1-5 stars (my_mark), every reviewer's marks, and every note with its replies, voice note (voice_memo.transcript is what they said; a voice-only note has an empty body), timecodes, attached files, reactions and drawing (bbox in 0..1 and a mask_url; fetch the exact mask with get_review_comment_mask). album_notes are the notes on the album or a sub-album as a whole. Notes are those of each file's current version; other_versions says which earlier versions also have notes (read them with list_review_comments and version_media_id). An album with sub-albums covers all of them: sub_albums lists each with its counts and every image carries sub_album_id. After reading, propose fixes per image (what to change, which tool/model, credit cost) and WAIT for the user's yes before generating anything. Never regenerate automatically.",
     { collection_id: z.string() },
     async ({ collection_id }) => {
       const result = await client.get(`/v1/review/collections/${encodeURIComponent(collection_id)}/grading`);
@@ -379,10 +379,10 @@ function registerReviewTools(server, client) {
   // ─── Comments ────────────────────────────────────────────────
   server.tool(
     'list_review_comments',
-    'List text comments on a review asset (default: current version media). Optional `version_media_id` for a specific version.',
+    "Read EVERYTHING reviewers left on one file (video, image or audio): text, voice notes (voice_memo.transcript is what they said; a voice-only note has an empty body), replies (parent_note_id), timecodes in seconds and the shot, drawings and pins (annotations; frame_thumbnail_url is the video frame with the drawing on it), attached files, reactions, resolved state, and guests by name. Notes sit on a VERSION: this reads the current one, and other_versions lists the versions that also have notes; call again with that version_media_id to read them. Notes on a whole album: list_review_album_comments.",
     {
       asset_id: z.string(),
-      version_media_id: z.string().optional(),
+      version_media_id: z.string().optional().describe('Read an earlier version: a version_media_id from other_versions, or versions[].media_id from get_review_asset.'),
     },
     async ({ asset_id, version_media_id }) => {
       const qs = version_media_id ? `version_media_id=${encodeURIComponent(version_media_id)}` : '';
@@ -410,6 +410,29 @@ function registerReviewTools(server, client) {
     },
     async ({ asset_id, ...body }) => {
       const result = await client.post(`/v1/review/assets/${encodeURIComponent(asset_id)}/comments`, body);
+      return { content: [{ type: 'text', text: JSON.stringify(result, null, 2) }] };
+    }
+  );
+
+  server.tool(
+    'list_review_album_comments',
+    'Read the notes left on an album (review collection) as a whole and on its sub-albums, with replies, voice notes (voice_memo.transcript), attached files and reactions. album_id is the album, sub_album_id the sub-album a note sits on (null = the album itself). These are not notes on a single file: get_review_grading returns both together, list_review_comments reads one file.',
+    { collection_id: z.string().describe('Album or sub-album id from list_review_collections.') },
+    async ({ collection_id }) => {
+      const result = await client.get(`/v1/review/collections/${encodeURIComponent(collection_id)}/comments`);
+      return { content: [{ type: 'text', text: JSON.stringify(result, null, 2) }] };
+    }
+  );
+
+  server.tool(
+    'create_review_album_comment',
+    'Leave a text note on a whole album or on one sub-album, not on a single file (that is create_review_comment). Reply, edit, resolve and delete it with the same review comment tools.',
+    {
+      collection_id: z.string().describe('Album or sub-album id from list_review_collections.'),
+      body: z.string().describe('The note text.'),
+    },
+    async ({ collection_id, body }) => {
+      const result = await client.post(`/v1/review/collections/${encodeURIComponent(collection_id)}/comments`, { body });
       return { content: [{ type: 'text', text: JSON.stringify(result, null, 2) }] };
     }
   );

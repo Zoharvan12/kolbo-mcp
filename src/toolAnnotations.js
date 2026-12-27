@@ -36,7 +36,7 @@ const READ_ONLY = [
   'list_session_generations',
   'list_agents', 'list_skills', 'read_kolbo_skill', 'list_docs', 'get_doc',
   'get_review_storage_usage', 'list_review_assets', 'get_review_asset',
-  'list_review_collections', 'list_review_comments', 'list_review_share_links',
+  'list_review_collections', 'list_review_comments', 'list_review_album_comments', 'list_review_share_links',
   'get_review_grading', 'get_review_comment_mask', 'get_review_shot_votes',
   // Free (no credits, no DB write) — returns a scratch composition plan for the caller to edit.
   'create_music_composition_plan',
@@ -104,7 +104,7 @@ const PRIVATE_WRITE = [
   'create_doc',
   'create_review_asset', 'update_review_asset', 'add_review_version',
   'set_review_status', 'create_review_collection', 'update_review_collection',
-  'create_review_comment', 'reply_review_comment',
+  'create_review_comment', 'create_review_album_comment', 'reply_review_comment',
   'resolve_review_comment', 'unresolve_review_comment',
   'set_review_mark', 'set_review_shot_vote',
   // Meeting notes edits and settings; calling again changes them back.
