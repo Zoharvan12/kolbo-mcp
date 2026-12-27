@@ -42,7 +42,8 @@ Not for: publishing a page (`publish_html_artifact`), sharing a whole media fold
 | `delete_review_asset` | Soft-delete an asset AND its underlying review media. |
 | `create_review_collection` / `list_review_collections` / `update_review_collection` / `delete_review_collection` | Folder layer. `grading_enabled: true` makes it an album (Grade view). Deleting a collection is soft — its assets become uncollected, not deleted. |
 | `create_review_comment` / `list_review_comments` / `reply_review_comment` / `edit_review_comment` / `delete_review_comment` | Comments, optional video timecodes (`time_start` / `time_end`, seconds), optional `pin: {x, y}` on a spot of the frame or `annotations` (pins and strokes), all 0..1 over the media. One level of reply threading. |
-| `get_review_grading` / `set_review_mark` / `get_review_comment_mask` | Album grading: read every file's Good/Bad + 1-5 stars and drawn notes; set a mark only when the user asks you to grade; a drawing as a mask PNG for inpainting. |
+| `list_review_album_comments` / `create_review_album_comment` | Notes on a whole album or sub-album, not on one file. Reply, edit, resolve and delete them with the comment tools above. |
+| `get_review_grading` / `set_review_mark` / `get_review_comment_mask` | Album grading: read every file's status, Good/Bad + 1-5 stars and every note in full, plus `album_notes`; set a mark only when the user asks you to grade; a drawing as a mask PNG for inpainting. |
 | `get_review_shot_votes` / `set_review_shot_vote` | Likes / dislikes per shot of a video (shot = its start second). |
 | `resolve_review_comment` / `unresolve_review_comment` | Close / reopen a comment thread. |
 | `create_review_share_link` / `list_review_share_links` / `revoke_review_share_link` | Guest links (no Kolbo account) for one asset or a whole collection. On an album the guest lands on the Grade view and grades every file (needs `canComment`). |
@@ -86,6 +87,17 @@ create_review_album({ name, project_id, items: [{ name, media_url }, ...], share
 `marks[]` in `get_review_grading` holds every reviewer, guests included; `my_mark` is the
 API-key owner's. Set a mark yourself (`set_review_mark`) only when the user asks you to
 grade. A drawn note can become an inpainting mask with `get_review_comment_mask`.
+
+## Read every note in full
+
+- **A note can be voice only**: its `body` is empty and `voice_memo.transcript` is what the
+  reviewer said. Never report such a note as empty. No transcript yet: `transcribe_audio` on
+  `voice_memo.url`.
+- Also on a note: replies, `time_start` / `time_end`, `attachments` (open the file, it is often
+  the reference they want), `reactions`, a drawing, and for video `frame_thumbnail_url`, the
+  frame with the drawing on it.
+- `other_versions` in `list_review_comments` and `get_review_grading` lists versions that hold
+  more notes. Read them with `version_media_id` before you say all the feedback is handled.
 
 ## Version semantics
 
