@@ -226,7 +226,7 @@ function registerSocialTools(server, client, options = {}) {
     async (args) => refusePast([args.scheduled_at]) || send(() => client.post('/v1/social/posts', args, SEND)));
 
   tool('cross_post_social', ANN.write,
-    'Social Planner (beta): the same content to several accounts in ONE call (up to 20), e.g. a Reel to Instagram + TikTok + YouTube Short + Threads. Top-level fields are defaults; each target can override format, caption, title, settings, media_ids or scheduled_at (platforms name formats differently: Instagram "reel", TikTok "video", YouTube "short"). Every account succeeds or fails on its own; results come back per account with a shared group_id. If this call times out or answers pending, look in list_social_posts before calling it again: the posts may already be going out. Posting to X spends Kolbo credits (more when the text has a link); the other platforms are free: tell the user before you post there. A YouTube upload stays PRIVATE unless settings.privacy is public or unlisted: ask the user which one first. Needs the user\'s explicit approval first, like publish_social_post.',
+    'Social Planner (beta): the same content to several accounts in ONE call (up to 25), e.g. a Reel to Instagram + TikTok + YouTube Short + Threads. Top-level fields are defaults; each target can override format, caption, title, settings, media_ids or scheduled_at (platforms name formats differently: Instagram "reel", TikTok "video", YouTube "short"). Every account succeeds or fails on its own; results come back per account with a shared group_id. If this call times out or answers pending, look in list_social_posts before calling it again: the posts may already be going out. Posting to X spends Kolbo credits (more when the text has a link); the other platforms are free: tell the user before you post there. A YouTube upload stays PRIVATE unless settings.privacy is public or unlisted: ask the user which one first. Needs the user\'s explicit approval first, like publish_social_post.',
     {
       targets: z.array(z.object({
         account_id: id,
@@ -236,7 +236,7 @@ function registerSocialTools(server, client, options = {}) {
         settings: z.record(z.any()).optional(),
         media_ids: z.array(id).max(35).optional(),
         scheduled_at: z.string().optional().describe(`This account only, instead of the shared time. ${WHEN}`),
-      })).min(1).max(20),
+      })).min(1).max(25), // kolbo-api MAX_PLAN_ACCOUNTS: the biggest plan's account limit
       format: z.string().max(40).optional(),
       media_ids: z.array(id).max(35).optional(),
       caption: z.string().max(5000).optional(),

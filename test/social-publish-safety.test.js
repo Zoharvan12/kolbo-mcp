@@ -60,6 +60,17 @@ test('every schedule argument says that the offset is required and what a past t
   }
 });
 
+// ---- The biggest plan connects 25 accounts (kolbo-api MAX_PLAN_ACCOUNTS, 2026-12-31)
+test('one cross-post takes 25 accounts and not one more, as its description says', async () => {
+  const { reg, calls, call } = setup();
+  const targets = (n) => Array.from({ length: n }, (_, i) => ({ account_id: String(i).padStart(24, '0') }));
+  await call('cross_post_social', { targets: targets(25), format: 'reel' });
+  assert.equal(calls[0].body.targets.length, 25);
+  await assert.rejects(async () => call('cross_post_social', { targets: targets(26), format: 'reel' }), z.ZodError);
+  assert.equal(calls.length, 1);
+  assert.match(reg.cross_post_social.description, /up to 25/);
+});
+
 // ---- F140: YouTube uploads are private unless a setting says otherwise
 test('the posting tools say that a YouTube upload stays private unless privacy is set', () => {
   const { reg } = setup();
