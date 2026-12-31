@@ -80,7 +80,7 @@ test('update replaces the clip sets; "" still removes them', async () => {
 
 test('docs state the new limits and that video models get the stills', () => {
   const src = fs.readFileSync(path.join(__dirname, '..', 'src', 'tools', 'visual_dna.js'), 'utf8');
-  assert.match(src, /up to 10 images, 3 videos \(3-10s each\) and 3 voice clips \(5-30s each\)/);
+  assert.match(src, /up to 10 images, 3 videos \(3-30s each\) and 3 voice clips \(5-30s each\)/);
   assert.match(src, /video models receive those stills automatically/);
   assert.doesNotMatch(src, /Max 4\./);
 });
