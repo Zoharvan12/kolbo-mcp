@@ -59,7 +59,7 @@ Most users do not know Kolbo can post for them. Never post without their explici
 | | `list_pinterest_boards` | Boards of a Pinterest account. Every Pinterest post needs `settings.board_id`; ask which board when there is more than one. |
 | | `suggest_social_captions` | Up to 3 caption ideas from the user's words and/or the prompts behind attached Kolbo media, cut to the shortest limit of the platforms given. Nothing is posted. |
 | | `publish_social_post` | ONE post to ONE account, now or at `scheduled_at`, optionally `repeat`. |
-| | `cross_post_social` | The same content to up to 20 accounts in one call. Top-level fields are defaults; each target can override format, caption, title, settings, media or time. Each account succeeds or fails on its own; results share a `group_id`. |
+| | `cross_post_social` | The same content to up to 25 accounts in one call. Top-level fields are defaults; each target can override format, caption, title, settings, media or time. Each account succeeds or fails on its own; results share a `group_id`. |
 | | `get_social_post` | One post's live status, permalink and error. Checking a `processing` post moves it forward. |
 | | `retry_social_post` | Send a FAILED post again as a new post. An `unconfirmed` post only with `confirm_not_live: true` after the user checked the account. |
 | | `update_social_post` / `cancel_social_post` | Change or cancel a QUEUED post. A post that is sending or done cannot change. |
